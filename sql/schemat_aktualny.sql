@@ -58,6 +58,24 @@ create policy historia_select on public.historia for select to authenticated
 -- uprawnienia: authenticated: REFERENCES, SELECT, TRIGGER, TRUNCATE
 -- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
 
+-- ===== Tabela public.pin_admin =====
+create table public.pin_admin (
+  pin_id text not null,
+  status text,
+  pv text,
+  zmieniono timestamp with time zone default now(),
+  constraint pin_admin_pv_check CHECK ((pv = ANY (ARRAY['jest'::text, 'nie'::text]))),
+  constraint pin_admin_status_check CHECK ((status = ANY (ARRAY['potencjal'::text, 'ukryj'::text]))),
+  constraint pin_admin_pin_id_fkey FOREIGN KEY (pin_id) REFERENCES pins(id) ON DELETE CASCADE,
+  constraint pin_admin_pkey PRIMARY KEY (pin_id)
+);
+alter table public.pin_admin enable row level security;
+create policy admin_all on public.pin_admin for all to authenticated
+  using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
+  with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
+-- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+-- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
+
 -- ===== Tabela public.pins =====
 create table public.pins (
   id text not null,
@@ -248,12 +266,15 @@ CREATE OR REPLACE FUNCTION public.pv_liczniki()
  STABLE
  SET search_path TO 'public'
 AS $function$
-  select case when ukryta_admin then 'usun'
-              when status is not null then status
-              when zrodlo = 'reczne' then 'reczne'
-              when zrodlo = 'stare' or pewnosc = 'pewne' then 'nowe_p'
+  select case when p.ukryta_admin or a.status = 'ukryj' then 'usun'
+              when p.status is not null then p.status
+              when a.status = 'potencjal' then 'potencjal'
+              when p.zrodlo = 'reczne' then 'reczne'
+              when p.zrodlo = 'stare' or p.pewnosc = 'pewne' then 'nowe_p'
               else 'nowe_m' end, count(*)
-  from public.pins group by 1;
+  from public.pins p
+  left join public.pin_admin a on a.pin_id = p.id
+  group by 1;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.pv_moj_menedzer()
