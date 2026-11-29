@@ -81,6 +81,16 @@ zmienil uuid (kto ostatnio zmienił / dodał ręcznie – ustawia trigger `pv_pi
   Zadzwoń, Jedź, wyszukiwarka); spotkania sortowane po terminie.
 - Wygląd: własne ikony SVG (sprite w index.html), panele „szkło” nad mapą, dok akcji po prawej, kafelki statusów.
 
+- Skrypt 07_statusy_admina (29.11.2026): tabela `public.pin_admin` (pin_id → pins.id on delete cascade, status 'potencjal' | 'ukryj',
+  pv 'jest' | 'nie', zmieniono). RLS: tylko pv_rola() = 'admin'. Prywatne statusy administratora z ocen zza biurka –
+  zespół ich nie widzi i widzi pinezki bez zmian. U administratora: 'ukryj' = kategoria „Usunięte (tylko u mnie)”,
+  'potencjal' = kategoria Potencjał (gdy dom nie ma statusu sprzedażowego). pv_liczniki() uwzględnia pin_admin.
+  Menu → „Wczytaj moje statusy z pliku” (admin, kilka plików naraz): pliki statusy/{powiat}.json = lista
+  {id, stare_id, pv, status, lat, lon}; upsert do pin_admin (pin_id = id, a gdy brak w pins – stare_id; inaczej pominięte).
+  Kolejność: najpierw „Aktualizuj powiat z pliku”, potem „Wczytaj moje statusy”. Pinezki z prywatnym statusem
+  „Aktualizuj powiat” traktuje jako obsłużone (nie usuwa). „Przywróć pinezkę” na karcie czyści prywatne 'ukryj'.
+  pv z pliku statusów zostaje w pin_admin (nie trafia do pins.pv).
+
 ## Ważne zasady danych
 - `pv`, statusy, notatki i pinezki ręczne to praca handlowca – nie mogą być nadpisywane przez importy/aktualizacje.
 - „Usuń” (tylko administrator): jeśli dom nie ma oceny PV, aplikacja najpierw pyta „Czy jest tu fotowoltaika?

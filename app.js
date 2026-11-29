@@ -63,8 +63,10 @@ const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
 const title = p => p.adres ? p.adres + (p.miejscowosc && !p.adres.includes(p.miejscowosc) ? ', ' + p.miejscowosc : '') : 'Dom z PV (bez adresu)';
 function cat(p) {
-  if (isAdmin() && p.ukryta_admin) return 'usun';
+  const a = isAdmin() ? ADM[p.id] : null;            // prywatny status administratora (tabela pin_admin)
+  if (isAdmin() && (p.ukryta_admin || (a && a.status === 'ukryj'))) return 'usun';
   if (p.status && STAT[p.status]) return p.status;
+  if (a && a.status === 'potencjal') return 'potencjal';
   if (p.zrodlo === 'reczne') return 'reczne';
   if (!isAdmin()) return 'nowe';
   return p.zrodlo === 'stare' || p.pewnosc === 'pewne' ? 'nowe_p' : 'nowe_m';
@@ -75,6 +77,20 @@ const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + '
 
 // ---------- Dane ----------
 let P = [], byId = {}, cur = null, me = null, meMarker = null;
+// ADM – prywatne statusy administratora z ocen zza biurka: { pin_id: { status: 'potencjal'|'ukryj'|null, pv } }.
+// Tabela pin_admin jest dostępna tylko dla administratora (RLS) – zespół jej nie pobiera i widzi pinezki bez zmian.
+let ADM = {};
+async function loadAdm() {
+  if (!isAdmin()) { ADM = {}; return; }
+  const all = {}; let from = 0;
+  for (;;) {
+    const { data, error } = await sb.from('pin_admin').select('pin_id,status,pv').order('pin_id').range(from, from + 999);
+    if (error) throw error;
+    for (const r of data) all[r.pin_id] = r;
+    if (data.length < 1000) break; from += 1000;
+  }
+  ADM = all;
+}
 const R = L.canvas({ tolerance: 10 });
 const layer = L.layerGroup().addTo(map);
 
@@ -115,6 +131,7 @@ async function fetchWhere(fn) {
 }
 const fetchAllPins = () => fetchWhere(q => q);
 async function loadAll() {
+  if (isAdmin()) { try { await loadAdm(); } catch (e) { msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000); } }
   if (!viewMode()) P = await fetchAllPins();
   else {
     const deals = await fetchWhere(q => q.in('status', DEALS));
@@ -631,12 +648,14 @@ function open(p) {
     : !isAdmin() ? 'Dom z fotowoltaiką'
     : p.zrodlo === 'stare' ? 'Twoja wcześniejsza pinezka' : 'Wykryty automatycznie' + (p.pewnosc ? ', ' + p.pewnosc : '');
   renderKlient(p);
-  $('sub').innerHTML = [src, p.gmina ? 'gm. ' + p.gmina : '', me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
+  const adm = isAdmin() && ADM[p.id];
+  const admTxt = adm && adm.status ? 'Twój status: ' + (adm.status === 'potencjal' ? 'Potencjał' : 'Ukryta') : '';
+  $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
   $('nav').href = navUrl(p);
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
-  $('delbtn').querySelector('span').textContent = p.ukryta_admin ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
+  $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
   $('saved').textContent = p.status || p.notatka || p.pv ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
     (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
@@ -752,6 +771,12 @@ async function hidePin(pv) {
 }
 $('delbtn').onclick = async () => {
   if (!isAdmin() || !cur) return; const p = cur;
+  if (ADM[p.id] && ADM[p.id].status === 'ukryj') {
+    const { error } = await sb.from('pin_admin').update({ status: null, zmieniono: new Date().toISOString() }).eq('pin_id', p.id);
+    if (error) { msg('Nie udało się przywrócić: ' + error.message, 5000); return; }
+    ADM[p.id].status = null; refreshCounts(); render();
+    if (!p.ukryta_admin) { open(p); msg('Pinezka przywrócona'); return; }
+  }
   if (p.ukryta_admin) { if (await save(p, { ukryta_admin: false })) msg('Pinezka przywrócona'); return; }
   if (p.pv) { hidePin(null); return; }
   $('delask').hidden = false; $('delask').scrollIntoView({ block: 'nearest' });
@@ -1200,7 +1225,7 @@ $('updfile').onchange = async e => {
     const areas = [...new Set(rows.map(r => r.obszar).filter(Boolean))];
     if (!rows.length || !areas.length) { msg('Plik nie wygląda na plik powiatu.'); return; }
     const ALL = await fetchAllPins(), byAll = Object.fromEntries(ALL.map(p => [p.id, p]));   // pełne dane, nie tylko widoczny obszar
-    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin);
+    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || (ADM[p.id] && ADM[p.id].status));   // prywatne statusy też chronią pinezkę
     const inArea = ALL.filter(p => areas.includes(p.obszar));
     const newIds = new Set(rows.map(r => r.id));
     const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
@@ -1219,6 +1244,45 @@ $('updfile').onchange = async e => {
     await loadAll(); $('panel').classList.remove('open');
     msg(`Gotowe (${areas.join(', ')}): usunięto ${toDelete.length} starych nieruszonych, dodano ${toAdd.length} nowych. Twoje statusy, oceny i ukryte pinezki zostały bez zmian.`, 8000);
   } catch (err) { msg('Aktualizacja nieudana: ' + (err.message || err), 6000); }
+};
+
+// ---------- Moje statusy z pliku (prywatne, tylko administrator) ----------
+// Plik statusy/{powiat}.json: lista {id, stare_id, pv, status, lat, lon}. Upsert do pin_admin:
+// pin_id = id, a jeśli takiej pinezki nie ma w pins – stare_id. Można wybrać kilka plików naraz.
+$('statbtn').onclick = () => { if (isAdmin()) $('statfile').click(); };
+$('statfile').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length || !isAdmin()) return;
+  try {
+    let raw = [];
+    for (const f of files) { const j = JSON.parse(await f.text()); if (!Array.isArray(j)) throw new Error(f.name + ': to nie jest lista statusów'); raw = raw.concat(j); }
+    const ST = { potencjal: 'potencjal', 'potencjał': 'potencjal', ukryj: 'ukryj', usun: 'ukryj', 'usuń': 'ukryj' };
+    const items = raw.map(r => ({ id: r.id ? String(r.id) : null, stare: r.stare_id ? String(r.stare_id) : null,
+      status: r.status ? (ST[String(r.status).toLowerCase()] || 'zly') : null, pv: r.pv === 'jest' || r.pv === 'nie' ? r.pv : null }))
+      .filter(r => r.id || r.stare);
+    const zle = items.filter(r => r.status === 'zly').length;
+    msg('Sprawdzam ' + items.length + ' domów z ' + files.length + ' plików…', 0);
+    const ids = [...new Set(items.flatMap(r => [r.id, r.stare]).filter(Boolean))], exist = new Set();
+    for (let i = 0; i < ids.length; i += 300) {
+      const { data, error } = await sb.from('pins').select('id').in('id', ids.slice(i, i + 300));
+      if (error) throw error; data.forEach(x => exist.add(x.id));
+    }
+    const now = new Date().toISOString(), rows = new Map(); let brak = 0;
+    for (const r of items) {
+      if (r.status === 'zly') continue;
+      const pid = exist.has(r.id) ? r.id : exist.has(r.stare) ? r.stare : null;
+      if (!pid) { brak++; continue; }
+      rows.set(pid, { pin_id: pid, status: r.status, pv: r.pv, zmieniono: now });   // przy powtórce wygrywa ostatni wpis
+    }
+    const list = [...rows.values()];
+    for (let i = 0; i < list.length; i += 500) {
+      const { error } = await sb.from('pin_admin').upsert(list.slice(i, i + 500), { onConflict: 'pin_id' }); if (error) throw error;
+    }
+    await loadAll(); $('panel').classList.remove('open');
+    const n = k => list.filter(r => r.status === k).length;
+    msg(`Gotowe: zapisano ${list.length} statusów (potencjał: ${n('potencjal')}, ukryte: ${n('ukryj')}).` +
+      (brak ? ` Pominięto ${brak} – brak takiej pinezki w aplikacji.` : '') + (zle ? ` Pominięto ${zle} z nieznanym statusem.` : '') +
+      ' Widzisz je tylko Ty.', 9000);
+  } catch (err) { msg('Wczytywanie statusów nieudane: ' + (err.message || err), 7000); }
 };
 
 // ---------- Eksport ocen (format bez zmian – korzysta z niego model) ----------
