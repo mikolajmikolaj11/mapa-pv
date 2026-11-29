@@ -26,7 +26,7 @@ Szczegółowy opis funkcji i bazy jest w `KONTEKST.md`. Ten plik opisuje stan, d
 
 ## 2. Supabase
 
-- Projekt `lopqafdglqravoqfccqi` (region Frankfurt), adres `https://lopqafdglqravoqfccqi.supabase.co`.
+- Projekt `lopqafdglqravoqfccqi` (region eu-west-1, Irlandia; połączenie z bazą przez pooler `aws-1-eu-west-1.pooler.supabase.com`), adres `https://lopqafdglqravoqfccqi.supabase.co`.
 - Logowanie e-mail + hasło, rejestracja wyłączona. Konta zakłada administrator w aplikacji (Edge Function `pv-konta`) albo ręcznie w panelu.
 - Zmiany w bazie dotąd robiono ręcznie w SQL Editor. Skrypty w `sql/` można uruchamiać ponownie.
 
@@ -43,8 +43,8 @@ Szczegółowy opis funkcji i bazy jest w `KONTEKST.md`. Ten plik opisuje stan, d
 | `pin_admin` | **Nowa.** Prywatne statusy administratora z ocen zza biurka: `potencjal` / `ukryj` + `pv` | 07 |
 
 **Uwaga:** w repozytorium nie ma skryptu tworzącego samą tabelę `pins`. Powstała na starcie projektu i była potem rozbudowywana.
-Pierwsze zadanie w Claude Code: zrzucić aktualny schemat bazy do repozytorium, na przykład
-`supabase db dump --schema public > sql/schemat_aktualny.sql`, żeby baza była w pełni odtwarzalna z repozytorium.
+Pełny schemat bazy jest w `sql/schemat_aktualny.sql` (29.11.2026, po skrypcie 07). Odświeżanie: `narzedzia/zrzut_schematu.py`
+(tylko odczyt, hasło do bazy z `C:\MapaPV\.env`). Porównanie 29.11: funkcje i reguły RLS w bazie są identyczne jak w `sql/01–06`.
 
 ### Zasady dostępu (RLS)
 
@@ -104,10 +104,9 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
 
 ## 5. Niedokończone / do zrobienia
 
-- **Wdrożenie `pin_admin` (29.11):**
-  - kod jest w tym repozytorium, ale trzeba jeszcze uruchomić `sql/07_statusy_admina.sql` w Supabase;
-  - zmiana nie była sprawdzona na żywej aplikacji. Do sprawdzenia: komunikat po wczytaniu 8 plików, licznik Potencjał (oczekiwane 75), widok konta testowego handlowca.
-- Zrzut pełnego schematu bazy do repozytorium (patrz uwaga w sekcji 2).
+- ~~Wdrożenie `pin_admin`~~ – ZROBIONE 29.11: skrypt 07 uruchomiony, test admin/handlowiec zaliczony (`narzedzia/test_pin_admin.py`),
+  opublikowane; świętokrzyskie (8 powiatów v5 + statusy) wgrane narzędziem `narzedzia/wgraj_powiaty.py`.
+- ~~Zrzut pełnego schematu bazy~~ – ZROBIONE 29.11 (`sql/schemat_aktualny.sql`).
 - Edycja kształtu istniejącego terenu (dziś tylko usunięcie i narysowanie od nowa).
 - Brak testów automatycznych. Warto dodać choćby `node --check app.js` i prosty test zasad RLS na kontach testowych.
 

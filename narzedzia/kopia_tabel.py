@@ -25,7 +25,7 @@ def main():
             cur.execute(f'select count(*) from public.{t}')
             n_baza = cur.fetchone()[0]
             plik = folder / f'{t}.csv'
-            with open(plik, 'wb') as f, cur.copy(f'copy (select * from public.{t} order by id) to stdout with (format csv, header true)') as cp:
+            with open(plik, 'wb') as f, cur.copy(f'copy (select * from public.{t} order by 1) to stdout with (format csv, header true)') as cp:
                 for chunk in cp:
                     f.write(chunk)
             with open(plik, encoding='utf-8', newline='') as f:

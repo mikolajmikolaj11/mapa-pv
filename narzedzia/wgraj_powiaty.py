@@ -1,0 +1,233 @@
+"""Wgrywanie plików powiatów i plików statusów prosto do bazy – ta sama logika co przyciski w app.js.
+
+  • „🔁 Aktualizuj powiat z pliku”   (app.js: $('updfile').onchange, normalize, dist)
+  • „Wczytaj moje statusy z pliku”  (app.js: $('statfile').onchange)
+
+Wszystko idzie w JEDNEJ transakcji. Domyślnie to próba na sucho (na końcu cofa). Z --zapisz zapisuje.
+Zabezpieczenie: suma kontrolna wszystkich kolumn pinezek „z działaniem” (status, pv, notatka, ręczne,
+ukryta_admin, prywatny status w pin_admin, a dodatkowo przypisane komuś) oraz całej tabeli historia –
+musi być identyczna przed i po. Jeśli nie – całość jest cofana.
+
+Uruchomienie (powiaty po kolei, w podanej kolejności; statusy po wszystkich powiatach, jak w aplikacji):
+  C:\\MapaPV\\venv\\Scripts\\python.exe narzedzia\\wgraj_powiaty.py --powiaty P1.json P2.json ... --statusy S1.json S2.json ... [--zapisz]
+Można podać same --powiaty albo same --statusy.
+"""
+import argparse
+import hashlib
+import json
+import math
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import psycopg  # noqa: E402
+from zrzut_schematu import HOSTS, REF, env  # noqa: E402
+
+PIN_COLS = ['id', 'adres', 'miejscowosc', 'gmina', 'lat', 'lon', 'zrodlo', 'pewnosc', 'wynik', 'obszar']
+
+
+# ---------- dokładne odpowiedniki funkcji z app.js ----------
+def js_round(x):                       # Math.round: połówki w górę
+    return math.floor(x + 0.5)
+
+
+def normalize(r):                      # app.js normalize()
+    try:
+        lat, lon = float(r.get('lat')), float(r.get('lon'))
+    except (TypeError, ValueError):
+        return None
+    if not (math.isfinite(lat) and math.isfinite(lon)):
+        return None
+    w = r.get('wynik')
+    return {
+        'id': r.get('id') or f'd{js_round(lat * 1e5)}_{js_round(lon * 1e5)}',
+        'adres': r.get('adres') or None, 'miejscowosc': r.get('miejscowosc') or None, 'gmina': r.get('gmina') or None,
+        'lat': lat, 'lon': lon, 'zrodlo': r.get('zrodlo') or 'nowe', 'pewnosc': r.get('pewnosc') or None,
+        'wynik': float(w) if w is not None and w != '' else None, 'obszar': r.get('obszar') or None,
+    }
+
+
+def dist(a, b):                        # app.js dist() – haversine
+    R, rad = 6371000, math.pi / 180
+    dl, dn = (b['lat'] - a['lat']) * rad, (b['lon'] - a['lon']) * rad
+    x = math.sin(dl / 2) ** 2 + math.cos(a['lat'] * rad) * math.cos(b['lat'] * rad) * math.sin(dn / 2) ** 2
+    return 2 * R * math.asin(math.sqrt(x))
+
+
+class Siatka:                          # tylko przyspieszenie list.some(p => dist(p, r) < m); oczko > 100 m > 30 m
+    def __init__(self, lst):
+        self.g = defaultdict(list)
+        for p in lst:
+            self.g[self.k(p)].append(p)
+
+    @staticmethod
+    def k(p):
+        return int(math.floor(p['lat'] * 1000)), int(math.floor(p['lon'] * 600))
+
+    def near(self, r, m):
+        a, b = self.k(r)
+        return any(dist(p, r) < m for i in (a - 1, a, a + 1) for j in (b - 1, b, b + 1) for p in self.g.get((i, j), ()))
+
+
+# ---------- baza ----------
+def polacz():
+    pw = env()['SUPABASE_DB_PASSWORD']
+    for h in HOSTS:
+        try:
+            return psycopg.connect(host=h, port=5432, dbname='postgres', user=f'postgres.{REF}', password=pw,
+                                   sslmode='require', connect_timeout=15)
+        except psycopg.OperationalError:
+            continue
+    raise SystemExit('Nie udało się połączyć z bazą.')
+
+
+def wszystkie(cur):                    # fetchAllPins()
+    cur.execute('select * from public.pins order by id')
+    cols = [d.name for d in cur.description]
+    return [dict(zip(cols, r)) for r in cur.fetchall()]
+
+
+def adm(cur):                          # loadAdm()
+    cur.execute('select pin_id, status, pv from public.pin_admin')
+    return {r[0]: {'status': r[1], 'pv': r[2]} for r in cur.fetchall()}
+
+
+def touched_f(ADM):                    # app.js touched()
+    return lambda p: bool(p['status'] or p['pv'] or p['notatka'] or p['zrodlo'] == 'reczne' or p['ukryta_admin']
+                          or (ADM.get(p['id']) and ADM[p['id']]['status']))
+
+
+def kontrola(cur, ids):
+    cur.execute("select coalesce(md5(string_agg(p::text, '|' order by p.id)), '') , count(*) from public.pins p where p.id = any(%s)", (list(ids),))
+    piny = cur.fetchone()
+    cur.execute("select coalesce(md5(string_agg(h::text, '|' order by h.id)), ''), count(*) from public.historia h")
+    hist = cur.fetchone()
+    return piny, hist
+
+
+# ---------- „Aktualizuj powiat z pliku” ----------
+def aktualizuj_powiat(cur, plik):
+    rows = [x for x in map(normalize, json.loads(Path(plik).read_text(encoding='utf-8'))) if x]
+    areas = list(dict.fromkeys(r['obszar'] for r in rows if r['obszar']))
+    if not rows or not areas:
+        raise SystemExit(f'{plik}: plik nie wygląda na plik powiatu.')
+    ALL = wszystkie(cur)
+    byAll = {p['id'] for p in ALL}
+    touched = touched_f(adm(cur))
+    inArea = [p for p in ALL if p['obszar'] in areas]
+    newIds = {r['id'] for r in rows}
+    toDelete = [p['id'] for p in inArea if not touched(p) and p['id'] not in newIds]
+    dels = set(toDelete)
+    keep = [p for p in ALL if p['id'] not in dels]
+    handled = Siatka([p for p in keep if touched(p)])
+    keepS = Siatka(keep)
+    toAdd = [r for r in rows if r['id'] not in byAll and not handled.near(r, 30) and not keepS.near(r, 15)]
+    # ostrzeżenie: usuwane pinezki przypisane komuś (aplikacja też by je usunęła)
+    przyp = sum(1 for p in inArea if p['id'] in dels and p.get('przypisany'))
+    for i in range(0, len(toDelete), 200):
+        cur.execute('delete from public.pins where id = any(%s)', (toDelete[i:i + 200],))
+    dodane = 0
+    for i in range(0, len(toAdd), 500):
+        part = toAdd[i:i + 500]
+        cur.executemany(f'insert into public.pins ({", ".join(PIN_COLS)}) values ({", ".join(["%s"] * len(PIN_COLS))}) on conflict (id) do nothing',
+                        [tuple(r[c] for c in PIN_COLS) for r in part])
+        dodane += len(part)
+    return {'plik': Path(plik).name, 'obszar': ', '.join(areas), 'usuniete': len(toDelete), 'dodane': len(toAdd),
+            'przypisane_usuniete': przyp}
+
+
+# ---------- „Wczytaj moje statusy z pliku” ----------
+ST = {'potencjal': 'potencjal', 'potencjał': 'potencjal', 'ukryj': 'ukryj', 'usun': 'ukryj', 'usuń': 'ukryj'}
+
+
+def wczytaj_statusy(cur, pliki):
+    raw = []
+    for f in pliki:
+        j = json.loads(Path(f).read_text(encoding='utf-8'))
+        if not isinstance(j, list):
+            raise SystemExit(f'{f}: to nie jest lista statusów')
+        raw += j
+    items = []
+    for r in raw:
+        it = {'id': str(r['id']) if r.get('id') else None, 'stare': str(r['stare_id']) if r.get('stare_id') else None,
+              'status': (ST.get(str(r['status']).lower(), 'zly') if r.get('status') else None),
+              'pv': r.get('pv') if r.get('pv') in ('jest', 'nie') else None}
+        if it['id'] or it['stare']:
+            items.append(it)
+    zle = sum(1 for r in items if r['status'] == 'zly')
+    ids = list(dict.fromkeys(x for r in items for x in (r['id'], r['stare']) if x))
+    cur.execute('select id from public.pins where id = any(%s)', (ids,))
+    exist = {r[0] for r in cur.fetchall()}
+    now = datetime.now(timezone.utc)
+    rows, brak, brak_pot = {}, 0, []
+    for r in items:
+        if r['status'] == 'zly':
+            continue
+        pid = r['id'] if r['id'] in exist else (r['stare'] if r['stare'] in exist else None)
+        if not pid:
+            brak += 1
+            if r['status'] == 'potencjal':
+                brak_pot.append(r)
+            continue
+        rows.pop(pid, None)            # Map.set: przy powtórce wygrywa ostatni wpis
+        rows[pid] = (pid, r['status'], r['pv'], now)
+    lst = list(rows.values())
+    cur.executemany('insert into public.pin_admin (pin_id, status, pv, zmieniono) values (%s, %s, %s, %s) '
+                    'on conflict (pin_id) do update set status = excluded.status, pv = excluded.pv, zmieniono = excluded.zmieniono', lst)
+    n = lambda k: sum(1 for x in lst if x[1] == k)
+    return {'zapisano': len(lst), 'potencjal': n('potencjal'), 'ukryte': n('ukryj'), 'pominieto_brak': brak, 'pominieto_zly': zle,
+            'wejsciowe': len(items), 'brak_pot': brak_pot}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--powiaty', nargs='*', default=[])
+    ap.add_argument('--statusy', nargs='*', default=[])
+    ap.add_argument('--zapisz', action='store_true')
+    a = ap.parse_args()
+    con = polacz()
+    with con:
+        cur = con.cursor()
+        cur.execute('lock table public.pins, public.pin_admin in share row exclusive mode')   # nikt nie zmieni w trakcie
+        ALL = wszystkie(cur)
+        ADM = adm(cur)
+        t = touched_f(ADM)
+        chron = {p['id'] for p in ALL if t(p) or p.get('przypisany')}
+        przed = kontrola(cur, chron)
+        print(f'Przed: pinezek {len(ALL)}, z Twoim działaniem (chronione) {przed[0][1]}, wpisów historii {przed[1][1]}, '
+              f'prywatnych statusów {len(ADM)}\n')
+        if a.powiaty:
+            print(f'{"plik":30s} {"usunie":>7s} {"doda":>7s}')
+            for f in a.powiaty:
+                w = aktualizuj_powiat(cur, f)
+                extra = f'   UWAGA: w tym {w["przypisane_usuniete"]} przypisanych komuś' if w['przypisane_usuniete'] else ''
+                print(f'{w["plik"]:30s} {w["usuniete"]:7d} {w["dodane"]:7d}{extra}')
+        if a.statusy:
+            s = wczytaj_statusy(cur, a.statusy)
+            print(f'\nStatusy z {len(a.statusy)} plików ({s["wejsciowe"]} domów): zapisano {s["zapisano"]} '
+                  f'(potencjał: {s["potencjal"]}, ukryte: {s["ukryte"]}); pominięto {s["pominieto_brak"]} – brak takiej pinezki; '
+                  f'nieznany status: {s["pominieto_zly"]}')
+            for r in s['brak_pot']:
+                print(f'  domu z potencjałem nie ma w aplikacji: id {r["id"]}, stare_id {r["stare"]}')
+        po = kontrola(cur, chron)
+        cur.execute('select count(*) from public.pins')
+        npo = cur.fetchone()[0]
+        cur.execute('select count(*) from public.pin_admin')
+        nadm = cur.fetchone()[0]
+        print(f'\nPo: pinezek {npo}, chronionych {po[0][1]}, wpisów historii {po[1][1]}, prywatnych statusów {nadm}')
+        if po != przed:
+            con.rollback()
+            raise SystemExit('UWAGA: zmieniły się pinezki z Twoim działaniem albo historia – WSZYSTKO COFNIĘTE.')
+        print('Pinezki z Twoim działaniem i historia: identyczna suma kontrolna ✔')
+        if a.zapisz:
+            con.commit()
+            print('ZAPISANO w bazie.')
+        else:
+            con.rollback()
+            print('PRÓBA NA SUCHO – cofnięto, nic nie zapisano. Dodaj --zapisz, żeby zapisać.')
+
+
+if __name__ == '__main__':
+    main()
