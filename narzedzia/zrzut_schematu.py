@@ -12,7 +12,7 @@ import psycopg
 REF = 'lopqafdglqravoqfccqi'
 ENV = Path(r'C:\MapaPV\.env')
 OUT = Path(__file__).resolve().parent.parent / 'sql' / 'schemat_aktualny.sql'
-HOSTS = ['aws-0-eu-west-1.pooler.supabase.com', 'aws-1-eu-west-1.pooler.supabase.com', 'aws-0-eu-central-1.pooler.supabase.com', 'aws-1-eu-central-1.pooler.supabase.com']
+HOSTS = ['aws-1-eu-west-1.pooler.supabase.com', 'aws-0-eu-west-1.pooler.supabase.com']  # baza stoi w Irlandii (eu-west-1)
 
 
 def env():
