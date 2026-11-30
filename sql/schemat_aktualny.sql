@@ -58,6 +58,57 @@ create policy historia_select on public.historia for select to authenticated
 -- uprawnienia: authenticated: REFERENCES, SELECT, TRIGGER, TRUNCATE
 -- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
 
+-- ===== Tabela public.ocena_oceny =====
+create table public.ocena_oceny (
+  partia text not null,
+  id text not null,
+  o text not null,
+  s text,
+  kto uuid default auth.uid(),
+  czas timestamp with time zone default now() not null,
+  constraint ocena_oceny_o_check CHECK ((o = ANY (ARRAY['jest'::text, 'nie'::text, 'nw'::text]))),
+  constraint ocena_oceny_s_check CHECK ((s = ANY (ARRAY['potencjal'::text, 'ukryj'::text]))),
+  constraint ocena_oceny_kto_fkey FOREIGN KEY (kto) REFERENCES auth.users(id) ON DELETE SET NULL,
+  constraint ocena_oceny_partia_id_fkey FOREIGN KEY (partia, id) REFERENCES ocena_pinezki(partia, id) ON DELETE CASCADE,
+  constraint ocena_oceny_pkey PRIMARY KEY (partia, id)
+);
+alter table public.ocena_oceny enable row level security;
+create policy admin_all on public.ocena_oceny for all to authenticated
+  using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
+  with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
+-- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+-- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
+
+-- ===== Tabela public.ocena_pinezki =====
+create table public.ocena_pinezki (
+  partia text not null,
+  id text not null,
+  nr integer not null,
+  t text,
+  bidx integer,
+  e double precision,
+  n double precision,
+  lat double precision not null,
+  lon double precision not null,
+  grupa text,
+  v4 real,
+  v6 real,
+  na_mapie boolean default false not null,
+  adres text,
+  miejscowosc text,
+  gmina text,
+  sp integer not null,
+  si integer not null,
+  constraint ocena_pinezki_pkey PRIMARY KEY (partia, id)
+);
+CREATE INDEX ocena_pinezki_nr ON public.ocena_pinezki USING btree (partia, nr);
+alter table public.ocena_pinezki enable row level security;
+create policy admin_all on public.ocena_pinezki for all to authenticated
+  using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
+  with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
+-- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+-- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
+
 -- ===== Tabela public.pin_admin =====
 create table public.pin_admin (
   pin_id text not null,

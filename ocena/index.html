@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Ocena domów – Mapa PV</title>
+<style>
+  :root{--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--bg:#f3f4f6}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+  .wrap{max-width:1000px;margin:0 auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+  h1{font-size:18px;margin:0}
+  .prog{font-size:14px;color:var(--mut)}
+  .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0 10px}
+  .bar div{height:100%;background:#16a34a;width:0}
+  select,button,input{font:inherit}
+  select{padding:7px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;max-width:100%}
+  .card{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.08);padding:12px}
+  .imgs{position:relative;background:#222;border-radius:10px;overflow:hidden;aspect-ratio:2/1}
+  #img{width:100%;height:100%;background-size:100% 1000%;background-repeat:no-repeat}
+  .cap{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--mut);margin:6px 2px 0}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:10px 2px;font-size:14px}
+  .meta a{color:#1a73e8;text-decoration:none;font-weight:600}
+  .tag{background:#eef2ff;color:#3730a3;border-radius:999px;padding:2px 10px;font-size:12px}
+  .tag.off{background:#fef3c7;color:#92400e}
+  .now{font-weight:700}
+  .btns{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:4px}
+  .b{border:0;border-radius:12px;padding:16px 8px;font-size:17px;font-weight:700;cursor:pointer;color:#fff;touch-action:manipulation}
+  .b small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
+  .pot{background:#15803d}.jest{background:#22c55e}.jukr{background:#4d7c0f}.nie{background:#6b7280}.nw{background:#d97706}
+  .b.on{outline:4px solid #111827;outline-offset:2px}
+  .nav{display:flex;gap:8px;margin-top:10px}
+  .nav button{flex:1;border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:10px 6px;font-size:14px;cursor:pointer}
+  .help{font-size:13px;color:var(--mut);margin-top:12px;line-height:1.45}
+  #msg{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;padding:9px 13px;border-radius:10px;font-size:14px;display:none;max-width:92%;text-align:center;z-index:9}
+  #login{max-width:360px;margin:60px auto;display:none}
+  #login input{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:10px;margin:6px 0}
+  #login button{width:100%;padding:12px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:700;margin-top:6px}
+  #main{display:none}
+  .small{font-size:13px;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer;padding:0}
+  @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="login" class="card">
+    <h1>Ocena domów – logowanie</h1>
+    <p class="prog">Konto administratora aplikacji Mapa PV.</p>
+    <input id="email" type="email" placeholder="E-mail" autocomplete="username">
+    <input id="pass" type="password" placeholder="Hasło" autocomplete="current-password">
+    <button id="loginbtn">Zaloguj</button>
+  </div>
+
+  <div id="main">
+    <header>
+      <h1 id="tytul">Ocena domów</h1>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <select id="partia" aria-label="Partia"></select>
+        <select id="filtr" aria-label="Filtr"><option value="">Wszystkie miejscowości</option></select>
+      </div>
+    </header>
+    <div class="prog" id="prog">Ładowanie…</div>
+    <div class="bar"><div id="barfill"></div></div>
+    <div class="card" id="card">
+      <div class="imgs"><div id="img" role="img" aria-label="Zdjęcie lotnicze domu"></div></div>
+      <div class="cap"><span>Zbliżenie na dom</span><span>Okolica – dom na czerwono, jego budynki na żółto</span></div>
+      <div class="meta">
+        <span class="now" id="nr"></span>
+        <span class="tag" id="mapa"></span>
+        <span class="tag" id="warstwa"></span><span id="adr" style="font-weight:600"></span>
+        <a id="sv" target="_blank" rel="noopener">Street View ↗</a>
+        <a id="gm" target="_blank" rel="noopener">Google Maps – satelita ↗</a>
+        <span id="stan" style="color:var(--mut)"></span>
+      </div>
+      <div class="btns">
+        <button class="b pot" data-k="pot">⭐ Jest PV + potencjał<small>klawisz 1</small></button>
+        <button class="b jest" data-k="jest">☀️ Jest PV<small>klawisz 2</small></button>
+        <button class="b jukr" data-k="jukr">Jest PV, ukryj<small>klawisz 3</small></button>
+        <button class="b nie" data-k="nie">🚫 Nie ma PV<small>klawisz 4</small></button>
+        <button class="b nw" data-k="nw">❓ Nie wiem<small>klawisz 5</small></button>
+      </div>
+      <div class="nav">
+        <button id="prev">← Poprzedni</button>
+        <button id="next">Następny →</button>
+        <button id="first">Pierwszy nieoceniony</button>
+      </div>
+    </div>
+    <p class="help">Oceniasz <b>posesję domu obrysowanego na czerwono</b>: sam dom, jego budynki (na żółto) i grunt przy nim. „Jest PV”, jeśli panele są na którymkolwiek z nich lub na ziemi tej posesji. Panele tylko u sąsiada albo kolektory słoneczne do wody to „Nie ma PV”. „Potencjał” i „ukryj” to Twój wybór sprzedażowy – działa tylko u Ciebie i nie wpływa na naukę modelu. Gdy zdjęcie nie wystarcza, zajrzyj do Street View albo kliknij „Nie wiem”. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
+      <br><button class="small" id="logout">Wyloguj</button></p>
+  </div>
+</div>
+<div id="msg"></div>
+<script src="../lib/supabase.js"></script>
+<script src="../config.js?v=2026113001"></script>
+<script>
+(function () {
+const $ = id => document.getElementById(id);
+const cfg = window.PV_CONFIG;
+const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
+const K = { pot: { o: 'jest', s: 'potencjal' }, jest: { o: 'jest', s: null }, jukr: { o: 'jest', s: 'ukryj' }, nie: { o: 'nie', s: 'ukryj' }, nw: { o: 'nw', s: null } };
+const LBL = { pot: 'Jest PV + potencjał', jest: 'Jest PV', jukr: 'Jest PV, ukryj', nie: 'Nie ma PV', nw: 'Nie wiem' };
+const keyOf = v => v ? (v.o === 'jest' ? (v.s === 'potencjal' ? 'pot' : v.s === 'ukryj' ? 'jukr' : 'jest') : v.o) : null;
+let P = '', L = [], O = {}, URLS = {}, view = [], pos = 0;
+const QK = 'ocena_kolejka';
+const queue = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { return []; } };
+const setQueue = q => { try { localStorage.setItem(QK, JSON.stringify(q)); } catch (e) {} };
+
+function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2200); }
+function rebuild() { const f = $('filtr').value; view = L.filter(s => !f || (f === '__na' ? s.na_mapie : f === '__poza' ? !s.na_mapie : s.miejscowosc === f)); }
+function firstUnrated() { const i = view.findIndex(s => !O[s.id]); return i < 0 ? Math.max(0, view.length - 1) : i; }
+const imgUrl = s => URLS['s' + String(s.sp).padStart(3, '0') + '.jpg'];
+function preload(i) { for (const k of [i + 1, i + 2, i + 3]) if (view[k] && imgUrl(view[k])) { const im = new Image(); im.src = imgUrl(view[k]); } }
+
+function render() {
+  const done = L.filter(s => O[s.id]).length, vdone = view.filter(s => O[s.id]).length, q = queue().length;
+  $('prog').textContent = `Ocenione: ${done} z ${L.length}` + ($('filtr').value ? ` · w filtrze: ${vdone} z ${view.length}` : '') + (q ? ` · czeka na wysłanie: ${q}` : '');
+  $('barfill').style.width = (100 * done / Math.max(1, L.length)) + '%';
+  if (!view.length) return;
+  pos = Math.max(0, Math.min(pos, view.length - 1));
+  const s = view[pos];
+  $('img').style.backgroundImage = imgUrl(s) ? `url("${imgUrl(s)}")` : 'none';
+  $('img').style.backgroundPosition = '0 ' + (s.si * 100 / 9) + '%';
+  $('nr').textContent = `Dom ${pos + 1} / ${view.length}`;
+  $('mapa').textContent = s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
+  $('mapa').classList.toggle('off', !s.na_mapie);
+  $('warstwa').textContent = s.miejscowosc || '–'; $('adr').textContent = s.adres || '(bez adresu)';
+  $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}`;
+  $('gm').href = `https://www.google.com/maps/@${s.lat},${s.lon},60m/data=!3m1!1e3`;
+  const kk = keyOf(O[s.id]);
+  $('stan').textContent = kk ? 'Twoja ocena: ' + LBL[kk] : 'jeszcze nieoceniony';
+  document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', b.dataset.k === kk));
+  preload(pos);
+}
+
+async function send(r) {
+  const { error } = await sb.from('ocena_oceny').upsert({ partia: r.partia, id: r.id, o: r.o, s: r.s, czas: r.czas }, { onConflict: 'partia,id' });
+  if (error) throw error;
+}
+let flushing = false;
+async function flush() {
+  if (flushing) return; flushing = true;
+  try {
+    let q = queue();
+    while (q.length) {
+      try { await send(q[0]); } catch (e) { break; }
+      q = queue(); q.shift(); setQueue(q);
+    }
+  } finally { flushing = false; render(); }
+}
+setInterval(flush, 15000); window.addEventListener('online', flush);
+
+async function rate(k) {
+  const s = view[pos]; if (!s) return;
+  const r = { partia: P, id: s.id, o: K[k].o, s: K[k].s, czas: new Date().toISOString() };
+  O[s.id] = r;
+  const next = view.findIndex((x, i) => i > pos && !O[x.id]);
+  pos = next >= 0 ? next : Math.min(pos + 1, view.length - 1);
+  render();
+  if (L.every(x => O[x.id])) msg('Wszystkie domy ocenione – dziękuję!', 5000);
+  try { await send(r); }
+  catch (e) {
+    const q = queue().filter(x => !(x.partia === r.partia && x.id === r.id)); q.push(r); setQueue(q);
+    msg('Brak połączenia – ocena czeka w telefonie i wyśle się sama.', 3500); render();
+  }
+}
+
+async function loadPartia(p) {
+  P = p; history.replaceState(null, '', '?p=' + encodeURIComponent(p));
+  $('prog').textContent = 'Ładowanie partii…';
+  const rows = []; let from = 0;
+  for (;;) {
+    const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,na_mapie,adres,miejscowosc,sp,si').eq('partia', p).order('nr').range(from, from + 999);
+    if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
+  }
+  L = rows; O = {};
+  from = 0;
+  for (;;) {
+    const { data, error } = await sb.from('ocena_oceny').select('id,o,s').eq('partia', p).range(from, from + 999);
+    if (error) throw error; data.forEach(r => O[r.id] = r); if (data.length < 1000) break; from += 1000;
+  }
+  queue().filter(r => r.partia === p).forEach(r => O[r.id] = r);   // oceny jeszcze niewysłane
+  const sps = [...new Set(L.map(s => s.sp))].map(sp => `${p}/s${String(sp).padStart(3, '0')}.jpg`);
+  const { data: su, error: se } = await sb.storage.from('ocena').createSignedUrls(sps, 60 * 60 * 12);
+  if (se) throw se;
+  URLS = {}; su.forEach(x => { if (x.signedUrl) URLS[x.path.split('/').pop()] = x.signedUrl; });
+  const f = $('filtr'); f.innerHTML = '<option value="">Wszystkie miejscowości</option>';
+  const nm = L.filter(s => s.na_mapie).length;
+  f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
+  [...new Set(L.map(s => s.miejscowosc || ''))].sort((a, b) => a.localeCompare(b, 'pl')).forEach(w => {
+    const o = document.createElement('option'); o.value = w; o.textContent = (w || '–') + ' (' + L.filter(s => (s.miejscowosc || '') === w).length + ')'; f.appendChild(o);
+  });
+  $('tytul').textContent = 'Ocena domów – ' + p;
+  rebuild(); pos = firstUnrated(); render(); flush();
+}
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $('login').style.display = 'block'; $('main').style.display = 'none'; return; }
+  $('login').style.display = 'none'; $('main').style.display = 'block';
+  const { data: lst, error } = await sb.from('ocena_pinezki').select('partia').eq('nr', 1);
+  if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
+  const parts = lst.map(r => r.partia).sort().reverse();
+  if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; return; }
+  $('partia').innerHTML = parts.map(p => `<option>${p}</option>`).join('');
+  const want = new URLSearchParams(location.search).get('p');
+  const p = parts.includes(want) ? want : parts[0];
+  $('partia').value = p;
+  try { await loadPartia(p); } catch (e) { msg('Nie udało się wczytać partii: ' + (e.message || e), 0); }
+}
+
+$('loginbtn').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
+  if (error) { msg('Logowanie nieudane: ' + error.message, 4000); return; }
+  start();
+};
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginbtn').click(); });
+$('logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+document.querySelectorAll('.b').forEach(b => b.onclick = () => rate(b.dataset.k));
+$('prev').onclick = () => { pos--; render(); };
+$('next').onclick = () => { pos++; render(); };
+$('first').onclick = () => { pos = firstUnrated(); render(); };
+$('filtr').onchange = () => { rebuild(); pos = firstUnrated(); render(); };
+$('partia').onchange = () => loadPartia($('partia').value).catch(e => msg('Błąd: ' + (e.message || e), 5000));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  const k = e.key.toLowerCase();
+  if (k === '1') rate('pot'); else if (k === '2') rate('jest'); else if (k === '3') rate('jukr');
+  else if (k === '4') rate('nie'); else if (k === '5') rate('nw');
+  else if (k === 'arrowleft') { pos--; render(); } else if (k === 'arrowright') { pos++; render(); }
+});
+start();
+})();
+</script>
+</body>
+</html>
