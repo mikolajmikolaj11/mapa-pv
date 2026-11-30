@@ -123,8 +123,9 @@ function render() {
   $('img').style.backgroundImage = imgUrl(s) ? `url("${imgUrl(s)}")` : 'none';
   $('img').style.backgroundPosition = '0 ' + (s.si * 100 / 9) + '%';
   $('nr').textContent = `Dom ${pos + 1} / ${view.length}`;
-  $('mapa').textContent = s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
-  $('mapa').classList.toggle('off', !s.na_mapie);
+  const egz = s.grupa === 'egzamin';   // egzamin: bez podpowiedzi, czy dom jest na mapie (ocena „na ślepo”)
+  $('mapa').textContent = egz ? 'egzamin – losowy dom' : s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
+  $('mapa').classList.toggle('off', !egz && !s.na_mapie);
   $('warstwa').textContent = s.miejscowosc || '–'; $('adr').textContent = s.adres || '(bez adresu)';
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}`;
   $('gm').href = `https://www.google.com/maps/@${s.lat},${s.lon},60m/data=!3m1!1e3`;
@@ -171,7 +172,7 @@ async function loadPartia(p) {
   $('prog').textContent = 'Ładowanie partii…';
   const rows = []; let from = 0;
   for (;;) {
-    const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,na_mapie,adres,miejscowosc,sp,si').eq('partia', p).order('nr').range(from, from + 999);
+    const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,na_mapie,adres,miejscowosc,sp,si,grupa').eq('partia', p).order('nr').range(from, from + 999);
     if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
   }
   L = rows; O = {};
@@ -187,7 +188,7 @@ async function loadPartia(p) {
   URLS = {}; su.forEach(x => { if (x.signedUrl) URLS[x.path.split('/').pop()] = x.signedUrl; });
   const f = $('filtr'); f.innerHTML = '<option value="">Wszystkie miejscowości</option>';
   const nm = L.filter(s => s.na_mapie).length;
-  f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
+  if (!L.some(s => s.grupa === 'egzamin')) f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
   [...new Set(L.map(s => s.miejscowosc || ''))].sort((a, b) => a.localeCompare(b, 'pl')).forEach(w => {
     const o = document.createElement('option'); o.value = w; o.textContent = (w || '–') + ' (' + L.filter(s => (s.miejscowosc || '') === w).length + ')'; f.appendChild(o);
   });

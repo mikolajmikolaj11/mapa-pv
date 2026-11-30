@@ -37,8 +37,7 @@ def main():
     imgs = sorted((kat / 'img').glob('s*.jpg'))
     for p in imgs:
         upload(tok, f'{nazwa}/{p.name}', p.read_bytes())
-    s, d = http('GET', f'/rest/v1/ocena_pinezki?partia=eq.{nazwa}&select=id', tok, None, {'Prefer': 'count=exact'})
-    print(f'Partia {nazwa}: domów w bazie {len(d)}, pasków wgranych {len(imgs)}')
+    print(f'Partia {nazwa}: domów wysłanych {len(rows)}, pasków wgranych {len(imgs)}')
 
 
 if __name__ == '__main__':
