@@ -6,7 +6,8 @@
 Wszystko idzie w JEDNEJ transakcji. Domyślnie to próba na sucho (na końcu cofa). Z --zapisz zapisuje.
 Zabezpieczenie: suma kontrolna wszystkich kolumn pinezek „z działaniem” (status, pv, notatka, ręczne,
 ukryta_admin, prywatny status w pin_admin, a dodatkowo przypisane komuś) oraz całej tabeli historia –
-musi być identyczna przed i po. Jeśli nie – całość jest cofana.
+musi być identyczna przed i po. Osobno pin_admin: wiersze spoza plików statusów identyczne (md5 wiersza),
+wiersze z plików – zgodne z plikiem (od 1.12.2026, propozycja kontrolera). Jeśli nie – całość jest cofana.
 
 Uruchomienie (powiaty po kolei, w podanej kolejności; statusy po wszystkich powiatach, jak w aplikacji):
   C:\\MapaPV\\venv\\Scripts\\python.exe narzedzia\\wgraj_powiaty.py --powiaty P1.json P2.json ... --statusy S1.json S2.json ... [--zapisz]
@@ -108,6 +109,31 @@ def kontrola(cur, ids, bez_historii=()):
     return piny, hist
 
 
+def kontrola_admin(cur):
+    """Prywatne statusy admina: pin_id -> md5 całego wiersza (status, pv, data)."""
+    cur.execute("select pin_id, md5(a::text), status, pv from public.pin_admin a")
+    return {r[0]: (r[1], r[2], r[3]) for r in cur.fetchall()}
+
+
+def sprawdz_admin(przed, po, zapisane):
+    """Wiersze pin_admin spoza plików statusów muszą być identyczne; zapisane – zgodne z plikiem. Zwraca listę błędów."""
+    bledy = []
+    for pid, (h, _, _) in przed.items():
+        if pid in zapisane:
+            continue
+        if pid not in po:
+            bledy.append(f'zniknął prywatny status pinezki {pid}')
+        elif po[pid][0] != h:
+            bledy.append(f'zmienił się prywatny status pinezki {pid}')
+    for pid in po:
+        if pid not in przed and pid not in zapisane:
+            bledy.append(f'nowy prywatny status spoza plików: {pid}')
+    for pid, (st, pv) in zapisane.items():
+        if pid not in po or (po[pid][1], po[pid][2]) != (st, pv):
+            bledy.append(f'prywatny status {pid} niezgodny z plikiem')
+    return bledy
+
+
 # ---------- „Aktualizuj powiat z pliku” ----------
 def aktualizuj_powiat(cur, plik):
     rows = [x for x in map(normalize, json.loads(Path(plik).read_text(encoding='utf-8'))) if x]
@@ -178,7 +204,7 @@ def wczytaj_statusy(cur, pliki):
     cur.executemany('insert into public.pin_admin (pin_id, status, pv, zmieniono) values (%s, %s, %s, %s) '
                     'on conflict (pin_id) do update set status = excluded.status, pv = excluded.pv, zmieniono = excluded.zmieniono', lst)
     n = lambda k: sum(1 for x in lst if x[1] == k)
-    return {'zapisano': len(lst), 'potencjal': n('potencjal'), 'ukryte': n('ukryj'), 'pominieto_brak': brak, 'pominieto_zly': zle,
+    return {'zapisane': {x[0]: (x[1], x[2]) for x in lst}, 'zapisano': len(lst), 'potencjal': n('potencjal'), 'ukryte': n('ukryj'), 'pominieto_brak': brak, 'pominieto_zly': zle,
             'wejsciowe': len(items), 'brak_pot': brak_pot}
 
 
@@ -200,6 +226,8 @@ def main():
         t = touched_f(ADM)
         chron = {p['id'] for p in ALL if t(p) or p.get('przypisany')}
         przed = kontrola(cur, chron, a.pozwol_usunac_historie)
+        adm_przed = kontrola_admin(cur)
+        zapisane = {}
         print(f'Przed: pinezek {len(ALL)}, z Twoim działaniem (chronione) {przed[0][1]}, wpisów historii {przed[1][1]}, '
               f'prywatnych statusów {len(ADM)}\n')
         if a.powiaty:
@@ -210,6 +238,7 @@ def main():
                 print(f'{w["plik"]:30s} {w["usuniete"]:7d} {w["dodane"]:7d}{extra}')
         if a.statusy:
             s = wczytaj_statusy(cur, a.statusy)
+            zapisane = s['zapisane']
             print(f'\nStatusy z {len(a.statusy)} plików ({s["wejsciowe"]} domów): zapisano {s["zapisano"]} '
                   f'(potencjał: {s["potencjal"]}, ukryte: {s["ukryte"]}); pominięto {s["pominieto_brak"]} – brak takiej pinezki; '
                   f'nieznany status: {s["pominieto_zly"]}')
@@ -225,6 +254,12 @@ def main():
             con.rollback()
             raise SystemExit('UWAGA: zmieniły się pinezki z Twoim działaniem albo historia – WSZYSTKO COFNIĘTE.')
         print('Pinezki z Twoim działaniem i historia: identyczna suma kontrolna ✔')
+        bl = sprawdz_admin(adm_przed, kontrola_admin(cur), zapisane)
+        if bl:
+            con.rollback()
+            raise SystemExit('UWAGA: prywatne statusy (pin_admin) niezgodne – WSZYSTKO COFNIĘTE:\n  ' + '\n  '.join(bl[:20]))
+        print(f'Prywatne statusy: {len(adm_przed) - len(set(adm_przed) & set(zapisane))} nieruszonych identycznych, '
+              f'{len(zapisane)} zgodnych z plikami ✔')
         if a.zapisz:
             con.commit()
             print('ZAPISANO w bazie.')
