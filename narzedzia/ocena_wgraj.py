@@ -11,6 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_pin_admin import E, KEY, URL, http, login  # noqa: E402
+import time  # noqa: E402
 import urllib.request  # noqa: E402
 
 POLA = ['id', 'nr', 'T', 'bidx', 'e', 'n', 'lat', 'lon', 'grupa', 'v4', 'v6', 'na_mapie', 'adres', 'miejscowosc', 'gmina', 'sp', 'si']
@@ -20,8 +21,14 @@ def upload(token, path, data):
     req = urllib.request.Request(f'{URL}/storage/v1/object/ocena/{path}', method='POST', data=data,
                                  headers={'apikey': KEY, 'Authorization': f'Bearer {token}', 'Content-Type': 'image/jpeg',
                                           'x-upsert': 'true', 'cache-control': '3600'})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.status
+    for proba in range(6):           # chwilowe błędy serwera (np. 520/502/503) – ponawiamy
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.status
+        except Exception:
+            if proba == 5:
+                raise
+            time.sleep(5 * (proba + 1))
 
 
 def main():
