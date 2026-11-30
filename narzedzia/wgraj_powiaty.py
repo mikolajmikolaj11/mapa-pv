@@ -99,10 +99,11 @@ def touched_f(ADM):                    # app.js touched()
                           or (ADM.get(p['id']) and ADM[p['id']]['status']))
 
 
-def kontrola(cur, ids):
+def kontrola(cur, ids, bez_historii=()):
     cur.execute("select coalesce(md5(string_agg(p::text, '|' order by p.id)), '') , count(*) from public.pins p where p.id = any(%s)", (list(ids),))
     piny = cur.fetchone()
-    cur.execute("select coalesce(md5(string_agg(h::text, '|' order by h.id)), ''), count(*) from public.historia h")
+    cur.execute("select coalesce(md5(string_agg(h::text, '|' order by h.id)), ''), count(*) from public.historia h "
+                "where not (h.pin_id = any(%s))", (list(bez_historii),))
     hist = cur.fetchone()
     return piny, hist
 
@@ -186,16 +187,19 @@ def main():
     ap.add_argument('--powiaty', nargs='*', default=[])
     ap.add_argument('--statusy', nargs='*', default=[])
     ap.add_argument('--zapisz', action='store_true')
+    ap.add_argument('--pozwol-usunac-historie', nargs='*', default=[], metavar='PIN_ID',
+                    help='pinezki, których wpisy historii mogą zniknąć razem z pinezką (tylko po zgodzie użytkownika)')
     a = ap.parse_args()
     con = polacz()
     with con:
         cur = con.cursor()
-        cur.execute('lock table public.pins, public.pin_admin in share row exclusive mode')   # nikt nie zmieni w trakcie
+        if a.zapisz:   # przy zapisie nikt nie zmieni danych w trakcie; próba na sucho nie blokuje pracy zespołu
+            cur.execute('lock table public.pins, public.pin_admin in share row exclusive mode')
         ALL = wszystkie(cur)
         ADM = adm(cur)
         t = touched_f(ADM)
         chron = {p['id'] for p in ALL if t(p) or p.get('przypisany')}
-        przed = kontrola(cur, chron)
+        przed = kontrola(cur, chron, a.pozwol_usunac_historie)
         print(f'Przed: pinezek {len(ALL)}, z Twoim działaniem (chronione) {przed[0][1]}, wpisów historii {przed[1][1]}, '
               f'prywatnych statusów {len(ADM)}\n')
         if a.powiaty:
@@ -211,7 +215,7 @@ def main():
                   f'nieznany status: {s["pominieto_zly"]}')
             for r in s['brak_pot']:
                 print(f'  domu z potencjałem nie ma w aplikacji: id {r["id"]}, stare_id {r["stare"]}')
-        po = kontrola(cur, chron)
+        po = kontrola(cur, chron, a.pozwol_usunac_historie)
         cur.execute('select count(*) from public.pins')
         npo = cur.fetchone()[0]
         cur.execute('select count(*) from public.pin_admin')
