@@ -21,9 +21,16 @@ def main():
     nazwa = sys.argv[1]
     kategoria = sys.argv[2] if len(sys.argv) > 2 else 'szara_mistrz'
     tok, _ = login(E['ADMIN_EMAIL'], E['ADMIN_PASSWORD'])
-    s, oc = http('GET', f'/rest/v1/ocena_oceny?partia=eq.{nazwa}&select=id,o,s,czas&limit=10000', tok)
-    if s != 200:
-        raise SystemExit(f'Błąd pobierania ocen: HTTP {s} {oc}')
+    # Supabase oddaje najwyżej 1000 wierszy na zapytanie – pobieramy stronami (błąd do 1.12.2026: ucinało do 1000)
+    oc = []
+    while True:
+        s, part = http('GET', f'/rest/v1/ocena_oceny?partia=eq.{nazwa}&select=id,o,s,czas&order=id'
+                              f'&limit=1000&offset={len(oc)}', tok)
+        if s != 200:
+            raise SystemExit(f'Błąd pobierania ocen: HTTP {s} {part}')
+        oc += part
+        if len(part) < 1000:
+            break
     O = {r['id']: r for r in oc}
     s, P = http('GET', f'/rest/v1/ocena_pinezki?partia=eq.{nazwa}&select=t&limit=1', tok)
     ww = P[0]['t'][:2]
