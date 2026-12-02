@@ -31,6 +31,14 @@
   .b small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
   .pot{background:#15803d}.jest{background:#22c55e}.jukr{background:#4d7c0f}.nie{background:#6b7280}.nw{background:#d97706}
   .b.on{outline:4px solid #111827;outline-offset:2px}
+  .pow{display:none;margin-top:10px;padding:8px;border:2px dashed #4d7c0f;border-radius:12px;background:#f7fee7}
+  .pow.vis{display:block}
+  .pow .pt{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#3f6212;margin:0 2px 6px}
+  .pow .pt button{border:0;background:none;color:#6b7280;font-size:18px;line-height:1;cursor:pointer;padding:0 4px}
+  .powb{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .pb{border:1px solid #a3c47a;background:#fff;color:#3f6212;border-radius:10px;padding:10px 4px;font-size:14px;font-weight:600;cursor:pointer;touch-action:manipulation}
+  .pb small{display:block;font-weight:400;font-size:11px;color:#6b7280}
+  .pb.on{background:#4d7c0f;color:#fff;border-color:#4d7c0f}.pb.on small{color:#e5e7eb}
   .nav{display:flex;gap:8px;margin-top:10px}
   .nav button{flex:1;border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:10px 6px;font-size:14px;cursor:pointer}
   .help{font-size:13px;color:var(--mut);margin-top:12px;line-height:1.45}
@@ -40,7 +48,7 @@
   #login button{width:100%;padding:12px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:700;margin-top:6px}
   #main{display:none}
   .small{font-size:13px;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer;padding:0}
-  @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}}
+  @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}.pb{font-size:13px;padding:11px 2px}.pb small{display:none}}
 </style>
 </head>
 <body>
@@ -81,13 +89,22 @@
         <button class="b nie" data-k="nie">🚫 Nie ma PV<small>klawisz 4</small></button>
         <button class="b nw" data-k="nw">❓ Nie wiem<small>klawisz 5</small></button>
       </div>
+      <div class="pow" id="pow">
+        <div class="pt"><span id="powt">Dlaczego ukryć? (nieobowiązkowe)</span><button id="powx" aria-label="Pomiń">×</button></div>
+        <div class="powb">
+          <button class="pb" data-p="nowy_dom">Nowy / ładny dom<small>klawisz 6</small></button>
+          <button class="pb" data-p="gospodarstwo">Gospo&shy;darstwo rolne<small>klawisz 7</small></button>
+          <button class="pb" data-p="duza_instalacja">Duża instalacja<small>klawisz 8</small></button>
+          <button class="pb" data-p="inne">Inne<small>klawisz 9</small></button>
+        </div>
+      </div>
       <div class="nav">
         <button id="prev">← Poprzedni</button>
         <button id="next">Następny →</button>
         <button id="first">Pierwszy nieoceniony</button>
       </div>
     </div>
-    <p class="help">Oceniasz <b>posesję domu obrysowanego na czerwono</b>: sam dom, jego budynki (na żółto) i grunt przy nim. „Jest PV”, jeśli panele są na którymkolwiek z nich lub na ziemi tej posesji. Panele tylko u sąsiada albo kolektory słoneczne do wody to „Nie ma PV”. „Potencjał” i „ukryj” to Twój wybór sprzedażowy – działa tylko u Ciebie i nie wpływa na naukę modelu. Gdy zdjęcie nie wystarcza, zajrzyj do Street View albo kliknij „Nie wiem”. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
+    <p class="help">Oceniasz <b>posesję domu obrysowanego na czerwono</b>: sam dom, jego budynki (na żółto) i grunt przy nim. „Jest PV”, jeśli panele są na którymkolwiek z nich lub na ziemi tej posesji. Panele tylko u sąsiada albo kolektory słoneczne do wody to „Nie ma PV”. „Potencjał” i „ukryj” to Twój wybór sprzedażowy – działa tylko u Ciebie i nie wpływa na naukę modelu. Po „Jest PV, ukryj” możesz jednym kliknięciem podać powód (nowy / ładny dom, gospodarstwo rolne, duża instalacja, inne) – nie musisz, możesz od razu oceniać dalej. Gdy zdjęcie nie wystarcza, zajrzyj do Street View albo kliknij „Nie wiem”. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
       <br><button class="small" id="logout">Wyloguj</button></p>
   </div>
 </div>
@@ -101,6 +118,9 @@ const cfg = window.PV_CONFIG;
 const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
 const K = { pot: { o: 'jest', s: 'potencjal' }, jest: { o: 'jest', s: null }, jukr: { o: 'jest', s: 'ukryj' }, nie: { o: 'nie', s: 'ukryj' }, nw: { o: 'nw', s: null } };
 const LBL = { pot: 'Jest PV + potencjał', jest: 'Jest PV', jukr: 'Jest PV, ukryj', nie: 'Nie ma PV', nw: 'Nie wiem' };
+const POW = { nowy_dom: 'nowy / ładny dom', gospodarstwo: 'gospodarstwo rolne', duza_instalacja: 'duża instalacja', inne: 'inne' };
+const POWK = { '6': 'nowy_dom', '7': 'gospodarstwo', '8': 'duza_instalacja', '9': 'inne' };
+let powId = null;   // dom, który właśnie dostał „Jest PV, ukryj” – pasek powodu dotyczy go, dopóki nie ocenisz następnego
 const keyOf = v => v ? (v.o === 'jest' ? (v.s === 'potencjal' ? 'pot' : v.s === 'ukryj' ? 'jukr' : 'jest') : v.o) : null;
 let P = '', L = [], O = {}, URLS = {}, view = [], pos = 0;
 const QK = 'ocena_kolejka';
@@ -131,40 +151,82 @@ function render() {
   $('gm').href = `https://www.google.com/maps/@${s.lat},${s.lon},60m/data=!3m1!1e3`;
   const kk = keyOf(O[s.id]);
   $('stan').textContent = kk ? 'Twoja ocena: ' + LBL[kk] : 'jeszcze nieoceniony';
+  if (kk === 'jukr' && O[s.id].powod) $('stan').textContent += ' (' + POW[O[s.id].powod] + ')';
   document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', b.dataset.k === kk));
+  renderPow(s);
   preload(pos);
 }
 
+// Pasek powodu: dla bieżącego domu, jeśli ma „Jest PV, ukryj”; inaczej dla domu ocenionego przed chwilą
+function powCel(s) {
+  if (s && keyOf(O[s.id]) === 'jukr') return s;
+  if (powId && keyOf(O[powId]) === 'jukr') return L.find(x => x.id === powId) || null;
+  return null;
+}
+function renderPow(s) {
+  const c = powCel(s);
+  $('pow').classList.toggle('vis', !!c);
+  if (!c) return;
+  const nr = view.findIndex(x => x.id === c.id) + 1;
+  $('powt').textContent = c.id === s.id ? 'Dlaczego ukryć ten dom? (nieobowiązkowe)'
+    : `Dlaczego ukryć poprzedni dom${nr ? ' (nr ' + nr + ')' : ''}? (nieobowiązkowe)`;
+  const v = O[c.id].powod || null;
+  document.querySelectorAll('.pb').forEach(b => b.classList.toggle('on', b.dataset.p === v));
+}
+function setPowod(p) {
+  const c = powCel(view[pos]); if (!c) return;
+  const r = Object.assign({}, O[c.id], { partia: P, id: c.id });
+  r.powod = r.powod === p ? null : p;   // drugie kliknięcie tego samego = usuń powód
+  O[c.id] = r;
+  if (c.id === powId) powId = null;     // powód podany – pasek „poprzedniego domu” znika
+  msg(r.powod ? 'Powód: ' + POW[r.powod] : 'Powód usunięty', 1500);
+  render(); save(r);
+}
+
 async function send(r) {
-  const { error } = await sb.from('ocena_oceny').upsert({ partia: r.partia, id: r.id, o: r.o, s: r.s, czas: r.czas }, { onConflict: 'partia,id' });
+  const powod = r.s === 'ukryj' ? (r.powod || null) : null;
+  const { error } = await sb.from('ocena_oceny').upsert({ partia: r.partia, id: r.id, o: r.o, s: r.s, powod, czas: r.czas }, { onConflict: 'partia,id' });
   if (error) throw error;
 }
-let flushing = false;
-async function flush() {
-  if (flushing) return; flushing = true;
-  try {
+// Wszystkie wysyłki po kolei (ocena, potem jej powód) – starszy zapis nie nadpisze nowszego
+let chain = Promise.resolve();
+const serial = f => (chain = chain.then(f, f));
+const sameRow = (a, b) => a.partia === b.partia && a.id === b.id;
+function save(r) {
+  return serial(async () => {
+    try {
+      await send(r);
+      const q = queue(), q2 = q.filter(x => !sameRow(x, r));   // nowszy zapis wysłany – starszy z kolejki niepotrzebny
+      if (q2.length !== q.length) { setQueue(q2); render(); }
+    } catch (e) {
+      const q = queue().filter(x => !sameRow(x, r)); q.push(r); setQueue(q);
+      msg('Brak połączenia – ocena czeka w telefonie i wyśle się sama.', 3500); render();
+    }
+  });
+}
+function flush() {
+  return serial(async () => {
     let q = queue();
     while (q.length) {
-      try { await send(q[0]); } catch (e) { break; }
-      q = queue(); q.shift(); setQueue(q);
+      const r = q[0];
+      try { await send(r); } catch (e) { break; }
+      q = queue().filter(x => !sameRow(x, r)); setQueue(q);
     }
-  } finally { flushing = false; render(); }
+    render();
+  });
 }
 setInterval(flush, 15000); window.addEventListener('online', flush);
 
 async function rate(k) {
   const s = view[pos]; if (!s) return;
-  const r = { partia: P, id: s.id, o: K[k].o, s: K[k].s, czas: new Date().toISOString() };
+  const r = { partia: P, id: s.id, o: K[k].o, s: K[k].s, powod: null, czas: new Date().toISOString() };   // nowa ocena czyści powód
   O[s.id] = r;
+  powId = k === 'jukr' ? s.id : null;
   const next = view.findIndex((x, i) => i > pos && !O[x.id]);
   pos = next >= 0 ? next : Math.min(pos + 1, view.length - 1);
   render();
   if (L.every(x => O[x.id])) msg('Wszystkie domy ocenione – dziękuję!', 5000);
-  try { await send(r); }
-  catch (e) {
-    const q = queue().filter(x => !(x.partia === r.partia && x.id === r.id)); q.push(r); setQueue(q);
-    msg('Brak połączenia – ocena czeka w telefonie i wyśle się sama.', 3500); render();
-  }
+  await save(r);
 }
 
 async function loadPartia(p) {
@@ -175,10 +237,10 @@ async function loadPartia(p) {
     const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,na_mapie,adres,miejscowosc,sp,si,grupa').eq('partia', p).order('nr').range(from, from + 999);
     if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
   }
-  L = rows; O = {};
+  L = rows; O = {}; powId = null;
   from = 0;
   for (;;) {
-    const { data, error } = await sb.from('ocena_oceny').select('id,o,s').eq('partia', p).range(from, from + 999);
+    const { data, error } = await sb.from('ocena_oceny').select('id,o,s,powod').eq('partia', p).range(from, from + 999);
     if (error) throw error; data.forEach(r => O[r.id] = r); if (data.length < 1000) break; from += 1000;
   }
   queue().filter(r => r.partia === p).forEach(r => O[r.id] = r);   // oceny jeszcze niewysłane
@@ -219,6 +281,8 @@ $('loginbtn').onclick = async () => {
 $('pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginbtn').click(); });
 $('logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 document.querySelectorAll('.b').forEach(b => b.onclick = () => rate(b.dataset.k));
+document.querySelectorAll('.pb').forEach(b => b.onclick = () => setPowod(b.dataset.p));
+$('powx').onclick = () => { powId = null; render(); };
 $('prev').onclick = () => { pos--; render(); };
 $('next').onclick = () => { pos++; render(); };
 $('first').onclick = () => { pos = firstUnrated(); render(); };
@@ -229,6 +293,7 @@ document.addEventListener('keydown', e => {
   const k = e.key.toLowerCase();
   if (k === '1') rate('pot'); else if (k === '2') rate('jest'); else if (k === '3') rate('jukr');
   else if (k === '4') rate('nie'); else if (k === '5') rate('nw');
+  else if (POWK[k]) setPowod(POWK[k]);
   else if (k === 'arrowleft') { pos--; render(); } else if (k === 'arrowright') { pos++; render(); }
 });
 start();

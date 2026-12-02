@@ -10,6 +10,9 @@ r"""Pobiera oceny partii ze strony /ocena/ (Supabase) i zapisuje je (wybór kata
   2) statusy sprzedażowe: {woj}\ocena\{NAZWA}\statusy.json – format dla wgraj_powiaty.py --statusy
      (tylko domy ze statusem). To plik do aplikacji (pinezki/statusy w mapie), nie do nauki – build7 go nie czyta.
      W egzaminie i partii progowej (losowe domy) „ukryj” jest pomijane.
+     Pole 'powod' (od 2.12.2026, sql/11_powod_ukryj.sql) – tylko przy 'ukryj', gdy podany na stronie:
+     nowy_dom / gospodarstwo / duza_instalacja / inne (dla modelu potencjału sprzedażowego;
+     wgraj_powiaty.py go nie czyta). Przed uruchomieniem 11_powod_ukryj.sql eksport działa jak dawniej (bez powodów).
 użycie: C:\MapaPV\venv\Scripts\python.exe narzedzia\ocena_eksport.py NAZWA [kategoria]
 Można uruchamiać wiele razy (np. w trakcie oceniania) – pliki są nadpisywane aktualnym stanem.
 """
@@ -52,7 +55,9 @@ def zapisz(R, O, nazwa, ww, kategoria, kat, dane=DANE, egzaminy=EGZAMINY, oceny=
     (out / f'{pref}_ocenione.json').write_text(json.dumps(ocenione, ensure_ascii=False), encoding='utf-8')
     losowe = r_ in ('egzamin', 'progowa')   # „ukryj” przy losowych domach nic nie znaczy
     stat = [{'id': r['id'], 'stare_id': None, 'pv': O[r['id']]['o'] if O[r['id']]['o'] in ('jest', 'nie') else None,
-             'status': O[r['id']]['s'], 'lat': r['lat'], 'lon': r['lon']} for r in R if r['id'] in O and O[r['id']]['s']
+             'status': O[r['id']]['s'], 'lat': r['lat'], 'lon': r['lon']}
+            | ({'powod': O[r['id']]['powod']} if O[r['id']]['s'] == 'ukryj' and O[r['id']].get('powod') else {})
+            for r in R if r['id'] in O and O[r['id']]['s']
             and not (losowe and O[r['id']]['s'] == 'ukryj')]
     (Path(kat) / 'statusy.json').write_text(json.dumps(stat, ensure_ascii=False), encoding='utf-8')
     return r_, out, ocenione, stat
@@ -64,10 +69,14 @@ def main():
     kategoria = sys.argv[2] if len(sys.argv) > 2 else 'szara_mistrz'
     tok, _ = login(E['ADMIN_EMAIL'], E['ADMIN_PASSWORD'])
     # Supabase oddaje najwyżej 1000 wierszy na zapytanie – pobieramy stronami (błąd do 1.12.2026: ucinało do 1000)
-    oc = []
+    oc, pola = [], 'id,o,s,powod,czas'
     while True:
-        s, part = http('GET', f'/rest/v1/ocena_oceny?partia=eq.{nazwa}&select=id,o,s,czas&order=id'
+        s, part = http('GET', f'/rest/v1/ocena_oceny?partia=eq.{nazwa}&select={pola}&order=id'
                               f'&limit=1000&offset={len(oc)}', tok)
+        if s != 200 and not oc and 'powod' in pola and 'powod' in str(part):
+            pola = 'id,o,s,czas'   # baza jeszcze bez kolumny powod (11_powod_ukryj.sql nieuruchomiony)
+            print('Uwaga: w bazie nie ma jeszcze kolumny powod – eksport bez powodów.')
+            continue
         if s != 200:
             raise SystemExit(f'Błąd pobierania ocen: HTTP {s} {part}')
         oc += part
@@ -80,7 +89,8 @@ def main():
     R = json.loads((kat / 'partia.json').read_text(encoding='utf-8'))
     r_, out, ocenione, stat = zapisz(R, O, nazwa, ww, kategoria, kat)
     print(f'{nazwa} ({r_}): ocenionych {len(ocenione)} z {len(R)}; {dict(Counter(x["o"] for x in ocenione))}; '
-          f'statusy {dict(Counter(x["status"] for x in stat))}\n  oceny → {out}\n  statusy → {kat / "statusy.json"}')
+          f'statusy {dict(Counter(x["status"] for x in stat))}; '
+          f'powody ukrycia {dict(Counter(x["powod"] for x in stat if x.get("powod")))}\n  oceny → {out}\n  statusy → {kat / "statusy.json"}')
 
 
 if __name__ == '__main__':
