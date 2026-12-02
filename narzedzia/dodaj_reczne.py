@@ -1,4 +1,13 @@
-"""Dodanie pinezek ręcznych (zrodlo='reczne', pv='jest') z prywatnym statusem administratora – jedna transakcja.
+"""Dodanie pinezek ręcznych (zrodlo='reczne', pv='jest') ze statusem administratora – jedna transakcja.
+
+Dwa warianty (wg pól w pliku):
+  • "status": "potencjal"  – jak przycisk „Potencjał” na karcie domu: pins.status='potencjal', BEZ wiersza pin_admin;
+    RLS pins_select ukrywa dom przed menedżerem i handlowcem (widzi go tylko administrator);
+  • "status_admin"/"pv_admin" – prywatny status w pin_admin (zespół nadal widzi dom).
+Zapis idzie „jako administrator” (auth.uid() = konto admina w transakcji), więc triggery robią to samo co aplikacja:
+autor_statusu i zmienil = admin, historia: „dodano” (Dodano dom ręcznie) + „status” (→ potencjal), user_id = admin.
+Test RLS (w punkcie zapisu, cofany): jako handlowiec testowy (HANDLOWIEC_EMAIL z .env) dodanych domów nie widać,
+także gdy są mu przypisane (kontrola: po zdjęciu statusu widać wszystkie); jako admin widać wszystkie.
 
 Po co: domy ocenione na /ocena/ jako „Jest PV + potencjał”, które nie mają pinezki na mapie
 (model ich nie wskazał). Wzór: zmien_obszar.py / wgraj_powiaty.py.
@@ -28,7 +37,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from wgraj_powiaty import polacz, dist, js_round  # noqa: E402
+from wgraj_powiaty import polacz, dist, js_round, env  # noqa: E402
 
 WOJ = Path(r'C:\MapaPV\wojewodztwa')
 PIN_COLS = ['id', 'adres', 'miejscowosc', 'gmina', 'lat', 'lon', 'zrodlo', 'pewnosc', 'wynik', 'obszar', 'pv']
@@ -118,11 +127,78 @@ def obszar_okolicy(cur, r, km=3):
     return cur.fetchall()
 
 
+def jako(cur, uid):
+    """auth.uid() = uid do końca transakcji (jak zapytanie z aplikacji zalogowanego użytkownika)."""
+    cur.execute("select set_config('request.jwt.claims', %s, true)",
+                (json.dumps({'sub': str(uid), 'role': 'authenticated'}),))
+
+
+def test_rls(cur, ids, han_email, admin_id):
+    """W punkcie zapisu (cofany): co widzi handlowiec i admin przez politykę pins_select. Zwraca listę błędów."""
+    cur.execute('select id, rola, zablokowany from public.profiles where lower(email) = lower(%s)', (han_email,))
+    h = cur.fetchall()
+    if len(h) != 1 or h[0][1] != 'handlowiec' or h[0][2]:
+        return [f'konto testowe handlowca nie znalezione / nie jest aktywnym handlowcem: {[(x[1], x[2]) for x in h]}']
+    han_id = h[0][0]
+    n = len(ids)
+    bledy = []
+
+    def widzi(uid):
+        jako(cur, uid)
+        cur.execute('set local role authenticated')
+        cur.execute('select count(*) from public.pins where id = any(%s)', (ids,))
+        k = cur.fetchone()[0]
+        cur.execute('reset role')
+        return k
+
+    cur.execute('savepoint rls')
+    try:
+        k1 = widzi(han_id)                                   # domy jak do zapisu
+        cur.execute("select set_config('request.jwt.claims', '', true)")   # bez tożsamości – strażnik nie blokuje (cofane)
+        cur.execute('update public.pins set przypisany = %s where id = any(%s)', (han_id, ids))
+        k2 = widzi(han_id)                                   # przypisane do niego – warunek terenu spełniony
+        cur.execute("select set_config('request.jwt.claims', '', true)")
+        cur.execute('update public.pins set status = null where id = any(%s)', (ids,))
+        k3 = widzi(han_id)                                   # kontrola: przypisane, bez statusu → muszą być widoczne
+        cur.execute('rollback to savepoint rls')
+        k4 = widzi(admin_id)
+        print('\nTest RLS (polityka pins_select, w transakcji, cofnięty):')
+        print(f'  handlowiec testowy, domy jak do zapisu:              widzi {k1} z {n}  (oczekiwane 0)')
+        print(f'  handlowiec, domy przypisane do niego:                widzi {k2} z {n}  (oczekiwane 0)')
+        print(f'  kontrola: przypisane do niego i BEZ statusu:         widzi {k3} z {n}  (oczekiwane {n})')
+        print(f'  administrator:                                       widzi {k4} z {n}  (oczekiwane {n})')
+        if (k1, k2, k3, k4) != (0, 0, n, n):
+            bledy.append(f'test RLS nie przeszedł: {(k1, k2, k3, k4)}')
+    finally:
+        cur.execute('rollback to savepoint rls')
+        cur.execute('release savepoint rls')
+        cur.execute('reset role')
+        jako(cur, admin_id)
+    return bledy
+
+
 def dodaj(plik, zapisz):
     rows = json.loads(Path(plik).read_text(encoding='utf-8'))
+    for r in rows:
+        if r.get('status') not in (None, 'potencjal'):
+            raise SystemExit(f'STOP: {r["id"]}: status {r.get("status")!r} – narzędzie dodaje tylko „potencjal”')
+        if r.get('status') and r.get('status_admin'):
+            raise SystemExit(f'STOP: {r["id"]}: albo status (pins), albo status_admin (pin_admin), nie oba')
     con = polacz()
     with con:
         cur = con.cursor()
+        cur.execute("select id from public.profiles where rola = 'admin' and not zablokowany")
+        adm_ids = [x[0] for x in cur.fetchall()]
+        if len(adm_ids) != 1:
+            con.rollback()
+            raise SystemExit(f'STOP: oczekiwano jednego konta administratora, jest {len(adm_ids)}')
+        admin_id = adm_ids[0]
+        jako(cur, admin_id)
+        cur.execute('select auth.uid()')
+        if cur.fetchone()[0] != admin_id:
+            con.rollback()
+            raise SystemExit('STOP: nie udało się ustawić auth.uid() na konto administratora')
+        print('Zapis jako administrator (auth.uid() w transakcji) – jak kliknięcie w aplikacji.')
         if zapisz:
             cur.execute('lock table public.pins, public.pin_admin in share row exclusive mode')
         wszystkie_ids = [r['id'] for r in rows]
@@ -183,37 +259,49 @@ def dodaj(plik, zapisz):
         for k, v in przed.items():
             print(f'  {k:24s} {v}')
 
-        cur.executemany(f'insert into public.pins ({", ".join(PIN_COLS)}) values ({", ".join(["%s"] * len(PIN_COLS))})',
-                        [tuple(r[c] for c in PIN_COLS) for r in dodac])
+        cols = PIN_COLS + ['status']
+        cur.executemany(f'insert into public.pins ({", ".join(cols)}) values ({", ".join(["%s"] * len(cols))})',
+                        [tuple(r.get(c) for c in cols) for r in dodac])
+        z_adm = [r for r in dodac if r.get('status_admin')]
         cur.executemany('insert into public.pin_admin (pin_id, status, pv) values (%s, %s, %s)',
-                        [(r['id'], r['status_admin'], r['pv_admin']) for r in dodac])
+                        [(r['id'], r['status_admin'], r['pv_admin']) for r in z_adm])
+
+        z_st = [r['id'] for r in dodac if r.get('status')]
+        bledy = test_rls(cur, z_st, env()['HANDLOWIEC_EMAIL'], admin_id) if z_st else []
 
         po = sumy(cur, ids)
-        bledy = [f'suma „{k}” inna po zmianie' for k in przed if przed[k] != po[k]]
+        bledy += [f'suma „{k}” inna po zmianie' for k in przed if przed[k] != po[k]]
         cur.execute('select count(*) from public.pins'); n_pins2 = cur.fetchone()[0]
         cur.execute('select count(*) from public.historia'); n_hist2 = cur.fetchone()[0]
         cur.execute('select count(*) from public.pin_admin'); n_adm2 = cur.fetchone()[0]
-        if (n_pins2, n_adm2) != (n_pins + len(dodac), n_adm + len(dodac)):
-            bledy.append('liczby pins / pin_admin po zmianie niezgodne')
-        cur.execute('select pin_id, rodzaj, opis, status_po from public.historia where pin_id = any(%s)', (ids,))
+        if (n_pins2, n_adm2, n_hist2) != (n_pins + len(dodac), n_adm + len(z_adm), n_hist + len(dodac) + len(z_st)):
+            bledy.append('liczby pins / pin_admin / historia po zmianie niezgodne')
+        cur.execute('select pin_id, rodzaj, opis, status_przed, status_po, user_id from public.historia '
+                    'where pin_id = any(%s)', (ids,))
         hist = cur.fetchall()
-        if sorted(h[0] for h in hist) != sorted(ids) or any(h[1] != 'dodano' or h[3] is not None for h in hist):
+        oczek_h = [(r['id'], 'dodano', 'Dodano dom ręcznie', None, None, admin_id) for r in dodac] + \
+                  [(r['id'], 'status', None, None, r['status'], admin_id) for r in dodac if r.get('status')]
+        if sorted(hist, key=lambda h: (h[0], h[1])) != sorted(oczek_h, key=lambda h: (h[0], h[1])):
             bledy.append(f'nieoczekiwane wpisy historii: {hist}')
+        n_hd = sum(1 for h in hist if h[1] == 'dodano')
+        n_hs = sum(1 for h in hist if h[1] == 'status')
         cur.execute(f'select {", ".join(PIN_COLS)}, status, notatka, ukryta_admin, przypisany, autor_statusu, zmienil '
                     'from public.pins where id = any(%s) order by id', (ids,))
         for x in cur.fetchall():
             d = dict(zip(PIN_COLS + ['status', 'notatka', 'ukryta_admin', 'przypisany', 'autor_statusu', 'zmienil'], x))
             r = next(y for y in dodac if y['id'] == d['id'])
-            if any(d[c] != r[c] for c in PIN_COLS) or d['status'] or d['notatka'] or d['ukryta_admin'] \
-                    or d['przypisany'] or d['autor_statusu'] or d['zmienil']:
+            if any(d[c] != r[c] for c in PIN_COLS) or d['status'] != r.get('status') or d['notatka'] \
+                    or d['ukryta_admin'] or d['przypisany'] \
+                    or d['autor_statusu'] != (admin_id if r.get('status') else None) or d['zmienil'] != admin_id:
                 bledy.append(f'wiersz pins {d["id"]} niezgodny z plikiem')
         cur.execute('select pin_id, status, pv from public.pin_admin where pin_id = any(%s)', (ids,))
         adm = {x[0]: (x[1], x[2]) for x in cur.fetchall()}
         for r in dodac:
-            if adm.get(r['id']) != (r['status_admin'], r['pv_admin']):
+            if adm.get(r['id']) != ((r['status_admin'], r['pv_admin']) if r.get('status_admin') else None):
                 bledy.append(f'pin_admin {r["id"]} niezgodny z plikiem')
 
-        print(f'\nDodano (w transakcji): pinezek {len(dodac)}, prywatnych statusów {len(dodac)}, wpisów historii „dodano” {len(hist)}; '
+        print(f'\nDodano (w transakcji): pinezek {len(dodac)} (w tym pins.status=potencjal: {len(z_st)}), '
+              f'prywatnych statusów pin_admin {len(z_adm)}, wpisów historii „dodano” {n_hd}, „status” {n_hs}; '
               f'pominięto {len(pominiete)}')
         print(f'Po: pinezek {n_pins2}, wpisów historii {n_hist2}, prywatnych statusów {n_adm2}')
         if bledy:
@@ -221,7 +309,8 @@ def dodaj(plik, zapisz):
             raise SystemExit('UWAGA – WSZYSTKO COFNIĘTE:\n  ' + '\n  '.join(bledy))
         print('Sumy kontrolne po: identyczne ✔ (pins bez dodanych – w tym wszystkie z działaniem użytkownika, historia bez dodanych, '
               'pin_admin bez dodanych, ocena_pinezki, ocena_oceny)')
-        print('Dodane wiersze pins i pin_admin zgodne z plikiem ✔')
+        print('Dodane wiersze pins i pin_admin zgodne z plikiem ✔ '
+              '(autor_statusu i zmienil = administrator, wpisy historii z user_id administratora)')
         print('Lista id dodanych: ' + ', '.join(sorted(ids)))
         if zapisz:
             con.commit()
