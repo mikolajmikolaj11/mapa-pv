@@ -1,5 +1,5 @@
 -- =====================================================================
--- 10_ramki.sql  (2.12.2026) – PROJEKT, NIE URUCHOMIONY (zmiana schematu = zgoda użytkownika)
+-- 10_ramki.sql  (2.12.2026) – URUCHOMIONY 2.12.2026 za zgodą użytkownika (DECYZJE 2.12)
 -- Strona ocen ramek /ocena/ramki.html (pilotaż detektora ramek, plan modelu pkt 3 / D1).
 --  * ocena_pinezki.ramki  – lista ramek pozycji (jsonb, jak w dane/ramki/<partia>/pozycje.json);
 --                           NULL dla zwykłych partii (strona /ocena/ działa bez zmian).

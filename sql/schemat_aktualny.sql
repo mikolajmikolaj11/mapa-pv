@@ -99,11 +99,34 @@ create table public.ocena_pinezki (
   gmina text,
   sp integer not null,
   si integer not null,
+  ramki jsonb,
+  constraint ocena_pinezki_ramki_lista CHECK (((ramki IS NULL) OR (jsonb_typeof(ramki) = 'array'::text))),
   constraint ocena_pinezki_pkey PRIMARY KEY (partia, id)
 );
 CREATE INDEX ocena_pinezki_nr ON public.ocena_pinezki USING btree (partia, nr);
 alter table public.ocena_pinezki enable row level security;
 create policy admin_all on public.ocena_pinezki for all to authenticated
+  using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
+  with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
+-- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
+-- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
+
+-- ===== Tabela public.ocena_ramki =====
+create table public.ocena_ramki (
+  partia text not null,
+  id text not null,
+  ramki jsonb default '{}'::jsonb not null,
+  klik jsonb default '[]'::jsonb not null,
+  gotowe boolean default false not null,
+  kto uuid default auth.uid(),
+  czas timestamp with time zone default now() not null,
+  constraint ocena_ramki_format CHECK (ocena_ramki_ok(ramki, klik)),
+  constraint ocena_ramki_kto_fkey FOREIGN KEY (kto) REFERENCES auth.users(id) ON DELETE SET NULL,
+  constraint ocena_ramki_partia_id_fkey FOREIGN KEY (partia, id) REFERENCES ocena_pinezki(partia, id) ON DELETE CASCADE,
+  constraint ocena_ramki_pkey PRIMARY KEY (partia, id)
+);
+alter table public.ocena_ramki enable row level security;
+create policy admin_all on public.ocena_ramki for all to authenticated
   using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
   with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
 -- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
@@ -252,6 +275,31 @@ create policy tereny_update on public.tereny for update to authenticated
 -- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
 
 -- ===== Funkcje (schemat public) =====
+CREATE OR REPLACE FUNCTION public.ocena_ramki_ok(r jsonb, k jsonb)
+ RETURNS boolean
+ LANGUAGE sql
+ IMMUTABLE
+AS $function$
+  select jsonb_typeof(r) = 'object'
+     and jsonb_typeof(k) = 'array'
+     and jsonb_array_length(k) <= 50
+     and not exists (
+       select 1 from jsonb_each(r) e
+       where e.key !~ '^r[0-9]{1,2}$'
+          or jsonb_typeof(e.value) <> 'object'
+          or not coalesce(
+               (e.value->>'o' in ('pv', 'nie_wiem') and not (e.value ? 'powod'))
+            or (e.value->>'o' = 'nie' and e.value->>'powod' in
+                 ('szklarnia', 'kolektor', 'okno_dachowe', 'ciemny_dach', 'sasiad', 'inne')), false))
+     and not exists (
+       select 1 from jsonb_array_elements(k) p
+       where jsonb_typeof(p) <> 'object'
+          or coalesce(jsonb_typeof(p->'x'), '') <> 'number'
+          or coalesce(jsonb_typeof(p->'y'), '') <> 'number'
+          or (p->>'x')::numeric not between 0 and 960
+          or (p->>'y')::numeric not between 0 and 480)
+$function$;
+
 CREATE OR REPLACE FUNCTION public.pv_dzien_start()
  RETURNS trigger
  LANGUAGE plpgsql
@@ -589,6 +637,7 @@ CREATE TRIGGER pv_pozycje_sprzatanie AFTER INSERT ON public.pozycje FOR EACH STA
 CREATE TRIGGER pv_teren_bbox BEFORE INSERT OR UPDATE OF poly ON public.tereny FOR EACH ROW EXECUTE FUNCTION pv_teren_bbox();
 
 -- ===== Uprawnienia do funkcji (anon / authenticated) =====
+-- ocena_ramki_ok(r jsonb, k jsonb): {=X/postgres,postgres=X/postgres}
 -- pv_dzien_start(): (domyślne)
 -- pv_historia_zapis(): (domyślne)
 -- pv_koniec_dnia(p_start timestamp with time zone): (domyślne)
