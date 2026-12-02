@@ -107,6 +107,10 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
 - ~~Wdrożenie `pin_admin`~~ – ZROBIONE 29.11: skrypt 07 uruchomiony, test admin/handlowiec zaliczony (`narzedzia/test_pin_admin.py`),
   opublikowane; świętokrzyskie (8 powiatów v5 + statusy) wgrane narzędziem `narzedzia/wgraj_powiaty.py`.
 - ~~Zrzut pełnego schematu bazy~~ – ZROBIONE 29.11 (`sql/schemat_aktualny.sql`).
+- **Strona ocen ramek (pilotaż detektora, 2.12.2026) – GOTOWA LOKALNIE, NIEOPUBLIKOWANA, schemat NIEURUCHOMIONY:**
+  `ocena/ramki.html` (partie `ramki_*`, tylko admin), `sql/10_ramki.sql` (kolumna `ocena_pinezki.ramki` jsonb + tabela `ocena_ramki`
+  z RLS admin), `narzedzia/ocena_wgraj.py` czyta `pozycje.json` i pole `ramki` (`--sucho` = bez wysyłania). Strona `/ocena/` ukrywa partie `ramki_*`.
+  Kolejność po zgodzie: uruchomić 10_ramki.sql → zrzut schematu → test RLS (handlowiec nie czyta `ocena_ramki`) → publikacja → wgranie partii (po ZGODNE kontrolera).
 - Edycja kształtu istniejącego terenu (dziś tylko usunięcie i narysowanie od nowa).
 - Brak testów automatycznych. Warto dodać choćby `node --check app.js` i prosty test zasad RLS na kontach testowych.
 

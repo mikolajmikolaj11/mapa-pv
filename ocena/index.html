@@ -202,7 +202,7 @@ async function start() {
   $('login').style.display = 'none'; $('main').style.display = 'block';
   const { data: lst, error } = await sb.from('ocena_pinezki').select('partia').eq('nr', 1);
   if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
-  const parts = lst.map(r => r.partia).sort().reverse();
+  const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_')).sort().reverse();   // partie ramek: ramki.html
   if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; return; }
   $('partia').innerHTML = parts.map(p => `<option>${p}</option>`).join('');
   const want = new URLSearchParams(location.search).get('p');

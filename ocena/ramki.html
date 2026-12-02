@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Ocena ramek – Mapa PV</title>
+<style>
+  :root{--fg:#111827;--mut:#6b7280;--line:#e5e7eb;--bg:#f3f4f6;--box:#22d3ee}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--fg);background:var(--bg)}
+  .wrap{max-width:1000px;margin:0 auto;padding:12px 12px calc(12px + env(safe-area-inset-bottom))}
+  header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;justify-content:space-between;margin-bottom:8px}
+  h1{font-size:18px;margin:0}
+  .prog{font-size:14px;color:var(--mut)}
+  .bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin:6px 0 10px}
+  .bar div{height:100%;background:#16a34a;width:0}
+  select,button,input{font:inherit}
+  select{padding:7px 8px;border:1px solid #d1d5db;border-radius:8px;background:#fff;max-width:100%}
+  .card{background:#fff;border-radius:14px;box-shadow:0 2px 10px rgba(0,0,0,.08);padding:12px}
+  #pic{display:block;width:100%;background:#222;border-radius:10px;touch-action:manipulation;cursor:crosshair}
+  .views{display:flex;gap:6px;margin:8px 0 2px}
+  .views button{flex:1;border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:7px 4px;font-size:13px;cursor:pointer}
+  .views button.on{background:#111827;color:#fff;border-color:#111827}
+  .meta{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:8px 2px;font-size:14px}
+  .meta a{color:#1a73e8;text-decoration:none;font-weight:600}
+  .now{font-weight:700}
+  .rk{border:1px solid var(--line);border-radius:12px;padding:8px;margin-top:8px}
+  .rk h3{margin:0 0 6px;font-size:15px;display:flex;justify-content:space-between;gap:8px}
+  .rk h3 span{font-weight:500;color:var(--mut);font-size:13px}
+  .row1{display:grid;grid-template-columns:2fr 1fr;gap:6px}
+  .row2{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px}
+  .b{border:0;border-radius:10px;padding:12px 4px;font-size:15px;font-weight:700;cursor:pointer;color:#fff;touch-action:manipulation}
+  .b.s{padding:10px 2px;font-size:13px;font-weight:600}
+  .pv{background:#16a34a}.nie{background:#6b7280}.nw{background:#d97706}
+  .b.on{outline:4px solid #111827;outline-offset:2px}
+  .klik{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:14px}
+  .klik button{border:1px solid #d1d5db;background:#fff;border-radius:8px;padding:7px 10px;cursor:pointer}
+  .gotowe{width:100%;margin-top:10px;border:0;border-radius:12px;padding:15px;font-size:17px;font-weight:700;color:#fff;background:#1d4ed8;cursor:pointer}
+  .nav{display:flex;gap:8px;margin-top:10px}
+  .nav button{flex:1;border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:10px 6px;font-size:14px;cursor:pointer}
+  .help{font-size:13px;color:var(--mut);margin-top:12px;line-height:1.45}
+  #msg{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;padding:9px 13px;border-radius:10px;font-size:14px;display:none;max-width:92%;text-align:center;z-index:9}
+  #login{max-width:360px;margin:60px auto;display:none}
+  #login input{width:100%;padding:12px;border:1px solid #d1d5db;border-radius:10px;margin:6px 0}
+  #login button{width:100%;padding:12px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:700;margin-top:6px}
+  #main{display:none}
+  .small{font-size:13px;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer;padding:0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="login" class="card">
+    <h1>Ocena ramek – logowanie</h1>
+    <p class="prog">Konto administratora aplikacji Mapa PV.</p>
+    <input id="email" type="email" placeholder="E-mail" autocomplete="username">
+    <input id="pass" type="password" placeholder="Hasło" autocomplete="current-password">
+    <button id="loginbtn">Zaloguj</button>
+  </div>
+
+  <div id="main">
+    <header>
+      <h1 id="tytul">Ocena ramek</h1>
+      <select id="partia" aria-label="Partia"></select>
+    </header>
+    <div class="prog" id="prog">Ładowanie…</div>
+    <div class="bar"><div id="barfill"></div></div>
+    <div class="card" id="card">
+      <svg id="pic" viewBox="0 0 960 480" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Zdjęcie lotnicze z ramkami">
+        <defs>
+          <clipPath id="cl"><rect x="0" y="0" width="480" height="480"/></clipPath>
+          <clipPath id="cr"><rect x="480" y="0" width="480" height="480"/></clipPath>
+        </defs>
+        <image id="im" x="0" y="0" width="960" height="4800" preserveAspectRatio="none"/>
+        <g id="boxes"></g>
+        <g id="pts"></g>
+      </svg>
+      <div class="views">
+        <button data-v="all" class="on">Oba zdjęcia</button>
+        <button data-v="l">Zbliżenie</button>
+        <button data-v="r">Okolica</button>
+      </div>
+      <div class="meta">
+        <span class="now" id="nr"></span>
+        <a id="sv" target="_blank" rel="noopener">Street View ↗</a>
+        <a id="gm" target="_blank" rel="noopener">Google Maps – satelita ↗</a>
+        <span id="stan" style="color:var(--mut)"></span>
+      </div>
+      <div id="rks"></div>
+      <div class="klik">
+        <span id="klikinfo"></span>
+        <button id="undo">Cofnij ostatni punkt</button>
+      </div>
+      <button class="gotowe" id="gotowe">Gotowe – nic więcej tu nie ma</button>
+      <div class="nav">
+        <button id="prev">← Poprzednia</button>
+        <button id="next">Następna →</button>
+        <button id="first">Pierwsza nieoceniona</button>
+      </div>
+    </div>
+    <p class="help">Na zdjęciu są <b>ramki</b> (te same na zbliżeniu i na okolicy) – to miejsca, które model uznał za podejrzane. Dla każdej ramki wybierz:
+      <b>Panele PV</b>, gdy w ramce są panele fotowoltaiczne; <b>Nie</b> z powodem (szklarnia, kolektor słoneczny do wody, okno dachowe, ciemny dach, panele u sąsiada, inne); <b>Nie wiem</b>, gdy nie da się rozpoznać.
+      Jeśli na tej posesji są panele, a <b>żadna ramka ich nie obejmuje</b> – dotknij zdjęcia w tym miejscu (pojawi się krzyżyk; dotknij go jeszcze raz, żeby usunąć).
+      Na koniec „Gotowe”. Odpowiedzi zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
+      Zwykła strona ocen domów: <a href="./">/ocena/</a>.
+      <br><button class="small" id="logout">Wyloguj</button></p>
+  </div>
+</div>
+<div id="msg"></div>
+<script src="../lib/supabase.js"></script>
+<script src="../config.js?v=2026113001"></script>
+<script>
+(function () {
+const $ = id => document.getElementById(id);
+const cfg = window.PV_CONFIG;
+const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
+const NS = 'http://www.w3.org/2000/svg';
+const POWODY = [['szklarnia', 'Szklarnia'], ['kolektor', 'Kolektor'], ['okno_dachowe', 'Okno dachowe'], ['ciemny_dach', 'Ciemny dach'], ['sasiad', 'U sąsiada'], ['inne', 'Inne']];
+const PW = Object.fromEntries(POWODY);
+const VIEW = { all: '0 0 960 480', l: '0 0 480 480', r: '480 0 480 480' };
+let P = '', L = [], O = {}, URLS = {}, pos = 0, cur = null, widok = 'all';
+const QK = 'ocena_ramki_kolejka';
+const queue = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { return []; } };
+const setQueue = q => { try { localStorage.setItem(QK, JSON.stringify(q)); } catch (e) {} };
+const clone = o => JSON.parse(JSON.stringify(o));
+
+function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2200); }
+const done = s => O[s.id] && O[s.id].gotowe;
+function firstUnrated() { const i = L.findIndex(s => !done(s)); return i < 0 ? Math.max(0, L.length - 1) : i; }
+const imgUrl = s => URLS['s' + String(s.sp).padStart(3, '0') + '.jpg'];
+function preload(i) { for (const k of [i + 1, i + 2]) if (L[k] && imgUrl(L[k])) { const im = new Image(); im.src = imgUrl(L[k]); } }
+function el(tag, at) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); return e; }
+const rnd = v => Math.round(v * 10) / 10;
+
+// ramka [x,y,w,h] przycięta do panelu [x0, x0+480] x [0, 480]; null, gdy nic nie zostaje
+function clip(b, x0) {
+  if (!b) return null;
+  const x1 = Math.max(b[0], x0), y1 = Math.max(b[1], 0), x2 = Math.min(b[0] + b[2], x0 + 480), y2 = Math.min(b[1] + b[3], 480);
+  return x2 - x1 > 1 && y2 - y1 > 1 ? [x1, y1, x2 - x1, y2 - y1] : null;
+}
+
+function drawBoxes(s) {
+  const g = $('boxes'); g.innerHTML = '';
+  (s.ramki || []).forEach((r, i) => {
+    const lab = String(i + 1);
+    for (const [b, x0, cp, sw] of [[clip(r.xywh, 0), 0, 'url(#cl)', 4], [clip(r.xywh_p, 480), 480, 'url(#cr)', 3]]) {
+      if (!b) continue;
+      const gg = el('g', { 'clip-path': cp });
+      gg.appendChild(el('rect', { x: b[0], y: b[1], width: b[2], height: b[3], fill: 'none', stroke: '#000', 'stroke-opacity': .55, 'stroke-width': sw + 3 }));
+      gg.appendChild(el('rect', { x: b[0], y: b[1], width: b[2], height: b[3], fill: 'none', stroke: '#22d3ee', 'stroke-width': sw }));
+      // numer ramki nad ramką (albo pod, gdy brak miejsca)
+      const ty = b[1] > 30 ? b[1] - 6 : Math.min(474, b[1] + b[3] + 24), tx = Math.min(Math.max(b[0], x0 + 2), x0 + 460);
+      const t = el('text', { x: tx, y: ty, 'font-size': 24, 'font-weight': 700, fill: '#22d3ee', stroke: '#000', 'stroke-width': 4, 'paint-order': 'stroke' });
+      t.textContent = lab; gg.appendChild(t);
+      g.appendChild(gg);
+    }
+  });
+}
+
+function drawPts() {
+  const g = $('pts'); g.innerHTML = '';
+  for (const p of cur.klik) {
+    for (const [c, w] of [['#000', 9], ['#f0f', 5]]) {
+      g.appendChild(el('path', { d: `M${p.x - 14} ${p.y - 14}L${p.x + 14} ${p.y + 14}M${p.x - 14} ${p.y + 14}L${p.x + 14} ${p.y - 14}`, stroke: c, 'stroke-width': w, 'stroke-linecap': 'round', fill: 'none' }));
+    }
+  }
+  $('klikinfo').textContent = cur.klik.length ? `Zaznaczone miejsca z panelami spoza ramek: ${cur.klik.length}` : 'Panele poza ramkami? Dotknij zdjęcia w tym miejscu.';
+  $('undo').style.display = cur.klik.length ? '' : 'none';
+}
+
+function drawRk(s) {
+  const box = $('rks'); box.innerHTML = '';
+  (s.ramki || []).forEach((r, i) => {
+    const a = cur.ramki[r.rid] || {};
+    const d = document.createElement('div'); d.className = 'rk';
+    const opis = a.o === 'pv' ? 'Panele PV' : a.o === 'nie' ? 'Nie – ' + PW[a.powod] : a.o === 'nie_wiem' ? 'Nie wiem' : 'bez odpowiedzi';
+    d.innerHTML = `<h3>Ramka ${i + 1}<span>${opis}</span></h3>`;
+    const r1 = document.createElement('div'); r1.className = 'row1';
+    const r2 = document.createElement('div'); r2.className = 'row2';
+    const btn = (cls, txt, val, on) => { const b = document.createElement('button'); b.className = 'b ' + cls + (on ? ' on' : ''); b.textContent = txt; b.onclick = () => answer(r.rid, val); return b; };
+    r1.append(btn('pv', 'Panele PV ✓', { o: 'pv' }, a.o === 'pv'), btn('nw', 'Nie wiem', { o: 'nie_wiem' }, a.o === 'nie_wiem'));
+    POWODY.forEach(([k, t]) => r2.append(btn('nie s', 'Nie: ' + t, { o: 'nie', powod: k }, a.o === 'nie' && a.powod === k)));
+    d.append(r1, r2); box.appendChild(d);
+  });
+  if (!(s.ramki || []).length) box.innerHTML = '<div class="rk">Ta pozycja nie ma ramek – zaznacz panele dotknięciem albo „Gotowe”.</div>';
+}
+
+function render() {
+  const n = L.filter(done).length, q = queue().length;
+  $('prog').textContent = `Gotowe: ${n} z ${L.length}` + (q ? ` · czeka na wysłanie: ${q}` : '');
+  $('barfill').style.width = (100 * n / Math.max(1, L.length)) + '%';
+  if (!L.length) return;
+  pos = Math.max(0, Math.min(pos, L.length - 1));
+  const s = L[pos];
+  if (!cur || cur.id !== s.id) cur = O[s.id] ? clone(O[s.id]) : { partia: P, id: s.id, ramki: {}, klik: [], gotowe: false };
+  const u = imgUrl(s) || '';
+  $('im').setAttribute('href', u); $('im').setAttributeNS('http://www.w3.org/1999/xlink', 'href', u);
+  $('im').setAttribute('y', -s.si * 480);
+  $('pic').setAttribute('viewBox', VIEW[widok]);
+  drawBoxes(s); drawPts(); drawRk(s);
+  $('nr').textContent = `Pozycja ${pos + 1} / ${L.length}`;
+  $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}`;
+  $('gm').href = `https://www.google.com/maps/@${s.lat},${s.lon},60m/data=!3m1!1e3`;
+  $('stan').textContent = done(s) ? 'zapisana' + (JSON.stringify(O[s.id]) !== JSON.stringify(cur) ? ' (masz niezapisane zmiany)' : '') : 'jeszcze nieoceniona';
+  preload(pos);
+}
+
+function answer(rid, v) { cur.ramki[rid] = v; render(); }
+function go(i) { pos = i; cur = null; render(); }
+
+$('pic').addEventListener('click', e => {
+  if (!cur) return;
+  const pt = $('pic').createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+  const p = pt.matrixTransform($('pic').getScreenCTM().inverse());
+  if (p.x < 0 || p.x > 960 || p.y < 0 || p.y > 480) return;
+  const tol = widok === 'all' ? 22 : 12;
+  const i = cur.klik.findIndex(k => Math.hypot(k.x - p.x, k.y - p.y) < tol);
+  if (i >= 0) cur.klik.splice(i, 1); else cur.klik.push({ x: rnd(p.x), y: rnd(p.y) });
+  render();
+});
+$('undo').onclick = () => { cur.klik.pop(); render(); };
+
+async function send(r) {
+  const { error } = await sb.from('ocena_ramki').upsert({ partia: r.partia, id: r.id, ramki: r.ramki, klik: r.klik, gotowe: r.gotowe, czas: r.czas }, { onConflict: 'partia,id' });
+  if (error) throw error;
+}
+let flushing = false;
+async function flush() {
+  if (flushing) return; flushing = true;
+  try {
+    let q = queue();
+    while (q.length) {
+      try { await send(q[0]); } catch (e) { break; }
+      q = queue(); q.shift(); setQueue(q);
+    }
+  } finally { flushing = false; render(); }
+}
+setInterval(flush, 15000); window.addEventListener('online', flush);
+
+async function gotowe() {
+  const s = L[pos]; if (!s) return;
+  const brak = (s.ramki || []).map((r, i) => cur.ramki[r.rid] ? null : i + 1).filter(Boolean);
+  if (brak.length) { msg('Odpowiedz jeszcze dla ramki ' + brak.join(' i '), 2500); return; }
+  const ids = new Set((s.ramki || []).map(r => r.rid));
+  const ramki = {}; for (const k of Object.keys(cur.ramki)) if (ids.has(k)) ramki[k] = cur.ramki[k];
+  const r = { partia: P, id: s.id, ramki, klik: cur.klik.slice(), gotowe: true, czas: new Date().toISOString() };
+  O[s.id] = r;
+  const next = L.findIndex((x, i) => i > pos && !done(x));
+  go(next >= 0 ? next : Math.min(pos + 1, L.length - 1));
+  if (L.every(done)) msg('Wszystkie pozycje gotowe – dziękuję!', 5000);
+  try { await send(r); }
+  catch (e) {
+    const q = queue().filter(x => !(x.partia === r.partia && x.id === r.id)); q.push(r); setQueue(q);
+    msg('Brak połączenia – odpowiedź czeka w telefonie i wyśle się sama.', 3500); render();
+  }
+}
+$('gotowe').onclick = gotowe;
+
+async function loadPartia(p) {
+  P = p; history.replaceState(null, '', '?p=' + encodeURIComponent(p));
+  $('prog').textContent = 'Ładowanie partii…';
+  const rows = []; let from = 0;
+  for (;;) {   // bez grupa / v4 / v6 / na_mapie – ocena na ślepo
+    const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,sp,si,ramki').eq('partia', p).order('nr').range(from, from + 999);
+    if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
+  }
+  L = rows; O = {}; cur = null;
+  from = 0;
+  for (;;) {
+    const { data, error } = await sb.from('ocena_ramki').select('id,ramki,klik,gotowe').eq('partia', p).range(from, from + 999);
+    if (error) throw error; data.forEach(r => O[r.id] = { partia: p, id: r.id, ramki: r.ramki || {}, klik: r.klik || [], gotowe: r.gotowe }); if (data.length < 1000) break; from += 1000;
+  }
+  queue().filter(r => r.partia === p).forEach(r => O[r.id] = r);   // odpowiedzi jeszcze niewysłane
+  for (const k in O) delete O[k].czas;
+  const sps = [...new Set(L.map(s => s.sp))].map(sp => `${p}/s${String(sp).padStart(3, '0')}.jpg`);
+  const { data: su, error: se } = await sb.storage.from('ocena').createSignedUrls(sps, 60 * 60 * 12);
+  if (se) throw se;
+  URLS = {}; su.forEach(x => { if (x.signedUrl) URLS[x.path.split('/').pop()] = x.signedUrl; });
+  $('tytul').textContent = 'Ocena ramek – ' + p;
+  pos = firstUnrated(); render(); flush();
+}
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $('login').style.display = 'block'; $('main').style.display = 'none'; return; }
+  $('login').style.display = 'none'; $('main').style.display = 'block';
+  const { data: lst, error } = await sb.from('ocena_pinezki').select('partia').eq('nr', 1).like('partia', 'ramki\\_%');
+  if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
+  const parts = lst.map(r => r.partia).filter(p => p.startsWith('ramki_')).sort().reverse();
+  if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii ramek.'; return; }
+  $('partia').innerHTML = parts.map(p => `<option>${p}</option>`).join('');
+  const want = new URLSearchParams(location.search).get('p');
+  const p = parts.includes(want) ? want : parts[0];
+  $('partia').value = p;
+  try { await loadPartia(p); } catch (e) { msg('Nie udało się wczytać partii: ' + (e.message || e), 0); }
+}
+
+$('loginbtn').onclick = async () => {
+  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
+  if (error) { msg('Logowanie nieudane: ' + error.message, 4000); return; }
+  start();
+};
+$('pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginbtn').click(); });
+$('logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+document.querySelectorAll('.views button').forEach(b => b.onclick = () => {
+  widok = b.dataset.v; document.querySelectorAll('.views button').forEach(x => x.classList.toggle('on', x === b)); render();
+});
+$('prev').onclick = () => go(pos - 1);
+$('next').onclick = () => go(pos + 1);
+$('first').onclick = () => go(firstUnrated());
+$('partia').onchange = () => loadPartia($('partia').value).catch(e => msg('Błąd: ' + (e.message || e), 5000));
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'ArrowLeft') go(pos - 1); else if (e.key === 'ArrowRight') go(pos + 1); else if (e.key === 'Enter') gotowe();
+});
+window.__ramki = { stan: () => ({ P, pos, cur: clone(cur), O: clone(O) }) };   // do testu lokalnego
+start();
+})();
+</script>
+</body>
+</html>
