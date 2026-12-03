@@ -1,5 +1,5 @@
 -- =====================================================================
--- 11_powod_ukryj.sql  (2.12.2026) – PRZYGOTOWANY, NIEURUCHOMIONY (czeka na zgodę użytkownika)
+-- 11_powod_ukryj.sql  (2.12.2026) – URUCHOMIONY 3.12.2026 (zgoda użytkownika 3.12)
 -- Strona /ocena/: przy „Jest PV, ukryj” opcjonalny powód ukrycia (dla przyszłego modelu
 -- potencjału sprzedażowego; DECYZJE 2.12 wieczór).
 --  * ocena_oceny.powod – null (brak powodu) albo jedna z 4 wartości:

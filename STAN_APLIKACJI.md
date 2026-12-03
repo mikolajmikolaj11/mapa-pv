@@ -111,11 +111,13 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
   `ocena/ramki.html` (partie `ramki_*`, tylko admin), `sql/10_ramki.sql` (kolumna `ocena_pinezki.ramki` jsonb + tabela `ocena_ramki`
   z RLS admin), `narzedzia/ocena_wgraj.py` czyta `pozycje.json` i pole `ramki` (`--sucho` = bez wysyłania). Strona `/ocena/` ukrywa partie `ramki_*`.
   Kolejność po zgodzie: uruchomić 10_ramki.sql → zrzut schematu → test RLS (handlowiec nie czyta `ocena_ramki`) → publikacja → wgranie partii (po ZGODNE kontrolera).
-- **Powód przy „Jest PV, ukryj” na `/ocena/` (2.12.2026, gałąź `powod-ukryj`) – GOTOWE LOKALNIE, NIEOPUBLIKOWANE, schemat NIEURUCHOMIONY:**
+- **Powód przy „Jest PV, ukryj” na `/ocena/` – WDROŻONE 3.12.2026 (zgoda użytkownika 3.12 rano): schemat uruchomiony, strona opublikowana:**
   `sql/11_powod_ukryj.sql` (kolumna `ocena_oceny.powod`: null / nowy_dom / gospodarstwo / duza_instalacja / inne, tylko przy s='ukryj'),
   `ocena/index.html` (opcjonalny pasek powodu po „ukryj”, klawisze 6–9, wysyłki szeregowo, offline jak dotąd),
   `narzedzia/ocena_eksport.py` (pole `powod` w `statusy.json`; bez kolumny w bazie eksportuje jak dawniej).
-  Kolejność po zgodzie: 11_powod_ukryj.sql → zrzut schematu → test RLS → scalenie gałęzi i publikacja → sprawdzenie na żywej stronie.
+  Wykonano: kopia `kopie/baza_przed_powod_ukryj_2026-12-03/` → 11_powod_ukryj.sql (próba, zapis; ocena_oceny 8500 → 8500,
+  pins/historia/pin_admin bez zmian) → zrzut schematu → test w transakcji cofanej (zapis z powodem i bez, odrzucenie powodu przy
+  „potencjał” i złej wartości, handlowiec i niezalogowany bez dostępu) → scalenie i publikacja.
 - Edycja kształtu istniejącego terenu (dziś tylko usunięcie i narysowanie od nowa).
 - Brak testów automatycznych. Warto dodać choćby `node --check app.js` i prosty test zasad RLS na kontach testowych.
 
