@@ -110,7 +110,7 @@
 </div>
 <div id="msg"></div>
 <script src="../lib/supabase.js"></script>
-<script src="../config.js?v=2026113001"></script>
+<script src="../config.js?v=2026120301"></script>
 <script>
 (function () {
 const $ = id => document.getElementById(id);
@@ -159,6 +159,7 @@ function render() {
 
 // Pasek powodu: dla bieżącego domu, jeśli ma „Jest PV, ukryj”; inaczej dla domu ocenionego przed chwilą
 function powCel(s) {
+  if (P.startsWith('pot_wyb')) return null;   // partie pot_wyb*: bez pytania o powód (zgoda 3.12.2026)
   if (s && keyOf(O[s.id]) === 'jukr') return s;
   if (powId && keyOf(O[powId]) === 'jukr') return L.find(x => x.id === powId) || null;
   return null;
