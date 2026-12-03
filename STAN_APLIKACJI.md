@@ -118,6 +118,9 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
   Wykonano: kopia `kopie/baza_przed_powod_ukryj_2026-12-03/` → 11_powod_ukryj.sql (próba, zapis; ocena_oceny 8500 → 8500,
   pins/historia/pin_admin bez zmian) → zrzut schematu → test w transakcji cofanej (zapis z powodem i bez, odrzucenie powodu przy
   „potencjał” i złej wartości, handlowiec i niezalogowany bez dostępu) → scalenie i publikacja.
+  3.12 wieczór (commit 9d808e2): partie o nazwie `pot_wyb*` – pasek powodu się nie pokazuje (klawisze 6–9 nic nie robią);
+  pozostałe partie bez zmian. Tego samego dnia wycofano ze strony pot_pn3–5 (517 nieocenionych wierszy `ocena_pinezki`;
+  kopia `kopie/baza_przed_wycofanie_pn3-5_2026-12-03/`; zdjęcia w koszu `ocena` zostały).
 - Edycja kształtu istniejącego terenu (dziś tylko usunięcie i narysowanie od nowa).
 - Brak testów automatycznych. Warto dodać choćby `node --check app.js` i prosty test zasad RLS na kontach testowych.
 
