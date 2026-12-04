@@ -121,7 +121,7 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
   3.12 wieczór (commit 9d808e2): partie o nazwie `pot_wyb*` – pasek powodu się nie pokazuje (klawisze 6–9 nic nie robią);
   pozostałe partie bez zmian. Tego samego dnia wycofano ze strony pot_pn3–5 (517 nieocenionych wierszy `ocena_pinezki`;
   kopia `kopie/baza_przed_wycofanie_pn3-5_2026-12-03/`; zdjęcia w koszu `ocena` zostały).
-- **Szybsze ładowanie pinezek – GOTOWE LOKALNIE (commit 4.12.2026), NIEOPUBLIKOWANE (czeka na ZGODNE kontrolera):**
+- **Szybsze ładowanie pinezek – OPUBLIKOWANE 4.12.2026 (commit 69c3741, ZGODNE kontrolera, zgoda użytkownika 4.12; na żywej stronie: tylko „potencjał”, świętokrzyskie, przybl. 4 – 179 pinezek, ok. 1,3 s):**
   administrator pobiera z bazy tylko kategorie włączone w filtrach (warunek na `pins` + złączenie z `pin_admin` dla
   prywatnych „potencjał”/„ukryj”), tylko kolumny do mapy i list (pełny wiersz po otwarciu karty; zapis pinezki bez pełnego
   wiersza nie nadpisuje danych klienta ani przekazania), paczki po 1000 pobierane po 6 naraz, `pin_admin` raz przy starcie /
