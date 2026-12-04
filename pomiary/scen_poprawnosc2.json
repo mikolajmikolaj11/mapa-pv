@@ -1,0 +1,174 @@
+[
+ {
+  "nazwa": "B_nowe_m_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": true,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "B_reczne_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": true,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "B_nowe_p_z5",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 5,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "B_usun_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "B_potencjal_nie_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": true,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "B_wszystkie_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": true,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "B_zadne_potem_reczne_nowe_m_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  },
+  "przelacz": {
+   "reczne": true,
+   "nowe_m": true
+  }
+ },
+ {
+  "nazwa": "B_reczne_nowe_m_z4",
+  "c": [
+   51.15,
+   20.3
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": true,
+   "nowe": false,
+   "reczne": true,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  }
+ }
+]

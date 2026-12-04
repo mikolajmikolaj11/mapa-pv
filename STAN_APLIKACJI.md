@@ -121,6 +121,13 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
   3.12 wieczór (commit 9d808e2): partie o nazwie `pot_wyb*` – pasek powodu się nie pokazuje (klawisze 6–9 nic nie robią);
   pozostałe partie bez zmian. Tego samego dnia wycofano ze strony pot_pn3–5 (517 nieocenionych wierszy `ocena_pinezki`;
   kopia `kopie/baza_przed_wycofanie_pn3-5_2026-12-03/`; zdjęcia w koszu `ocena` zostały).
+- **Szybsze ładowanie pinezek – GOTOWE LOKALNIE (commit 4.12.2026), NIEOPUBLIKOWANE (czeka na ZGODNE kontrolera):**
+  administrator pobiera z bazy tylko kategorie włączone w filtrach (warunek na `pins` + złączenie z `pin_admin` dla
+  prywatnych „potencjał”/„ukryj”), tylko kolumny do mapy i list (pełny wiersz po otwarciu karty; zapis pinezki bez pełnego
+  wiersza nie nadpisuje danych klienta ani przekazania), paczki po 1000 pobierane po 6 naraz, `pin_admin` raz przy starcie /
+  „Odśwież dane” / powrocie do aplikacji / wczytaniu statusów – nie przy przesuwaniu mapy. Zespół: bez zmian (cały teren,
+  pełne wiersze, jedno zapytanie) – u zespołu czas zabiera baza (reguła RLS `pv_widzi` dla każdej pinezki, ok. 5 s na zapytanie). Pomiary: `pomiary/ladowanie_2026-12-04.md`
+  (listy id poza git: `pomiary/dane/`), narzędzie `narzedzia/pomiar_ladowania.py` (Chrome bez okna, zapisy przechwycone).
 - Edycja kształtu istniejącego terenu (dziś tylko usunięcie i narysowanie od nowa).
 - Brak testów automatycznych. Warto dodać choćby `node --check app.js` i prosty test zasad RLS na kontach testowych.
 

@@ -79,17 +79,34 @@ const fmtDist = m => m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + '
 let P = [], byId = {}, cur = null, me = null, meMarker = null;
 // ADM – prywatne statusy administratora z ocen zza biurka: { pin_id: { status: 'potencjal'|'ukryj'|null, pv } }.
 // Tabela pin_admin jest dostępna tylko dla administratora (RLS) – zespół jej nie pobiera i widzi pinezki bez zmian.
-let ADM = {};
+// Pobieramy go raz przy starcie, po „Odśwież dane”, po wczytaniu statusów z pliku i po powrocie do aplikacji –
+// nie przy każdym przesunięciu mapy.
+let ADM = {}, ADM_OK = false;
 async function loadAdm() {
   if (!isAdmin()) { ADM = {}; return; }
-  const all = {}; let from = 0;
-  for (;;) {
-    const { data, error } = await sb.from('pin_admin').select('pin_id,status,pv').order('pin_id').range(from, from + 999);
-    if (error) throw error;
-    for (const r of data) all[r.pin_id] = r;
-    if (data.length < 1000) break; from += 1000;
+  const rows = await fetchPaged('pin_admin', 'pin_id,status,pv', q => q, 'pin_id');
+  ADM = Object.fromEntries(rows.map(r => [r.pin_id, r])); ADM_OK = true;
+}
+// Pobieranie paczkami po 1000 (limit bazy): pierwsza paczka podaje liczbę wierszy, resztę pobieramy po kilka naraz.
+const PG = 1000, PAR = 6;
+// seq = true: bez liczenia i po kolei (zespół – tam koszt to sprawdzanie terenu w bazie dla każdego zapytania).
+async function fetchPaged(table, cols, fn, key, seq) {
+  const page = (from, count) => fn(sb.from(table).select(cols, count ? { count: 'exact' } : undefined)).order(key).range(from, from + PG - 1);
+  const r0 = await page(0, !seq); if (r0.error) throw r0.error;
+  const parts = [r0.data];
+  if (r0.data.length === PG) {
+    const starts = []; for (let f = PG; f < (r0.count || 0); f += PG) starts.push(f);
+    const res = new Array(starts.length); let i = 0;
+    await Promise.all(Array.from({ length: Math.min(PAR, starts.length) }, async () => {
+      while (i < starts.length) { const k = i++; const r = await page(starts[k]); if (r.error) throw r.error; res[k] = r.data; }
+    }));
+    parts.push(...res);
+    // ostatnia paczka pełna (ktoś dopisał wiersze w międzyczasie albo baza nie podała liczby) – dociągamy dalej po kolei
+    let next = PG * parts.length;
+    while (parts[parts.length - 1].length === PG) { const r = await page(next); if (r.error) throw r.error; parts.push(r.data); next += PG; }
   }
-  ADM = all;
+  const m = new Map(); for (const d of parts) for (const r of d) m.set(r[key], r);   // bez powtórek na styku paczek
+  return [...m.values()];
 }
 const R = L.canvas({ tolerance: 10 });
 const layer = L.layerGroup().addTo(map);
@@ -118,33 +135,90 @@ async function loadTeam() {
 // Zespół wczytuje cały swój teren. Administrator (wiele powiatów) wczytuje tylko widoczny obszar mapy
 // oraz wszystkie leady/spotkania/umowy (do list i grafiku); liczniki liczy mu baza (pv_liczniki).
 const MINZ = 4;            // od tego przybliżenia administrator widzi pinezki (ok. 50 km szerokości na telefonie)
-let VIEWB = null, CNT = null;
+let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
 const viewMode = () => isAdmin();
-async function fetchWhere(fn) {
-  let all = [], from = 0;
-  for (;;) {
-    const { data, error } = await fn(sb.from('pins').select('*')).order('id').range(from, from + 999);
-    if (error) throw error;
-    all = all.concat(data); if (data.length < 1000) break; from += 1000;
-  }
-  return all;
-}
+// Do mapy, filtrów i list wystarczą te kolumny. Pełny wiersz (dane klienta, termin, kto zmienił…) dociągamy
+// po otwarciu karty domu (ensureFull). Leady/spotkania/umowy zawsze pobieramy w całości (listy, grafik, eksport).
+const LITE = 'id,lat,lon,status,ukryta_admin,zrodlo,pewnosc,adres,miejscowosc,gmina,pv,notatka';
+const fetchWhere = (fn, cols, seq) => fetchPaged('pins', cols || '*', fn, 'id', seq);
 const fetchAllPins = () => fetchWhere(q => q);
-async function loadAll() {
-  if (isAdmin()) { try { await loadAdm(); } catch (e) { msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000); } }
-  if (!viewMode()) P = await fetchAllPins();
+const asLite = r => { delete r.pin_admin; r._lite = true; return r; };
+function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.set(x.id, x); for (const x of full) m.set(x.id, x); return [...m.values()]; }
+// Administrator: z bazy pobieramy tylko domy, które mogą być widoczne przy włączonych filtrach.
+// Warunki odpowiadają funkcji cat() (pobieramy nadzbiór; ostatecznie filtruje cat() jak dotąd):
+//  usun – ukryta_admin albo status 'usun' w pins, albo prywatny status 'ukryj' (pin_admin);
+//  statusy sprzedażowe – status w pins (bez ukrytych); potencjal – status w pins albo prywatny 'potencjal';
+//  reczne / nowe_p / nowe_m – bez statusu i nieukryte (+ źródło/pewność).
+const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team');
+const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal'];
+const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
+function areaFilter(cats) {
+  if (ADMIN_CATS.every(k => cats.has(k))) return null;   // wszystko włączone – bez warunku
+  const or = [], st = SALES.filter(k => cats.has(k)), free = 'status.is.null,ukryta_admin.is.false';
+  if (cats.has('usun')) or.push('ukryta_admin.is.true', 'status.eq.usun');
+  if (st.length) or.push(`and(status.in.(${st.join(',')}),ukryta_admin.is.false)`);
+  if (cats.has('nowe_m')) or.push(`and(${free})`);
   else {
-    const deals = await fetchWhere(q => q.in('status', DEALS));
-    let area = [];
-    if (map.getZoom() >= MINZ) {
-      const b = map.getBounds().pad(0.3); VIEWB = b;
-      area = await fetchWhere(q => q.gte('lat', b.getSouth()).lte('lat', b.getNorth()).gte('lon', b.getWest()).lte('lon', b.getEast()));
-    } else VIEWB = null;
-    const m = new Map(); for (const x of area.concat(deals)) m.set(x.id, x); P = [...m.values()];
-    refreshCounts(true);
+    if (cats.has('nowe_p')) or.push(`and(${free},or(zrodlo.eq.stare,pewnosc.eq.pewne))`);
+    if (cats.has('reczne')) or.push(`and(${free},zrodlo.eq.reczne)`);
   }
-  byId = Object.fromEntries(P.map(p => [p.id, p]));
+  const adm = [cats.has('potencjal') && 'potencjal', cats.has('usun') && 'ukryj'].filter(Boolean);
+  return { or: or.join(','), adm };
+}
+async function fetchArea(b, cats) {
+  const box = q => q.gte('lat', b.getSouth()).lte('lat', b.getNorth()).gte('lon', b.getWest()).lte('lon', b.getEast());
+  const f = areaFilter(cats), jobs = [];
+  if (!f) jobs.push(fetchWhere(box, LITE));
+  else {
+    if (f.or) jobs.push(fetchWhere(q => box(q).or(f.or), LITE));
+    // domy z prywatnym statusem (pin_admin) – złączenie po stronie bazy, bez listy id
+    if (f.adm.length) jobs.push(fetchWhere(q => box(q).in('pin_admin.status', f.adm), LITE + ',pin_admin!inner(status)'));
+  }
+  return [].concat(...(await Promise.all(jobs))).map(asLite);
+}
+async function loadAll(opts) {
+  const gen = ++GEN; LOADING = true;
+  try { await loadAllGen(gen, opts); } finally { if (gen === GEN) LOADING = false; }
+  if (gen === GEN && viewMode()) fetchMissing();   // filtry zmienione w trakcie pobierania
+}
+async function loadAllGen(gen, opts) {
+  const withAdm = isAdmin() && (!ADM_OK || !!(opts && opts.adm));
+  const admJob = withAdm ? loadAdm().catch(e => msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000)) : null;
+  let np;
+  if (!viewMode()) np = await fetchWhere(q => q, '*', true);   // zespół: jak dotąd (pełne wiersze, jedno zapytanie)
+  else {
+    let areaJob = Promise.resolve([]);
+    if (map.getZoom() >= MINZ) { VIEWB = map.getBounds().pad(0.3); LOADED = onCats(); areaJob = fetchArea(VIEWB, LOADED); }
+    else { VIEWB = null; LOADED = null; }
+    const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', DEALS)), areaJob]);
+    np = mergePins(area, deals);
+  }
+  if (admJob) await admJob;
+  if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
+  P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); render();
+  if (viewMode()) refreshCounts(true);
+}
+// Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
+async function fetchMissing() {
+  if (!viewMode() || LOADING || !VIEWB || !LOADED) return;   // trwa pełne pobieranie – dociągnie samo na końcu
+  const add = new Set([...onCats()].filter(k => !LOADED.has(k))); if (!add.size) return;
+  const gen = GEN, loaded = LOADED; add.forEach(k => loaded.add(k));
+  try {
+    const rows = await fetchArea(VIEWB, add); if (gen !== GEN) return;
+    for (const r of rows) if (!byId[r.id]) { P.push(r); byId[r.id] = r; }
+    applyQueue(); render();
+  } catch (e) { add.forEach(k => loaded.delete(k)); msg('Nie udało się pobrać danych: ' + (e.message || e), 5000); }
+}
+// Pełny wiersz pinezki (dane klienta, termin, kto zmienił) – przy otwarciu karty. Pola znane już w telefonie
+// (np. zmiany czekające w kolejce) zostają bez zmian.
+async function ensureFull(p) {
+  if (!p._lite) return true;
+  try {
+    const { data, error } = await sb.from('pins').select('*').eq('id', p.id).maybeSingle(); if (error) throw error;
+    if (data) { for (const k in data) if (!(k in p)) p[k] = data[k]; delete p._lite; }
+    return true;
+  } catch (e) { return false; }
 }
 async function refreshCounts(now) {
   if (!viewMode()) return;
@@ -156,8 +230,8 @@ map.on('moveend', () => {
   if (!viewMode() || !started) return; clearTimeout(map._pvT);
   map._pvT = setTimeout(() => { if (map.getZoom() >= MINZ && !(VIEWB && VIEWB.contains(map.getBounds()))) reload(true); else render(); }, 450);
 });
-async function reload(quiet) {
-  try { await loadAll(); if (!quiet) msg('Dane odświeżone (' + P.length + ' pinezek)'); }
+async function reload(quiet, opts) {
+  try { await loadAll(opts); if (!quiet) msg('Dane odświeżone (' + P.length + ' pinezek)'); }
   catch (e) { msg('Nie udało się pobrać danych: ' + (e.message || e), 5000); }
 }
 
@@ -204,7 +278,7 @@ function render() {
 $('filters').addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return; STAT[k].on = e.target.checked;
   try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
-  render();
+  render(); fetchMissing();
 });
 $('menubtn').onclick = () => $('panel').classList.toggle('open');
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
@@ -657,11 +731,13 @@ function open(p) {
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
-  $('saved').textContent = p.status || p.notatka || p.pv ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
-    (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
+  $('saved').textContent = savedLine(p);
+  if (p._lite) ensureFull(p).then(() => { if (cur === p) { renderKlient(p); $('saved').textContent = savedLine(p); } });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
 }
+const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
+  (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
 function close() { $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
 
 // ---------- Historia domu ----------
@@ -693,9 +769,11 @@ const isNet = e => !navigator.onLine || /fetch|network|load failed|timeout|offli
 const errText = e => { const m = (e && e.message) || ''; return /^Wpisz/.test(m) ? m + '.' : /uprawnie|row-level/i.test(m) ? 'Brak uprawnień do tej zmiany.' : 'Nie zapisano: ' + m; };
 let OQ = []; try { OQ = JSON.parse(localStorage.getItem('pv_queue') || '[]'); } catch (e) {}
 function oqSave() { try { localStorage.setItem('pv_queue', JSON.stringify(OQ)); } catch (e) {} renderStats(); }
+// Pinezka pobrana bez pełnego wiersza (_lite): wysyłamy tylko pola, które telefon zna – brakujących
+// (dane klienta, przekazanie) nie nadpisujemy pustymi.
 function pinRow(p) {
-  const row = { status: p.status, notatka: p.notatka, pv: p.pv || null, zmieniono: p.zmieniono, przypisany: p.przypisany ?? null };
-  for (const f of CLIENT) row[f] = p[f] ?? null;
+  const row = { status: p.status ?? null, notatka: p.notatka ?? null, pv: p.pv || null, zmieniono: p.zmieniono };
+  for (const f of ['przypisany', ...CLIENT]) if (!p._lite || f in p) row[f] = p[f] ?? null;
   if (isAdmin()) row.ukryta_admin = !!p.ukryta_admin;
   return row;
 }
@@ -735,7 +813,7 @@ let busy = false;
 async function save(p, patch) {
   if (busy) { msg('Chwila, zapisuję…'); return false; }
   const FIELDS = ['status', 'notatka', 'pv', 'zmieniono', 'zmienil', 'ukryta_admin', 'przypisany', 'autor_statusu', ...CLIENT];
-  busy = true; const prev = Object.fromEntries(FIELDS.map(f => [f, p[f]]));
+  busy = true; const had = FIELDS.filter(f => f in p), prev = Object.fromEntries(had.map(f => [f, p[f]]));
   if ('status' in patch && patch.status !== prev.status) p.autor_statusu = patch.status ? (ME && ME.id) : null;
   Object.assign(p, patch, { zmieniono: new Date().toISOString(), zmienil: ME ? ME.id : p.zmienil }); render(); if (cur === p) open(p);
   const row = pinRow(p);
@@ -748,13 +826,17 @@ async function save(p, patch) {
     return true;
   } catch (e) {
     if (isNet(e)) { enqueue('update', p, row); msg('Brak internetu – zmiana zapisana w telefonie, wyślę ją automatycznie.', 4000); return true; }
+    for (const f of FIELDS) if (!had.includes(f)) delete p[f];
     Object.assign(p, prev); render(); if (cur === p) open(p);
     msg(errText(e), 4500); return false;
   } finally { busy = false; }
 }
 async function setStatus(s0, clear) {
   if (!cur) return; if (!forMe(s0)) return;
-  if (DEALS.includes(s0) && !clear) { openForm(s0); return; }
+  if (DEALS.includes(s0) && !clear) {   // formularz pokazuje zapisane dane klienta – najpierw pełny wiersz
+    const p = cur; if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
+    if (cur === p) openForm(s0); return;
+  }
   const p = cur; const s = p.status === s0 ? null : s0;
   const patch = { status: s, notatka: $('note').value.trim() || null };
   if (!(await save(p, patch))) return;
@@ -1277,7 +1359,7 @@ $('statfile').onchange = async e => {
     for (let i = 0; i < list.length; i += 500) {
       const { error } = await sb.from('pin_admin').upsert(list.slice(i, i + 500), { onConflict: 'pin_id' }); if (error) throw error;
     }
-    await loadAll(); $('panel').classList.remove('open');
+    await loadAll({ adm: true }); $('panel').classList.remove('open');
     const n = k => list.filter(r => r.status === k).length;
     msg(`Gotowe: zapisano ${list.length} statusów (potencjał: ${n('potencjal')}, ukryte: ${n('ukryj')}).` +
       (brak ? ` Pominięto ${brak} – brak takiej pinezki w aplikacji.` : '') + (zle ? ` Pominięto ${zle} z nieznanym statusem.` : '') +
@@ -1300,7 +1382,7 @@ $('exportbtn').onclick = async () => {
 };
 
 // ---------- Logowanie i start ----------
-$('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(); };
+$('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
 $('logoutbtn').onclick = async () => { await sb.auth.signOut(); location.reload(); };
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
@@ -1328,7 +1410,7 @@ async function start(fresh) {
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
-  try { await loadTeam(); } catch (e) {} reload(true);
+  try { await loadTeam(); } catch (e) {} reload(true, { adm: true });
 });
 (async () => {
   if (!cfg.url || cfg.url.startsWith('WSTAW')) { $('stats').textContent = 'Brak konfiguracji bazy (config.js).'; return; }

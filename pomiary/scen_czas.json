@@ -1,0 +1,86 @@
+[
+ {
+  "nazwa": "tylko_potencjal_z4",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "tylko_potencjal_z6",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 6,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "domyslne_z6",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 6,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "wszystkie_z4",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": true,
+   "usun": true
+  }
+ }
+]

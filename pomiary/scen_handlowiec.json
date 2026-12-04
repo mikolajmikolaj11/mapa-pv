@@ -1,0 +1,23 @@
+[
+ {
+  "nazwa": "handlowiec_domyslne",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 6,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": true,
+   "usun": false
+  }
+ }
+]

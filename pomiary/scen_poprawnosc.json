@@ -1,0 +1,195 @@
+[
+ {
+  "nazwa": "tylko_potencjal_z4",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "tylko_potencjal_z6",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 6,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "domyslne_z6",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 6,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "wszystkie_z4",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": true,
+   "nowe": true,
+   "reczne": true,
+   "ponownie": true,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": true,
+   "nie": true,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "potencjal_potem_nowe_p_usun_z5",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 5,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": false
+  },
+  "przelacz": {
+   "nowe_p": true,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "potencjal_nowe_p_usun_z5",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 5,
+  "filtry": {
+   "nowe_p": true,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": true,
+   "nie": false,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "reczne_nie_z5",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 5,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": true,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": true,
+   "usun": false
+  }
+ },
+ {
+  "nazwa": "usun_z4",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 4,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": false,
+   "spotkanie": false,
+   "umowa": false,
+   "potencjal": false,
+   "nie": false,
+   "usun": true
+  }
+ },
+ {
+  "nazwa": "umowy_leady_z3_ponizej_progu",
+  "c": [
+   50.8,
+   20.5
+  ],
+  "z": 3,
+  "filtry": {
+   "nowe_p": false,
+   "nowe_m": false,
+   "nowe": false,
+   "reczne": false,
+   "ponownie": false,
+   "lead": true,
+   "spotkanie": true,
+   "umowa": true,
+   "potencjal": false,
+   "nie": false,
+   "usun": false
+  }
+ }
+]
