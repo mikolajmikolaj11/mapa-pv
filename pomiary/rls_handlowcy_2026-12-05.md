@@ -127,8 +127,9 @@ Co zostaje wywoływalne przez zalogowanego (i nic nie zdradza): pv_rola, pv_moj_
 Test na sucho (`narzedzia/test_funkcje_13.py`, stany „dziś”, „13”, „12+13”, role admin/menedżer/handlowiec/anon,
 tereny tymczasowe jak S2; wszystko ROLLBACK; `pomiary/dane/funkcje_13_2026-12-05.json`, log `funkcje_13_2026-12-05.log`):
 - Widoczność tabel (pins, profiles, tereny, dni_pracy, pozycje, historia, pin_admin, ocena_pinezki, ocena_oceny) –
-  **identyczna** we wszystkich stanach i rolach (pins: admin 179 029, menedżer 9 751, handlowiec 9 751 – teren S2 menedżera
-  i handlowca w tym teście; liczba + md5 listy id).
+  **identyczna** we wszystkich stanach i rolach (pins: admin 179 029, menedżer 9 751, handlowiec 9 751 – handlowiec ma tu 9 751, a nie 7 315
+  jak w S2, bo wcześniejszy w tej samej transakcji test zapisu terenu przez menedżera dodaje handlowcowi teren równy
+  terenowi menedżera; we wszystkich stanach tak samo; liczba + md5 listy id).
 - Zapisy aplikacji: dni_pracy (wyzwalacz pv_dzien_start) i pozycje (reguła z pv_koniec_dnia) jako handlowiec, tereny
   (wyzwalacz pv_teren_bbox → pv_obwody, pv_teren_geom) jako menedżer – działają tak samo po 13.
 - RPC aplikacji (pv_liczniki, pv_wyniki, pv_ostatnie_pozycje) dla zalogowanych – bez zmian. pv_liczniki po 12+13 miało
