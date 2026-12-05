@@ -66,3 +66,44 @@ bo `pv_widzi` zostaje. Wymaga publikacji aplikacji, a przypisane pinezki trzeba 
 kopia (`kopia_tabel.py`) → `uruchom_sql.py sql\12_rls_ramka_terenu.sql` (na sucho) → `--zapisz` → `zrzut_schematu.py`
 → `test_pin_admin.py` (RLS admin/handlowiec) → `pomiar_rls.py base` dla potwierdzenia (base = już nowa reguła) →
 sprawdzenie na koncie handlowca w aplikacji. Uwaga: `ALTER POLICY` na chwilę (ok. 0,1 s) blokuje tabelę `pins`.
+
+## Poprawka po uwadze kontrolera (5.12.2026, wersja 3 projektu): funkcje w schemacie `private`
+Uwaga kontrolera: w wersji 2 handlowiec mógł przez API wywołać `public.pv_obszar(true)` / `public.pv_ramka()` i poznać
+geometrię / prostokąt terenu menedżera. Zmiana: plik 12 zakłada schemat `private` (USAGE tylko `authenticated`,
+odebrane `public`, `anon`), funkcje `private.pv_ramka()` i `private.pv_obszar(bool)` (SECURITY DEFINER, stały
+search_path `public, extensions`), reguła woła je z `private.`; `12_cofnij.sql` usuwa funkcje i pusty schemat.
+EXECUTE dla `authenticated` musi zostać, bo reguła RLS wykonuje się z prawami użytkownika – ochroną jest to, że API
+(PostgREST) wystawia tylko schematy `public` i `graphql_public`.
+
+Powtórny pomiar na sucho (warianty base, A, AK; `pomiary/dane/rls_2026-12-05_base_A_AK.json`, log `…_v3.log`):
+| Teren | widoczne = oczekiwane | baza: base → A → AK |
+|---|---|---|
+| S1 | 567 = 567 | 4,82 → 0,07 → 0,08 s |
+| S2 | 7 315 = 7 315 | 5,11 → 0,08 → 0,09 s |
+| S3 | 17 209 = 17 209 | 11,45 → 0,21 → 0,11 s |
+| S4 | 1 516 = 1 516 | 5,18 → 0,09 → 0,08 s |
+| S5 | 9 751 = 9 751 | 5,19 → 0,67 → 0,08 s |
+| S6 | 0 = 0 | 4,43 → 0,06 → 0,06 s |
+- Zbiory identyczne z oczekiwanymi w 18/18 przebiegach. W każdym przebiegu A/AK sprawdzone w transakcji:
+  `public.pv_ramka()` i `public.pv_obszar(boolean)` nie istnieją (`brak_w_public` = true).
+- Sumy kontrolne przed = po (pins, historia, pin_admin, tereny, profiles, reguły `pins`, 0 funkcji, 0 schematów `private`);
+  `zrzut_schematu.py` – `schemat_aktualny.sql` bez różnic w git.
+- Rozrzut: S3 base 11,4 s (w 2. przebiegu 6,0 s), S5 A 0,67 s (w 2. przebiegu 0,08 s) – obciążenie wspólnego serwera;
+  rząd wielkości bez zmian.
+
+Test przez API jak telefon (`narzedzia/test_rpc_private.py`, konto testowe handlowca, tylko odczyt):
+| Wywołanie | Wynik |
+|---|---|
+| `/rpc/pv_ramka`, `/rpc/pv_obszar` (schemat public) | HTTP 404 PGRST202 (nie ma takiej funkcji) |
+| to samo z nagłówkiem `Content-Profile: private` | HTTP 406 PGRST106 (schemat niewystawiony w API) |
+| kontrola: `/rpc/pv_widzi` | HTTP 200 (API działa) |
+PGRST106 nie zależy od istnienia funkcji – schematu `private` nie da się wywołać przez API także po wgraniu.
+Po wgraniu ten test trzeba powtórzyć (wtedy funkcje już istnieją).
+
+### Znalezione przy okazji (dziś w bazie, poza zakresem pliku 12)
+- `public.pv_w_terenie(p_user, lat, lon)` (SECURITY DEFINER) jest wywoływalna przez API: handlowiec dostał HTTP 200 dla
+  id menedżera – może punkt po punkcie sprawdzać teren **dowolnego** konta (id widzi w `profiles`). Podobnie
+  `pv_widzi` (ale ta zwraca tylko jego własną widoczność – bez wycieku). Propozycja: osobny plik – przenieść
+  `pv_w_terenie` do `private` albo odebrać EXECUTE `authenticated` (używa jej tylko `pv_widzi`, SECURITY DEFINER).
+- Rola `authenticated` ma `statement_timeout = 8 s`; przy obecnej regule pełny przegląd tabeli trwał 4,4–11,4 s, więc
+  zapytania zespołu bywają blisko limitu lub ponad nim – kolejny powód do wgrania pliku 12.

@@ -12,9 +12,16 @@
 -- Uruchomienie (po zgodzie użytkownika): narzedzia\uruchom_sql.py sql\12_rls_ramka_terenu.sql --zapisz
 -- Potem: narzedzia\zrzut_schematu.py i narzedzia\test_pin_admin.py (test RLS).
 -- Cofnięcie: sql\12_cofnij.sql.
+-- Bezpieczeństwo: funkcje pomocnicze są w schemacie „private”, którego API (PostgREST) nie wystawia – handlowiec
+-- nie może ich wywołać przez /rpc i poznać prostokąta ani geometrii terenu menedżera. Rola authenticated ma do nich
+-- tylko USAGE/EXECUTE potrzebne regule (reguła wykonuje się z prawami użytkownika).
+
+create schema if not exists private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
 
 -- prostokąt [min_lat, max_lat, min_lon, max_lon] obejmujący to, co konto może widzieć
-create or replace function public.pv_ramka()
+create or replace function private.pv_ramka()
  returns double precision[]
  language sql
  stable security definer
@@ -42,7 +49,7 @@ $function$;
 
 -- obszar konta (p_menedzer = false) albo – dla handlowca – obszar jego menedżera (p_menedzer = true;
 -- dla menedżera to znowu jego własny obszar). Jeden teren – geometria bez zmian; kilka – ich suma.
-create or replace function public.pv_obszar(p_menedzer boolean)
+create or replace function private.pv_obszar(p_menedzer boolean)
  returns extensions.geometry
  language sql
  stable security definer
@@ -56,19 +63,19 @@ as $function$
   where t.user_id = (select uid from k) and t.geom is not null;
 $function$;
 
-revoke execute on function public.pv_ramka() from public, anon;
-grant execute on function public.pv_ramka() to authenticated;
-revoke execute on function public.pv_obszar(boolean) from public, anon;
-grant execute on function public.pv_obszar(boolean) to authenticated;
+revoke execute on function private.pv_ramka() from public, anon;
+grant execute on function private.pv_ramka() to authenticated;
+revoke execute on function private.pv_obszar(boolean) from public, anon;
+grant execute on function private.pv_obszar(boolean) to authenticated;
 
 alter policy pins_select on public.pins
   using ((( select pv_rola() ) = 'admin'::text)
          or ((( select pv_rola() ) is not null)
              and (coalesce(status, ''::text) <> all (array['usun'::text, 'potencjal'::text]))
              and ((przypisany = ( select auth.uid() ))
-                  or (lat >= ( select (pv_ramka())[1] ) and lat <= ( select (pv_ramka())[2] )
-                      and lon >= ( select (pv_ramka())[3] ) and lon <= ( select (pv_ramka())[4] )
-                      and extensions.st_intersects(( select pv_obszar(false) ),
+                  or (lat >= ( select (private.pv_ramka())[1] ) and lat <= ( select (private.pv_ramka())[2] )
+                      and lon >= ( select (private.pv_ramka())[3] ) and lon <= ( select (private.pv_ramka())[4] )
+                      and extensions.st_intersects(( select private.pv_obszar(false) ),
                             extensions.st_setsrid(extensions.st_makepoint(lon, lat), 4326))
-                      and extensions.st_intersects(( select pv_obszar(true) ),
+                      and extensions.st_intersects(( select private.pv_obszar(true) ),
                             extensions.st_setsrid(extensions.st_makepoint(lon, lat), 4326))))));

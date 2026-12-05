@@ -33,7 +33,8 @@ KONTROLA = """select
  (select count(*) || ':' || md5(coalesce(string_agg(r::text, '|' order by r.id), '')) from public.profiles r),
  (select md5(string_agg(polname || pg_get_expr(polqual, polrelid), '|' order by polname)) from pg_policy
    where polrelid = 'public.pins'::regclass),
- (select count(*) from pg_proc where proname in ('pv_ramka', 'pv_obszar'))"""
+ (select count(*) from pg_proc where proname in ('pv_ramka', 'pv_obszar')),
+ (select count(*) from pg_namespace where nspname = 'private')"""
 
 
 def prost(a, b, c, d):
@@ -134,8 +135,10 @@ def wariant(con, scen, war, ids_h, szybko):
     cur.execute('select auth.uid(), pv_rola()')
     wyn['konto'] = [str(x) for x in cur.fetchone()]
     if 'A' in war:
-        cur.execute('select pv_ramka()')
+        cur.execute('select private.pv_ramka()')
         wyn['pv_ramka'] = cur.fetchone()[0]
+        cur.execute("select to_regprocedure('public.pv_ramka()') is null and to_regprocedure('public.pv_obszar(boolean)') is null")
+        wyn['brak_w_public'] = cur.fetchone()[0]
     # 1) pierwsza paczka dokładnie jak aplikacja zespołu (select=*, order=id, range 0-999)
     wyn['explain_paczka0_ms'], wyn['plan_paczka0'] = explain(cur, 'select * from public.pins' + where +
                                                              ' order by id limit 1000 offset 0', args)

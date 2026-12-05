@@ -5,5 +5,6 @@ alter policy pins_select on public.pins
           or ((( select pv_rola() ) is not null)
               and (coalesce(status, ''::text) <> all (array['usun'::text, 'potencjal'::text]))
               and ((przypisany = ( select auth.uid() )) or pv_widzi(lat, lon)))));
-drop function if exists public.pv_ramka();
-drop function if exists public.pv_obszar(boolean);
+drop function if exists private.pv_ramka();
+drop function if exists private.pv_obszar(boolean);
+drop schema if exists private;   -- tylko gdy pusty (bez cascade)
