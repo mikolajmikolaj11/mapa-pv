@@ -47,15 +47,30 @@ def main():
         ('rpc pv_obszar (Content-Profile: private)', '/rest/v1/rpc/pv_obszar', {'p_menedzer': True},
          {'Content-Profile': 'private'}),
         ('kontrola: rpc pv_widzi (public)', '/rest/v1/rpc/pv_widzi', {'p_lat': 0, 'p_lon': 0}, {}),
+        # plik 13: po wgraniu pv_w_terenie -> 42501 (brak prawa); RPC aplikacji -> 200
+        ('rpc pv_w_terenie (menedżer)', '/rest/v1/rpc/pv_w_terenie', {'p_user': None, 'p_lat': 0, 'p_lon': 0}, {}),
+        ('aplikacja: rpc pv_liczniki', '/rest/v1/rpc/pv_liczniki', {}, {}),
+        ('aplikacja: rpc pv_wyniki', '/rest/v1/rpc/pv_wyniki',
+         {'p_od': '2026-11-01T00:00:00Z', 'p_do': '2026-12-06T00:00:00Z'}, {}),
+        ('aplikacja: rpc pv_ostatnie_pozycje', '/rest/v1/rpc/pv_ostatnie_pozycje', {}, {}),
     ]
+    st, txt = zapytaj('GET', '/rest/v1/profiles?select=id&rola=eq.manager', None, auth)
+    men = (json.loads(txt) or [{}])[0].get('id') if st == 200 else None
+    proby = [(n, s, ({**d, 'p_user': men} if 'p_user' in d else d), h) for n, s, d, h in proby]
+    # niezalogowany (anon): po pliku 13 wszystkie -> 401/42501
+    anon = [('ANON rpc pv_w_terenie', '/rest/v1/rpc/pv_w_terenie', {'p_user': men, 'p_lat': 0, 'p_lon': 0}, None),
+            ('ANON rpc pv_rola', '/rest/v1/rpc/pv_rola', {}, None),
+            ('ANON rpc pv_widzi', '/rest/v1/rpc/pv_widzi', {'p_lat': 0, 'p_lon': 0}, None),
+            ('ANON rpc pv_liczniki', '/rest/v1/rpc/pv_liczniki', {}, None)]
+    proby += anon
     for nazwa, sc, dane, h in proby:
-        st, txt = zapytaj('POST', sc, dane, {**auth, **h})
+        st, txt = zapytaj('POST', sc, dane, {} if h is None else {**auth, **h})
         kod = ''
         try:
-            kod = json.loads(txt).get('code', '') if txt.startswith('{') else txt[:40]
+            kod = json.loads(txt).get('code', '') if txt.startswith('{') else txt[:40].replace(chr(10), ' ')
         except Exception:
             kod = txt[:60]
-        print(f'{nazwa:45s} HTTP {st}  {kod}')
+        print(f'{nazwa:45s} HTTP {st}  {kod}')  # wynik: kod błędu albo początek odpowiedzi
 
 
 if __name__ == '__main__':

@@ -107,3 +107,43 @@ Po wgraniu ten test trzeba powtórzyć (wtedy funkcje już istnieją).
   `pv_w_terenie` do `private` albo odebrać EXECUTE `authenticated` (używa jej tylko `pv_widzi`, SECURITY DEFINER).
 - Rola `authenticated` ma `statement_timeout = 8 s`; przy obecnej regule pełny przegląd tabeli trwał 4,4–11,4 s, więc
   zapytania zespołu bywają blisko limitu lub ponad nim – kolejny powód do wgrania pliku 12.
+
+## Plik 13 – zamknięcie funkcji przed API (`sql/13_zamknij_funkcje.sql`, cofnięcie `sql/13_cofnij.sql`)
+Wszystkie funkcje w public miały prawo wykonania dla PUBLIC (także anon). Przegląd (reguły RLS, CHECK, wyzwalacze,
+ciała funkcji, `sb.rpc` w app.js: tylko pv_liczniki, pv_wyniki, pv_ostatnie_pozycje; funkcja pv-konta działa jako
+service_role i nie woła RPC):
+| Funkcja | Gdzie używana | Plik 13 |
+|---|---|---|
+| pv_w_terenie (DEFINER) | tylko w pv_widzi (DEFINER) | **zamknięta dla wszystkich** – to był wyciek terenu dowolnego konta |
+| pv_w_wielokacie | nigdzie | zamknięta dla wszystkich |
+| wyzwalacze: pv_nowy_uzytkownik, pv_pins_straznik, pv_historia_zapis, pv_dzien_start, pv_pozycje_sprzatanie, pv_teren_bbox | wyzwalacze (bez sprawdzania prawa przy uruchomieniu) | zamknięte dla wszystkich |
+| pv_rola, pv_widzi, pv_moze_zarzadzac, pv_moj_menedzer, pv_koniec_dnia | reguły RLS (authenticated) | tylko authenticated (+service_role), bez anon |
+| pv_obwody, pv_teren_geom | wyzwalacz pv_teren_bbox (invoker, zapis terenu przez menedżera) | tylko authenticated, bez anon |
+| ocena_ramki_ok | CHECK w ocena_ramki | tylko authenticated, bez anon |
+| pv_liczniki, pv_wyniki, pv_ostatnie_pozycje | RPC aplikacji | tylko authenticated, bez anon |
+Co zostaje wywoływalne przez zalogowanego (i nic nie zdradza): pv_rola, pv_moj_menedzer (własne dane), pv_moze_zarzadzac
+(czy JA zarządzam kontem X), pv_widzi (czy JA widzę punkt – tyle co widać na mapie), funkcje czysto obliczeniowe.
+
+Test na sucho (`narzedzia/test_funkcje_13.py`, stany „dziś”, „13”, „12+13”, role admin/menedżer/handlowiec/anon,
+tereny tymczasowe jak S2; wszystko ROLLBACK; `pomiary/dane/funkcje_13_2026-12-05.json`, log `funkcje_13_2026-12-05.log`):
+- Widoczność tabel (pins, profiles, tereny, dni_pracy, pozycje, historia, pin_admin, ocena_pinezki, ocena_oceny) –
+  **identyczna** we wszystkich stanach i rolach (pins: admin 179 029, menedżer 9 751, handlowiec 9 751 – teren S2 menedżera
+  i handlowca w tym teście; liczba + md5 listy id).
+- Zapisy aplikacji: dni_pracy (wyzwalacz pv_dzien_start) i pozycje (reguła z pv_koniec_dnia) jako handlowiec, tereny
+  (wyzwalacz pv_teren_bbox → pv_obwody, pv_teren_geom) jako menedżer – działają tak samo po 13.
+- RPC aplikacji (pv_liczniki, pv_wyniki, pv_ostatnie_pozycje) dla zalogowanych – bez zmian. pv_liczniki po 12+13 miało
+  inny md5 tylko przez kolejność wierszy (zapytanie bez ORDER BY); osobne porównanie posortowane: identyczne dla admina,
+  menedżera i handlowca (np. admin: nie 25, nowe_m 1, nowe_p 172 253, ponownie 1, potencjal 292, reczne 1, usun 6 456).
+  Narzędzie poprawione (sortuje wynik).
+- Jedyne zmiany = zamierzone: pv_w_terenie i pv_w_wielokacie → 42501 dla wszystkich; anon → 42501 dla każdej funkcji.
+- Kontrola danych (pins, historia, pin_admin, tereny, profiles, reguły) i uprawnienia funkcji: przed = po.
+
+Test przez API dziś (`narzedzia/test_rpc_private.py`, przed wgraniem – stan wyjściowy): handlowiec `/rpc/pv_w_terenie`
+HTTP 200; **anon** `/rpc/pv_w_terenie`, `/rpc/pv_rola`, `/rpc/pv_widzi` HTTP 200 (wyciek potwierdzony); RPC aplikacji
+dla handlowca HTTP 200. Po wgraniu 13 oczekiwane: pv_w_terenie → 401/403 (42501), anon → 401 (42501) dla wszystkich,
+RPC aplikacji → 200.
+
+**Uwaga – wpływ testów na żywą bazę:** w stanie „12+13” (`ALTER POLICY` w otwartej transakcji) tabela pins była
+zablokowana na czas zapytań testu (kilka–kilkanaście sekund, ok. 23:10). W tym czasie równoległe zapytanie przez API
+(pv_liczniki, pv_wyniki) skończyło się limitem czasu 57014; po teście – HTTP 200. Tak samo blokowały warianty A w
+pomiarach pliku 12. Danych to nie dotyczy (ROLLBACK), ale przy kolejnych testach DDL w transakcji: tylko w nocy i krótko.
