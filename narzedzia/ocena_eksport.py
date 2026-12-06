@@ -13,6 +13,11 @@ r"""Pobiera oceny partii ze strony /ocena/ (Supabase) i zapisuje je (wybór kata
      Pole 'powod' (od 2.12.2026, sql/11_powod_ukryj.sql) – tylko przy 'ukryj', gdy podany na stronie:
      nowy_dom / gospodarstwo / duza_instalacja / inne (dla modelu potencjału sprzedażowego;
      wgraj_powiaty.py go nie czyta). Przed uruchomieniem 11_powod_ukryj.sql eksport działa jak dawniej (bez powodów).
+  3) partie z wielu województw (od 6.12.2026, np. k3A_szara1, b1_grunt_gosp, ocz_partie_*): katalog partii
+     to {woj}\ocena\NAZWA, a gdy go nie ma – C:\MapaPV\dane\partie\NAZWA (tam też statusy.json). Oceny nauki
+     zapisywane osobno dla każdego województwa domu (pole 'woj', a bez niego T[:2]):
+     dane\oceny\{woj}\ocena_{NAZWA}\partia.json + partia_ocenione.json – tylko domy tego województwa
+     (żaden dom nie jest zapisany dwa razy). Egzamin i partia progowa muszą być z jednego województwa.
 użycie: C:\MapaPV\venv\Scripts\python.exe narzedzia\ocena_eksport.py NAZWA [kategoria]
 Można uruchamiać wiele razy (np. w trakcie oceniania) – pliki są nadpisywane aktualnym stanem.
 """
@@ -39,20 +44,43 @@ def rodzaj(R, nazwa):
     return 'nauka'
 
 
+def ww_domu(r):
+    """Województwo domu: pole 'woj', a bez niego pierwsze 2 znaki T."""
+    w = str(r.get('woj') or str(r.get('T') or '')[:2])
+    if len(w) != 2 or not w.isdigit():
+        raise SystemExit(f'{r.get("id")}: nie da się ustalić województwa (woj={r.get("woj")}, T={r.get("T")})')
+    return w
+
+
 def zapisz(R, O, nazwa, ww, kategoria, kat, dane=DANE, egzaminy=EGZAMINY, oceny=OCENY):
-    """R – partia.json, O – {id: {'o','s'}} z bazy, kat – katalog partii (statusy.json). Zwraca (out, ocenione, stat)."""
+    """R – partia.json, O – {id: {'o','s'}} z bazy, kat – katalog partii (statusy.json).
+    Zwraca (rodzaj, [katalogi ocen], ocenione, stat). Partia nauki z wielu województw: osobny katalog na województwo
+    domu. Parametr ww zostawiony dla zgodności (województwo bierzemy z domów)."""
     r_ = rodzaj(R, nazwa)
-    wnazwa = Path(woj(ww)).name
-    if r_ == 'egzamin':   # format jak dawne egzaminy
-        out = Path(egzaminy) / wnazwa / nazwa; pref = 'test'; kategoria = 'egzamin'
+    grupy = {}
+    for r in R:
+        grupy.setdefault(ww_domu(r), []).append(r)
+    if r_ != 'nauka' and len(grupy) > 1:
+        raise SystemExit(f'{nazwa} ({r_}): domy z wielu województw {sorted(grupy)} – przerwane, nic nie zapisano')
+    if r_ == 'egzamin':
+        kategoria = 'egzamin'
     elif r_ == 'progowa':
-        out = Path(dane) / 'progowe' / ww / nazwa; pref = 'partia'; kategoria = 'progowa'
-    else:
-        out = Path(oceny) / wnazwa / f'ocena_{nazwa}'; pref = 'partia'
-    out.mkdir(parents=True, exist_ok=True)
-    (out / f'{pref}.json').write_text(json.dumps(R, ensure_ascii=False), encoding='utf-8')
-    ocenione = [r | {'o': O[r['id']]['o'], 'kategoria': kategoria} for r in R if r['id'] in O]
-    (out / f'{pref}_ocenione.json').write_text(json.dumps(ocenione, ensure_ascii=False), encoding='utf-8')
+        kategoria = 'progowa'
+    outy, ocenione = [], []
+    for w, Rw in sorted(grupy.items()):
+        wnazwa = Path(woj(w)).name
+        if r_ == 'egzamin':   # format jak dawne egzaminy
+            out = Path(egzaminy) / wnazwa / nazwa; pref = 'test'
+        elif r_ == 'progowa':
+            out = Path(dane) / 'progowe' / w / nazwa; pref = 'partia'
+        else:
+            out = Path(oceny) / wnazwa / f'ocena_{nazwa}'; pref = 'partia'
+        out.mkdir(parents=True, exist_ok=True)
+        (out / f'{pref}.json').write_text(json.dumps(Rw, ensure_ascii=False), encoding='utf-8')
+        ocw = [r | {'o': O[r['id']]['o'], 'kategoria': kategoria} for r in Rw if r['id'] in O]
+        (out / f'{pref}_ocenione.json').write_text(json.dumps(ocw, ensure_ascii=False), encoding='utf-8')
+        outy.append(out)
+        ocenione += ocw
     losowe = r_ in ('egzamin', 'progowa')   # „ukryj” przy losowych domach nic nie znaczy
     stat = [{'id': r['id'], 'stare_id': None, 'pv': O[r['id']]['o'] if O[r['id']]['o'] in ('jest', 'nie') else None,
              'status': O[r['id']]['s'], 'lat': r['lat'], 'lon': r['lon']}
@@ -60,7 +88,18 @@ def zapisz(R, O, nazwa, ww, kategoria, kat, dane=DANE, egzaminy=EGZAMINY, oceny=
             for r in R if r['id'] in O and O[r['id']]['s']
             and not (losowe and O[r['id']]['s'] == 'ukryj')]
     (Path(kat) / 'statusy.json').write_text(json.dumps(stat, ensure_ascii=False), encoding='utf-8')
-    return r_, out, ocenione, stat
+    return r_, outy, ocenione, stat
+
+
+def katalog_partii(nazwa, ww, dane=DANE):
+    """{woj}/ocena/NAZWA, a gdy nie ma tam partia.json – dane/partie/NAZWA (partie z wielu województw)."""
+    k1 = Path(woj(ww)) / 'ocena' / nazwa
+    if (k1 / 'partia.json').exists():
+        return k1
+    k2 = Path(dane) / 'partie' / nazwa
+    if (k2 / 'partia.json').exists():
+        return k2
+    raise SystemExit(f'Brak partia.json dla {nazwa}: ani {k1}, ani {k2}')
 
 
 def main():
@@ -85,12 +124,12 @@ def main():
     O = {r['id']: r for r in oc}
     s, P = http('GET', f'/rest/v1/ocena_pinezki?partia=eq.{nazwa}&select=t&limit=1', tok)
     ww = P[0]['t'][:2]
-    kat = Path(woj(ww)) / 'ocena' / nazwa
+    kat = katalog_partii(nazwa, ww)
     R = json.loads((kat / 'partia.json').read_text(encoding='utf-8'))
-    r_, out, ocenione, stat = zapisz(R, O, nazwa, ww, kategoria, kat)
+    r_, outy, ocenione, stat = zapisz(R, O, nazwa, ww, kategoria, kat)
     print(f'{nazwa} ({r_}): ocenionych {len(ocenione)} z {len(R)}; {dict(Counter(x["o"] for x in ocenione))}; '
           f'statusy {dict(Counter(x["status"] for x in stat))}; '
-          f'powody ukrycia {dict(Counter(x["powod"] for x in stat if x.get("powod")))}\n  oceny → {out}\n  statusy → {kat / "statusy.json"}')
+          f'powody ukrycia {dict(Counter(x["powod"] for x in stat if x.get("powod")))}\n  oceny → {", ".join(str(o) for o in outy)}\n  statusy → {kat / "statusy.json"}')
 
 
 if __name__ == '__main__':
