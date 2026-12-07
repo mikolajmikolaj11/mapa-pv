@@ -1,0 +1,65 @@
+[
+    {
+        "c":  [
+                  52,
+                  19.2
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "zrzut_polska_z0",
+        "z":  0
+    },
+    {
+        "c":  [
+                  50.78,
+                  20.75
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "zrzut_swietokrzyskie_z3",
+        "z":  3
+    },
+    {
+        "c":  [
+                  50.9,
+                  20.4
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "zrzut_swietokrzyskie_z2",
+        "z":  2
+    }
+]

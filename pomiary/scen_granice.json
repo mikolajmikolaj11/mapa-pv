@@ -1,0 +1,86 @@
+[
+    {
+        "c":  [
+                  50.8,
+                  20.5
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "potencjal_z2",
+        "z":  2
+    },
+    {
+        "c":  [
+                  50.8,
+                  20.5
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "potencjal_z3",
+        "z":  3
+    },
+    {
+        "c":  [
+                  50.8,
+                  20.5
+              ],
+        "filtry":  {
+                       "nowe":  false,
+                       "lead":  false,
+                       "potencjal":  true,
+                       "nowe_p":  false,
+                       "reczne":  false,
+                       "spotkanie":  false,
+                       "ponownie":  false,
+                       "umowa":  false,
+                       "nowe_m":  false,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "potencjal_z4",
+        "z":  4
+    },
+    {
+        "c":  [
+                  50.8,
+                  20.5
+              ],
+        "filtry":  {
+                       "nowe":  true,
+                       "lead":  true,
+                       "potencjal":  true,
+                       "nowe_p":  true,
+                       "reczne":  true,
+                       "spotkanie":  true,
+                       "ponownie":  true,
+                       "umowa":  true,
+                       "nowe_m":  true,
+                       "usun":  false,
+                       "nie":  false
+                   },
+        "nazwa":  "domyslne_z6",
+        "z":  6
+    }
+]

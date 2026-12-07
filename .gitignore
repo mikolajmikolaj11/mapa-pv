@@ -3,3 +3,4 @@
 *.local
 __pycache__/
 pomiary/dane/
+pomiary/zrzuty_granice/po_*.png

@@ -101,6 +101,20 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
 - Zakładanie kont, zmiana haseł i blokowanie przez Edge Function `pv-konta`.
 - Import, aktualizacja powiatu, eksport do modelu.
 - Prywatne statusy administratora (`pin_admin`) i przycisk „Wczytaj moje statusy z pliku”.
+- **Granice województw (7.12.2026, jeszcze nieopublikowane):** plik statyczny `granice_woj.json` (ok. 160 kB, po kompresji
+  ok. 52 kB), wczytywany raz po pinezkach; cienka ciemna linia z jasną obwódką, nieinteraktywna, osobna warstwa pod
+  pinezkami; linie do przybliżenia 8, nazwy województw do przybliżenia 5; widoczne dla wszystkich kont. Mapa daje się
+  oddalić do przybliżenia 0 (cała Polska na telefonie; wcześniej najdalej 2).
+  **Źródło:** Państwowy Rejestr Granic (GUGiK, dane bez opłat) w opracowaniu github.com/ppatrzyk/polska-geojson
+  (licencja MIT, © 2019 Piotr Patrzyk), plik `wojewodztwa/wojewodztwa-medium.geojson`, commit 74a22f9, pobrany przez
+  cdn.jsdelivr.net. Budowa: `narzedzia/granice_woj.py` (wspólne granice zapisane raz, uproszczenie Douglasa-Peuckera
+  150 m w EPSG:2180, współrzędne 4 miejsca po przecinku).
+- **Mały zbiór pinezek dla całej Polski (7.12.2026, jeszcze nieopublikowane):** administrator – gdy włączone kategorie
+  liczą w całej bazie ≤ 5 000 pinezek (`pv_liczniki`), pobiera je raz dla całej Polski (każde przybliżenie, bez
+  przeładowania przy przesuwaniu; ponownie po zmianie filtra, „Odśwież dane”, powrocie do aplikacji albo gdy liczniki
+  przekroczą próg). Przy większych zbiorach – jak dawniej (obszar od przybliżenia 4). Szybki start: ostatni taki zestaw
+  (lekkie kolumny + prywatne statusy tych pinezek) w `localStorage` `pv_pincache` (do 2 MB, kasowany przy wylogowaniu),
+  rysowany zaraz po wczytaniu konta i zastępowany danymi z bazy; liczniki w `pv_cnt`. Zespół – bez zmian.
 
 ## 5. Niedokończone / do zrobienia
 

@@ -44,7 +44,8 @@ const crs = new L.Proj.CRS('EPSG:2180',
   { resolutions: RES, origin: [100000, 850000] });
 let view = { c: [51.75, 19.45], z: 4 };
 try { const v = JSON.parse(localStorage.getItem('pv_view') || 'null'); if (v) view = v; } catch (e) {}
-const map = L.map('map', { crs, zoomControl: false, minZoom: 2, maxZoom: 15, preferCanvas: true }).setView(view.c, view.z);
+// minZoom 0 – na telefonie widać całą Polskę (z granicami województw); wcześniej 2 (ok. 200 km szerokości)
+const map = L.map('map', { crs, zoomControl: false, minZoom: 0, maxZoom: 15, preferCanvas: true }).setView(view.c, view.z);
 L.control.zoom({ position: 'bottomleft' }).addTo(map);
 const ORTO = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:2180';
 const Orto = L.TileLayer.extend({ getTileUrl: c => `${ORTO}&TILEMATRIX=EPSG:2180:${c.z + 2}&TILEROW=${c.y}&TILECOL=${c.x}` });
@@ -56,6 +57,35 @@ try { $('addrLayer').checked = localStorage.getItem('pv_addr') !== '0'; } catch 
 if ($('addrLayer').checked) addr.addTo(map);
 $('addrLayer').onchange = e => { e.target.checked ? addr.addTo(map) : map.removeLayer(addr); try { localStorage.setItem('pv_addr', e.target.checked ? '1' : '0'); } catch (_) {} };
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
+
+// ---------- Granice województw (orientacja przy oddalonej mapie) ----------
+// Plik statyczny granice_woj.json (PRG GUGiK uproszczony do 150 m, narzedzia/granice_woj.py), pobierany raz po
+// wczytaniu pinezek. Osobna warstwa pod pinezkami i terenami, nie łapie stuknięć. Linie do przybliżenia 8
+// (dalej uproszczenie byłoby widoczne), nazwy województw do przybliżenia 5.
+const GRAN_V = '2026120701', GRAN_MAXZ = 8, GRAN_LBLZ = 5;
+map.createPane('granice'); map.getPane('granice').style.zIndex = 340; map.getPane('granice').style.pointerEvents = 'none';
+const granLines = L.layerGroup(), granLbls = L.layerGroup();
+let granOk = false;
+function granUpd() {
+  if (!granOk) return; const z = map.getZoom();
+  const sh = (l, on) => on ? (map.hasLayer(l) || l.addTo(map)) : (map.hasLayer(l) && map.removeLayer(l));
+  sh(granLines, z <= GRAN_MAXZ); sh(granLbls, z <= GRAN_LBLZ);
+}
+async function loadGranice() {
+  if (granOk || loadGranice.busy) return; loadGranice.busy = true;
+  try {
+    const d = await (await fetch('granice_woj.json?v=' + GRAN_V)).json();
+    const GRR = L.svg({ pane: 'granice' });
+    const o = { renderer: GRR, pane: 'granice', interactive: false, smoothFactor: 1.5, lineJoin: 'round' };
+    L.polyline(d.linie, { ...o, color: '#fff', weight: 3.5, opacity: 0.35 }).addTo(granLines);   // jasna obwódka na ciemnych lasach
+    L.polyline(d.linie, { ...o, color: '#111827', weight: 1.5, opacity: 0.85 }).addTo(granLines);
+    for (const w of d.podpisy) L.marker(w.p, { pane: 'granice', interactive: false, keyboard: false,
+      icon: L.divIcon({ className: 'wojlbl', html: `<span>${esc(w.n)}</span>`, iconSize: [0, 0] }) }).addTo(granLbls);
+    granOk = true; granUpd();
+  } catch (e) { /* bez granic aplikacja działa jak dawniej */ }
+  finally { loadGranice.busy = false; }
+}
+map.on('zoomend', granUpd);
 
 // ---------- Pomocnicze ----------
 function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500); }
@@ -137,6 +167,39 @@ async function loadTeam() {
 const MINZ = 4;            // od tego przybliżenia administrator widzi pinezki (ok. 50 km szerokości na telefonie)
 let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
 const viewMode = () => isAdmin();
+// Mały zbiór (np. tylko „Potencjał”): gdy włączone kategorie liczą w całej bazie najwyżej GLOBAL_MAX pinezek (liczniki
+// pv_liczniki), administrator pobiera je raz dla całej Polski – widać je przy każdym przybliżeniu, a przesuwanie mapy
+// nic nie pobiera (tylko zmiana filtra, „Odśwież dane”, powrót do aplikacji). Przy dużych zbiorach – obszar jak dawniej.
+const GLOBAL_MAX = 5000;
+let GLOBAL = false;        // true – P zawiera włączone kategorie z całej bazy (LOADED), VIEWB nieużywane
+try { CNT = JSON.parse(localStorage.getItem('pv_cnt') || 'null'); } catch (e) {}   // ostatnie liczniki – decyzja bez czekania na bazę
+const catSum = cats => CNT ? [...cats].reduce((s, k) => s + (CNT[k] || 0), 0) : Infinity;
+const wantGlobal = () => viewMode() && catSum(onCats()) <= GLOBAL_MAX;
+// Szybki start: ostatni zestaw pinezek pobrany dla całej Polski (te same filtry, to samo konto) zapisany w telefonie,
+// rysowany od razu po zalogowaniu i zastępowany świeżymi danymi z bazy. Tylko lekkie kolumny (LITE).
+const PCACHE = 'pv_pincache';
+const catKey = cats => [...cats].sort().join(',');
+function cacheSave() {
+  try {
+    if (!GLOBAL || !ME) { localStorage.removeItem(PCACHE); return; }
+    const keys = LITE.split(','), rows = P.map(p => { const r = {}; for (const k of keys) r[k] = p[k]; return r; });
+    const adm = {}; for (const p of P) if (ADM[p.id]) adm[p.id] = ADM[p.id];
+    const s = JSON.stringify({ uid: ME.id, cats: catKey(LOADED), t: Date.now(), P: rows, ADM: adm });
+    if (s.length > 2e6) localStorage.removeItem(PCACHE); else localStorage.setItem(PCACHE, s);
+  } catch (e) { try { localStorage.removeItem(PCACHE); } catch (_) {} }
+}
+function cacheShow() {   // zwraca true, jeśli coś narysowano z pamięci telefonu
+  try {
+    if (!viewMode() || P.length) return false;
+    const c = JSON.parse(localStorage.getItem(PCACHE) || 'null');
+    const cc = new Set(c && typeof c.cats === 'string' ? c.cats.split(',') : []);
+    if (!c || c.uid !== ME.id || ![...onCats()].every(k => cc.has(k)) || !Array.isArray(c.P)) return false;
+    P = c.P.map(asLite); byId = Object.fromEntries(P.map(p => [p.id, p]));
+    if (!ADM_OK) ADM = c.ADM || {};
+    GLOBAL = true; LOADED = cc; VIEWB = null;
+    applyQueue(); render(); return true;
+  } catch (e) { return false; }
+}
 // Do mapy, filtrów i list wystarczą te kolumny. Pełny wiersz (dane klienta, termin, kto zmienił…) dociągamy
 // po otwarciu karty domu (ensureFull). Leady/spotkania/umowy zawsze pobieramy w całości (listy, grafik, eksport).
 const LITE = 'id,lat,lon,status,ukryta_admin,zrodlo,pewnosc,adres,miejscowosc,gmina,pv,notatka';
@@ -165,8 +228,8 @@ function areaFilter(cats) {
   const adm = [cats.has('potencjal') && 'potencjal', cats.has('usun') && 'ukryj'].filter(Boolean);
   return { or: or.join(','), adm };
 }
-async function fetchArea(b, cats) {
-  const box = q => q.gte('lat', b.getSouth()).lte('lat', b.getNorth()).gte('lon', b.getWest()).lte('lon', b.getEast());
+async function fetchArea(b, cats) {   // b = null – cała baza (tryb małego zbioru)
+  const box = !b ? q => q : q => q.gte('lat', b.getSouth()).lte('lat', b.getNorth()).gte('lon', b.getWest()).lte('lon', b.getEast());
   const f = areaFilter(cats), jobs = [];
   if (!f) jobs.push(fetchWhere(box, LITE));
   else {
@@ -187,9 +250,12 @@ async function loadAllGen(gen, opts) {
   let np;
   if (!viewMode()) np = await fetchWhere(q => q, '*', true);   // zespół: jak dotąd (pełne wiersze, jedno zapytanie)
   else {
-    let areaJob = Promise.resolve([]);
-    if (map.getZoom() >= MINZ) { VIEWB = map.getBounds().pad(0.3); LOADED = onCats(); areaJob = fetchArea(VIEWB, LOADED); }
-    else { VIEWB = null; LOADED = null; }
+    // bez zapamiętanych liczników (pierwsze uruchomienie) najpierw pytamy bazę – to jedno szybkie zapytanie
+    if (!CNT) await refreshCounts(true, true);
+    let areaJob = Promise.resolve([]), glob = false, vb = null, ld = null;
+    if (wantGlobal()) { glob = true; ld = onCats(); areaJob = fetchArea(null, ld); }
+    else if (map.getZoom() >= MINZ) { vb = map.getBounds().pad(0.3); ld = onCats(); areaJob = fetchArea(vb, ld); }
+    GLOBAL = glob; VIEWB = vb; LOADED = ld;
     const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', DEALS)), areaJob]);
     np = mergePins(area, deals);
   }
@@ -197,17 +263,20 @@ async function loadAllGen(gen, opts) {
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); render();
-  if (viewMode()) refreshCounts(true);
+  if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
 // Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
 async function fetchMissing() {
-  if (!viewMode() || LOADING || !VIEWB || !LOADED) return;   // trwa pełne pobieranie – dociągnie samo na końcu
-  const add = new Set([...onCats()].filter(k => !LOADED.has(k))); if (!add.size) return;
+  if (!viewMode() || LOADING) return;   // trwa pełne pobieranie – dociągnie samo na końcu
+  // zmiana trybu (mały zbiór ↔ obszar) – pobieramy od nowa
+  if (wantGlobal() !== GLOBAL) { reload(true); return; }
+  if ((!GLOBAL && !VIEWB) || !LOADED) return;
+  const add = new Set([...onCats()].filter(k => !LOADED.has(k))); if (!add.size) { if (GLOBAL) cacheSave(); return; }
   const gen = GEN, loaded = LOADED; add.forEach(k => loaded.add(k));
   try {
-    const rows = await fetchArea(VIEWB, add); if (gen !== GEN) return;
+    const rows = await fetchArea(GLOBAL ? null : VIEWB, add); if (gen !== GEN) return;
     for (const r of rows) if (!byId[r.id]) { P.push(r); byId[r.id] = r; }
-    applyQueue(); render();
+    applyQueue(); render(); if (GLOBAL) cacheSave();
   } catch (e) { add.forEach(k => loaded.delete(k)); msg('Nie udało się pobrać danych: ' + (e.message || e), 5000); }
 }
 // Pełny wiersz pinezki (dane klienta, termin, kto zmienił) – przy otwarciu karty. Pola znane już w telefonie
@@ -220,15 +289,24 @@ async function ensureFull(p) {
     return true;
   } catch (e) { return false; }
 }
-async function refreshCounts(now) {
+// quiet = true: tylko liczniki (bez rysowania i bez zmiany trybu) – przed pierwszym pobraniem
+async function refreshCounts(now, quiet) {
   if (!viewMode()) return;
   clearTimeout(refreshCounts.t);
-  const go = async () => { try { const { data, error } = await sb.rpc('pv_liczniki'); if (!error) { CNT = Object.fromEntries(data.map(r => [r.kat, Number(r.n)])); render(); } } catch (e) {} };
-  if (now) go(); else refreshCounts.t = setTimeout(go, 800);
+  const go = async () => {
+    try {
+      const { data, error } = await sb.rpc('pv_liczniki'); if (error) return;
+      CNT = Object.fromEntries(data.map(r => [r.kat, Number(r.n)]));
+      try { localStorage.setItem('pv_cnt', JSON.stringify(CNT)); } catch (_) {}
+      if (quiet) return;
+      if (!LOADING && wantGlobal() !== GLOBAL) reload(true); else render();   // zbiór urósł/zmalał ponad próg
+    } catch (e) {}
+  };
+  if (now) return go(); refreshCounts.t = setTimeout(go, 800);
 }
 map.on('moveend', () => {
   if (!viewMode() || !started) return; clearTimeout(map._pvT);
-  map._pvT = setTimeout(() => { if (map.getZoom() >= MINZ && !(VIEWB && VIEWB.contains(map.getBounds()))) reload(true); else render(); }, 450);
+  map._pvT = setTimeout(() => { if (!GLOBAL && map.getZoom() >= MINZ && !(VIEWB && VIEWB.contains(map.getBounds()))) reload(true); else render(); }, 450);
 });
 async function reload(quiet, opts) {
   try { await loadAll(opts); if (!quiet) msg('Dane odświeżone (' + P.length + ' pinezek)'); }
@@ -242,7 +320,7 @@ function renderStats() {
   let h = '';
   if (OQ.length) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${OQ.length}</b></button>`;
   if (tracked()) h += DAY ? `<button class="chip work on" data-day>W pracy</button>` : `<button class="chip work" data-day>${ic('next')}Zacznij dzień</button>`;
-  if (viewMode() && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
+  if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
     ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
 }
@@ -1383,7 +1461,7 @@ $('exportbtn').onclick = async () => {
 
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
-$('logoutbtn').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+$('logoutbtn').onclick = async () => { try { localStorage.removeItem(PCACHE); } catch (e) {} await sb.auth.signOut(); location.reload(); };
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
@@ -1394,9 +1472,10 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); await loadTeam(); }
+  try { await loadMe(); cacheShow(); await loadTeam(); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
+  loadGranice();
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
   else if (!isAdmin()) {
     const mine = TER.filter(t => t.user_id === ME.id);
@@ -1404,7 +1483,7 @@ async function start(fresh) {
     else if (fresh || !localStorage.getItem('pv_view')) fitTer(mine);
   } else if (!localStorage.getItem('pv_view') && P.length) {
     map.fitBounds(L.latLngBounds(P.map(p => [p.lat, p.lon])), { padding: [30, 30], animate: false });
-    if (viewMode() && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
+    if (viewMode() && !GLOBAL && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   startGps(false);
 }

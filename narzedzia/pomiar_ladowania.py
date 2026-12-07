@@ -224,16 +224,24 @@ class Siec:
                 self.cdp.ws.send(json.dumps({'id': 2 * 10 ** 9 + int(time.time() * 1000) % 10 ** 6, 'method': 'Fetch.continueRequest',
                                              'params': {'requestId': p['requestId']}}))
 
-    def czekaj_cisza(self, start, cisza=2.5, limit=180):
-        """Czeka, aż nie będzie zapytań w toku przez `cisza` s (i było co najmniej jedno do pins)."""
+    def czekaj_cisza(self, start, cisza=2.5, limit=180, pierwsze=None):
+        """Czeka, aż nie będzie zapytań w toku przez `cisza` s (i było co najmniej jedno do pins).
+        pierwsze – słownik; zapisuje w nim 't' = czas (od start) pierwszego narysowania pinezki (sprawdzane co ok. 0,1 s)."""
         t_end = time.perf_counter() + limit
         while time.perf_counter() < t_end:
-            self.cdp.pump(0.3)
+            self.cdp.pump(0.1 if pierwsze is not None and 't' not in pierwsze else 0.3)
+            if pierwsze is not None and 't' not in pierwsze:
+                try:
+                    if self.cdp.ev(JS_ILE, await_promise=False):
+                        pierwsze['t'] = round(time.perf_counter() - start, 2)
+                except Exception:
+                    pass
             tocz = [r for r in self.req.values() if r['t1'] is None]
             pins = [r for r in self.req.values() if '/rest/v1/pins' in r['url']]
             last = max([r['t1'] for r in self.req.values() if r['t1']] or [start])
             if pins and not tocz and time.perf_counter() - last >= cisza:
                 return True
+        self.niedokonczone = [r['met'] + ' ' + r['url'][:160] for r in self.req.values() if r['t1'] is None]
         return False
 
     def podsumuj(self, start):
@@ -248,6 +256,9 @@ class Siec:
                 'kB_razem': round(sum(r['bajty'] for r in rs) / 1024),
                 'bledy': sum(1 for r in rs if r.get('blad'))}
 
+
+JS_ILE = """(() => { const T = window.__pvT; if (!T) return 0;
+  return T.P().filter(p => { const c = T.cat(p); return T.STAT[c] && T.STAT[c].on; }).length; })()"""
 
 JS_RYS = """(() => { const T = window.__pvT; if (!T) return null;
   const P = T.P(), d = P.filter(p => { const c = T.cat(p); return T.STAT[c] && T.STAT[c].on; });
@@ -268,18 +279,22 @@ def zaloguj(cdp, base, email, haslo):
     cdp.pump(6)
 
 
-def scenariusz(cdp, siec, base, sc, net):
+def scenariusz(cdp, siec, base, sc, net, zimny=False):
     filtry = json.dumps(sc['filtry'])
     view = json.dumps({'c': sc['c'], 'z': sc['z']})
     cdp.ev(f"localStorage.setItem('pv_filters', {json.dumps(filtry)}); localStorage.setItem('pv_view', {json.dumps(view)});"
-           "localStorage.removeItem('pv_queue'); true")
+           "localStorage.removeItem('pv_queue');" + (" localStorage.removeItem('pv_pincache'); localStorage.removeItem('pv_cnt');" if zimny else "") + " true")
     cdp.call('Network.emulateNetworkConditions', **(SIECI[net] or {'offline': False, 'latency': 0, 'downloadThroughput': -1,
                                                                   'uploadThroughput': -1}))
     siec.reset()
     t0 = time.perf_counter()
     cdp.call('Page.navigate', url=base + 'index.html')
-    ok = siec.czekaj_cisza(t0)
-    wyn = {'scenariusz': sc['nazwa'], 'siec': net, 'cisza_ok': ok, **siec.podsumuj(t0)}
+    pierwsze = {}
+    ok = siec.czekaj_cisza(t0, pierwsze=pierwsze)
+    wyn = {'scenariusz': sc['nazwa'], 'siec': net, 'zimny': zimny, 'cisza_ok': ok,
+           'czas_pierwsze_pinezki_s': pierwsze.get('t'), **siec.podsumuj(t0)}
+    if not ok:
+        wyn['niedokonczone'] = getattr(siec, 'niedokonczone', [])
     rys = cdp.ev(JS_RYS)
     wyn.update({k: v for k, v in rys.items() if k != 'rysowane'})
     wyn['rysowane'] = rys['rysowane']
@@ -347,6 +362,8 @@ def main():
     ap.add_argument('--siec', default='brak', choices=list(SIECI))
     ap.add_argument('--powtorzenia', type=int, default=1)
     ap.add_argument('--edycja', action='store_true')
+    ap.add_argument('--zimny', action='store_true', help='przed każdym scenariuszem kasuje zapamiętane pinezki i liczniki')
+    ap.add_argument('--zrzut', help='folder na zrzuty ekranu po każdym scenariuszu (bez kafelków Geoportalu)')
     ap.add_argument('--wyniki', required=True)
     a = ap.parse_args()
     E = env()
@@ -362,12 +379,20 @@ def main():
         cdp.call('Network.enable')
         cdp.call('Page.enable')
         cdp.call('Network.setCacheDisabled', cacheDisabled=True)
+        # kafelki Geoportalu zablokowane (mierzymy bazę; serwerów GUGiK nie obciążamy – także przy zrzutach ekranu)
         cdp.call('Network.setBlockedURLs', urls=['*geoportal.gov.pl*', '*gugik.gov.pl*'])
         cdp.call('Emulation.setDeviceMetricsOverride', width=412, height=915, deviceScaleFactor=2, mobile=True)
         zaloguj(cdp, base, email, haslo)
         for sc in json.loads(Path(a.scenariusze).read_text(encoding='utf-8')):
             for n in range(a.powtorzenia):
-                w = scenariusz(cdp, siec, base, sc, a.siec)
+                w = scenariusz(cdp, siec, base, sc, a.siec, a.zimny)
+                if a.zrzut:
+                    cdp.pump(sc.get('czekaj_zrzut', 4))
+                    png = cdp.call('Page.captureScreenshot', format='png')['data']
+                    zf = Path(a.zrzut) / f"{a.etykieta}_{sc['nazwa']}.png"
+                    zf.parent.mkdir(parents=True, exist_ok=True)
+                    zf.write_bytes(base64.b64decode(png))
+                    w['zrzut'] = str(zf)
                 w.update({'etykieta': a.etykieta, 'konto': a.konto, 'powtorzenie': n + 1})
                 wyniki.append(w)
                 print(json.dumps({k: v for k, v in w.items() if k not in ('rysowane',)}, ensure_ascii=False, default=str)[:600], flush=True)
