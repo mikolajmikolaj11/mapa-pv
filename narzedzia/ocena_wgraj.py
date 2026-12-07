@@ -156,6 +156,9 @@ def main():
     elif nazwa.startswith('ramki_'):
         raise SystemExit('Nazwa ramki_… zarezerwowana dla partii z ramkami')
     rows = [{('t' if k == 'T' else k): r.get(k) for k in POLA} | {'partia': nazwa} for r in R]
+    for row in rows:   # partie oceniacza (7.12.2026): na_mapie = {mistrz, k3A, k3B}; kolumna jest boolean -> stan mapy (mistrz)
+        if isinstance(row.get('na_mapie'), dict):
+            row['na_mapie'] = bool(row['na_mapie'].get('mistrz'))
     if z_ramkami:
         for row, r in zip(rows, R):
             row['ramki'] = [{k: x.get(k) for k in POLA_RAMKI} for x in r['ramki']]
