@@ -141,7 +141,7 @@ Kopia modelu i skryptów: `pv_kopia_zapasowa_v3.zip` u właściciela.
   w pełni ocenione pod przyciskiem „Pokaż zakończone (N)” (grupa „Zakończone”), dalej do wejścia i poprawy ocen.
   Domyślna partia = pierwsza nieukończona; link `?p=` do zakończonej działa (pokazana w grupie „Zakończona”).
   Gdy liczenie się nie uda – lista wszystkich partii jak dawniej. Bez zmian w bazie i w zapisie ocen.
-  Raport partii (bez adresów): `ocena/raport_partie_2026-12-09.txt` – plik poza git (katalog jest publikowany).
+  Raport partii (bez adresów): `C:\MapaPV\raporty\ocena_partie_2026-12-09.txt` (poza repo aplikacji – katalog `ocena/` jest publikowany).
 - **Szybsze ładowanie pinezek – OPUBLIKOWANE 4.12.2026 (commit 69c3741, ZGODNE kontrolera, zgoda użytkownika 4.12; na żywej stronie: tylko „potencjał”, świętokrzyskie, przybl. 4 – 179 pinezek, ok. 1,3 s):**
   administrator pobiera z bazy tylko kategorie włączone w filtrach (warunek na `pins` + złączenie z `pin_admin` dla
   prywatnych „potencjał”/„ukryj”), tylko kolumny do mapy i list (pełny wiersz po otwarciu karty; zapis pinezki bez pełnego

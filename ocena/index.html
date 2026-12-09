@@ -229,7 +229,7 @@ async function rate(k) {
   pos = next >= 0 ? next : Math.min(pos + 1, view.length - 1);
   render();
   if (L.every(x => O[x.id])) msg('Wszystkie domy ocenione – dziękuję!', 5000);
-  liczBiezaca(); listaPartii();
+  try { liczBiezaca(); listaPartii(); } catch (e) {}   // licznik listy partii nigdy nie blokuje zapisu oceny
   await save(r);
 }
 
