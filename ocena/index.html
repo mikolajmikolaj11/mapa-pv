@@ -66,6 +66,7 @@
       <h1 id="tytul">Ocena domów</h1>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <select id="partia" aria-label="Partia"></select>
+        <button class="small" id="zak" style="display:none"></button>
         <select id="filtr" aria-label="Filtr"><option value="">Wszystkie miejscowości</option></select>
       </div>
     </header>
@@ -123,6 +124,7 @@ const POWK = { '6': 'nowy_dom', '7': 'gospodarstwo', '8': 'duza_instalacja', '9'
 let powId = null;   // dom, który właśnie dostał „Jest PV, ukryj” – pasek powodu dotyczy go, dopóki nie ocenisz następnego
 const keyOf = v => v ? (v.o === 'jest' ? (v.s === 'potencjal' ? 'pot' : v.s === 'ukryj' ? 'jukr' : 'jest') : v.o) : null;
 let P = '', L = [], O = {}, URLS = {}, view = [], pos = 0;
+let PARTS = [], ILE = null, pokazZak = false;   // ILE: {partia: [domy, oceny]} – null = nie udało się policzyć (pokazujemy wszystkie)
 const QK = 'ocena_kolejka';
 const queue = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { return []; } };
 const setQueue = q => { try { localStorage.setItem(QK, JSON.stringify(q)); } catch (e) {} };
@@ -227,6 +229,7 @@ async function rate(k) {
   pos = next >= 0 ? next : Math.min(pos + 1, view.length - 1);
   render();
   if (L.every(x => O[x.id])) msg('Wszystkie domy ocenione – dziękuję!', 5000);
+  liczBiezaca(); listaPartii();
   await save(r);
 }
 
@@ -256,7 +259,38 @@ async function loadPartia(p) {
     const o = document.createElement('option'); o.value = w; o.textContent = (w || '–') + ' (' + L.filter(s => (s.miejscowosc || '') === w).length + ')'; f.appendChild(o);
   });
   $('tytul').textContent = 'Ocena domów – ' + p;
-  rebuild(); pos = firstUnrated(); render(); flush();
+  rebuild(); pos = firstUnrated(); render(); flush(); liczBiezaca();
+}
+
+// Liczba domów i ocen w każdej partii – tylko kolumna „partia” z obu tabel (strony po 1000 wierszy, równolegle)
+async function policz(tab) {
+  const n = {}, page = 1000;
+  const q = from => sb.from(tab).select('partia', from === 0 ? { count: 'exact' } : undefined).order('partia').order('id').range(from, from + page - 1);
+  const first = await q(0);
+  if (first.error) throw first.error;
+  const res = [first];
+  const total = first.count || 0, reszta = [];
+  for (let from = page; from < total; from += page) reszta.push(q(from));
+  for (const r of await Promise.all(reszta)) { if (r.error) throw r.error; res.push(r); }
+  res.forEach(r => r.data.forEach(x => n[x.partia] = (n[x.partia] || 0) + 1));
+  return n;
+}
+function liczBiezaca() {   // licznik bieżącej partii z tego, co widać na stronie (także oceny czekające w telefonie)
+  if (ILE && P) ILE[P] = [L.length, L.filter(s => O[s.id]).length];
+}
+const zakonczona = p => !!(ILE && ILE[p] && ILE[p][0] > 0 && ILE[p][1] >= ILE[p][0]);
+// Lista partii: domyślnie tylko nieocenione do końca; zakończone pod przyciskiem „Pokaż zakończone (N)”.
+// Bieżąca partia jest zawsze na liście (nawet zakończona), żeby wybór się nie zgubił.
+function listaPartii() {
+  const opt = p => `<option value="${p}">${p}${ILE && ILE[p] ? ` (${ILE[p][1]}/${ILE[p][0]})` : ''}</option>`;
+  const otw = PARTS.filter(p => !zakonczona(p)), zak = PARTS.filter(zakonczona);
+  let h = otw.map(opt).join('');
+  if (pokazZak && zak.length) h += `<optgroup label="Zakończone (${zak.length})">${zak.map(opt).join('')}</optgroup>`;
+  else if (P && zakonczona(P)) h += `<optgroup label="Zakończona">${opt(P)}</optgroup>`;
+  $('partia').innerHTML = h;
+  if (P) $('partia').value = P;
+  $('zak').style.display = zak.length ? '' : 'none';
+  $('zak').textContent = pokazZak ? 'Ukryj zakończone' : `Pokaż zakończone (${zak.length})`;
 }
 
 async function start() {
@@ -267,10 +301,15 @@ async function start() {
   if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
   const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_')).sort().reverse();   // partie ramek: ramki.html
   if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; return; }
-  $('partia').innerHTML = parts.map(p => `<option>${p}</option>`).join('');
+  PARTS = parts;
+  $('prog').textContent = 'Liczę postęp partii…';
+  try {
+    const [d, o] = await Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]);
+    ILE = {}; parts.forEach(p => ILE[p] = [d[p] || 0, o[p] || 0]);
+  } catch (e) { ILE = null; }   // bez liczników – lista wszystkich partii jak dawniej
   const want = new URLSearchParams(location.search).get('p');
-  const p = parts.includes(want) ? want : parts[0];
-  $('partia').value = p;
+  const p = parts.includes(want) ? want : (parts.find(x => !zakonczona(x)) || parts[0]);
+  P = p; listaPartii();
   try { await loadPartia(p); } catch (e) { msg('Nie udało się wczytać partii: ' + (e.message || e), 0); }
 }
 
@@ -288,7 +327,8 @@ $('prev').onclick = () => { pos--; render(); };
 $('next').onclick = () => { pos++; render(); };
 $('first').onclick = () => { pos = firstUnrated(); render(); };
 $('filtr').onchange = () => { rebuild(); pos = firstUnrated(); render(); };
-$('partia').onchange = () => loadPartia($('partia').value).catch(e => msg('Błąd: ' + (e.message || e), 5000));
+$('partia').onchange = () => loadPartia($('partia').value).then(listaPartii).catch(e => msg('Błąd: ' + (e.message || e), 5000));
+$('zak').onclick = () => { pokazZak = !pokazZak; listaPartii(); };
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
