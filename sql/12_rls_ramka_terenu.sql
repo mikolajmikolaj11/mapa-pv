@@ -79,3 +79,9 @@ alter policy pins_select on public.pins
                             extensions.st_setsrid(extensions.st_makepoint(lon, lat), 4326))
                       and extensions.st_intersects(( select private.pv_obszar(true) ),
                             extensions.st_setsrid(extensions.st_makepoint(lon, lat), 4326))))));
+
+-- Dodane 10.12.2026 (po pomiarze przy 386 tys. pinezek): przy nowej regule planista szacuje ok. 1 900 widocznych
+-- pinezek zamiast wszystkich (admin) i w pv_liczniki() wybiera złączenie pins × pin_admin pętlą zagnieżdżoną
+-- (386 tys. × 6,5 tys.) – zapytanie przekraczało 15–60 s (limit dla zalogowanych 8 s). Wyłączenie pętli zagnieżdżonej
+-- tylko w tej funkcji przywraca złączenie haszowe: 0,9–1,5 s, wynik bez zmian (to tylko wybór planu).
+alter function public.pv_liczniki() set enable_nestloop = off;

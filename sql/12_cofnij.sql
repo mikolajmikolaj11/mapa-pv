@@ -5,6 +5,7 @@ alter policy pins_select on public.pins
           or ((( select pv_rola() ) is not null)
               and (coalesce(status, ''::text) <> all (array['usun'::text, 'potencjal'::text]))
               and ((przypisany = ( select auth.uid() )) or pv_widzi(lat, lon)))));
+alter function public.pv_liczniki() reset enable_nestloop;   -- dodane 10.12.2026 razem z plikiem 12
 drop function if exists private.pv_ramka();
 drop function if exists private.pv_obszar(boolean);
 drop schema if exists private;   -- tylko gdy pusty (bez cascade)

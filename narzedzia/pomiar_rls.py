@@ -146,6 +146,11 @@ def wariant(con, scen, war, ids_h, szybko):
     wyn['explain_calosc_ms'], wyn['plan_calosc'] = explain(cur, 'select id from public.pins' + where, args)
     # 3) wszystkie paczki po kolei jak aplikacja (czas z sieci), zbiór id
     ids, off, t0, n, ost = [], 0, time.perf_counter(), 0, ''
+    if war == 'base' and szybko:   # stara reguła przy dużej bazie: paczki z dużym offsetem trwają minuty – pomijamy
+        cur.execute('reset role')
+        con.rollback()
+        wyn.update({'paczek': 0, 'aplikacja_s': None, 'widoczne': None})
+        return wyn
     while True:
         if 'K' in war:
             w2 = (where + ' and id > %s') if where else ' where id > %s'
@@ -168,7 +173,11 @@ def wariant(con, scen, war, ids_h, szybko):
 
 
 def main():
-    szybko = False
+    # --base-bez-paczek: w wariancie base tylko zbiór oczekiwany i EXPLAIN (bez pobierania paczek)
+    # --scen=1,3: tylko wybrane scenariusze (numery 1–6)
+    szybko = '--base-bez-paczek' in sys.argv
+    wybor = next((a.split('=', 1)[1] for a in sys.argv if a.startswith('--scen=')), None)
+    scen_lista = [SCEN[int(i) - 1] for i in wybor.split(',')] if wybor else SCEN
     warianty = [a for a in sys.argv[1:] if not a.startswith('-')] or ['base', 'K', 'BK', 'A', 'AK', 'ABK']
     con = polacz()
     cur = con.cursor()
@@ -180,23 +189,25 @@ def main():
     cur.execute('select rola from public.profiles where id = %s', (M,))
     assert cur.fetchone()[0] == 'manager'
     con.rollback()
-    print('Kontrola przed:', [x.split(':')[0] for x in przed[:5]], 'pv_ramka istnieje:', przed[6])
+    print('Kontrola przed:', przed[:5], 'pv_ramka/pv_obszar:', przed[6], 'schemat private:', przed[7])
     wyniki = {}
-    for scen in SCEN:
+    for scen in scen_lista:
         wyniki[scen[0]] = {}
         for war in ['base'] + [w for w in warianty if w != 'base']:
             w = wariant(con, scen, war, (H, M), szybko)
             wyniki[scen[0]][war] = w
             ocz = wyniki[scen[0]]['base']['oczekiwane']
             zg = None if w['widoczne'] is None else (w['widoczne'] == ocz)
+            apl = '   –  ' if w['aplikacja_s'] is None else f"{w['aplikacja_s']:6.2f}"
             print(f"{scen[0][:40]:40s} {war:3s} paczka0 {w['explain_paczka0_ms']:8.1f} ms  całość {w['explain_calosc_ms']:8.1f} ms"
-                  f"  aplikacja {w['aplikacja_s']:6.2f} s ({w['paczek']} zap.)  widoczne {len(w['widoczne'] or [])}"
+                  f"  aplikacja {apl} s ({w['paczek']} zap.)  widoczne {len(w['widoczne'] or [])}"
                   f"  = oczekiwane {len(ocz)}: {zg}  {w.get('pv_ramka', '')}", flush=True)
     cur.execute(KONTROLA)
     po = cur.fetchone()
     con.rollback()
+    print('Kontrola po:   ', po[:5], 'pv_ramka/pv_obszar:', po[6], 'schemat private:', po[7])
     print('Kontrola po:   ', 'IDENTYCZNA' if po == przed else f'RÓŻNICA! {przed} -> {po}')
-    out = KAT / 'pomiary' / 'dane' / f"rls_{time.strftime('%Y-%m-%d')}_{'_'.join(warianty)}.json"
+    out = KAT / 'pomiary' / 'dane' / f"rls_{time.strftime('%Y-%m-%d')}_{'_'.join(warianty)}{'_s' + wybor.replace(',', '') if wybor else ''}.json"
     out.write_text(json.dumps({'kontrola_przed': przed, 'kontrola_po': po, 'wyniki': wyniki},
                               ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     print('Zapisano', out)
