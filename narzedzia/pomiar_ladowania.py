@@ -203,11 +203,14 @@ class Siec:
         if meth == 'Network.requestWillBeSent' and '/rest/v1/' in p['request']['url']:
             self.req[p['requestId']] = {'url': p['request']['url'], 'met': p['request']['method'], 't0': time.perf_counter(),
                                         't1': None, 'bajty': 0}
+        elif meth == 'Network.responseReceived' and p.get('requestId') in self.req:
+            self.req[p['requestId']]['http'] = p['response'].get('status')   # np. 500 = limit czasu zapytania w bazie
         elif meth in ('Network.loadingFinished', 'Network.loadingFailed') and p.get('requestId') in self.req:
             r = self.req[p['requestId']]
             r['t1'] = time.perf_counter()
             r['bajty'] = p.get('encodedDataLength', 0)
-            r['blad'] = meth.endswith('Failed')
+            # błąd = zerwane połączenie ALBO odpowiedź HTTP >= 400 (od 10.12.2026; wcześniej liczone tylko błędy sieci)
+            r['blad'] = meth.endswith('Failed') or (r.get('http') or 0) >= 400
         elif meth == 'Fetch.requestPaused':
             rq = p['request']
             if rq['method'] in ('POST', 'PATCH', 'DELETE', 'PUT') and '/rest/v1/' in rq['url'] and '/rpc/' not in rq['url']:
@@ -254,7 +257,8 @@ class Siec:
                 'zapytania_pin_admin': sum('/rest/v1/pin_admin' in r['url'] for r in rs),
                 'zapytania_razem': len(rs), 'kB_pinezki': round(sum(r['bajty'] for r in pins) / 1024),
                 'kB_razem': round(sum(r['bajty'] for r in rs) / 1024),
-                'bledy': sum(1 for r in rs if r.get('blad'))}
+                'bledy': sum(1 for r in rs if r.get('blad')),
+                'bledy_http': sorted({r['http'] for r in rs if (r.get('http') or 0) >= 400})}
 
 
 JS_ILE = """(() => { const T = window.__pvT; if (!T) return 0;

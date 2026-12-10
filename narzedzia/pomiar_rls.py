@@ -10,7 +10,7 @@ Warianty (litery łączą się): base = dziś; A = reguła z pliku 12 (prostoką
 Uruchomienie: ... pomiar_rls.py [WARIANT ...] (domyślnie: base K BK A AK ABK)
 Przed i po całym pomiarze: suma kontrolna pins, historia, pin_admin, tereny, profiles – muszą być identyczne.
 Uruchomienie: C:\\MapaPV\\venv\\Scripts\\python.exe narzedzia\\pomiar_rls.py [--szybko]
-Wyniki: pomiary/dane/rls_2026-12-05_<warianty>.json (zawiera id pinezek – folder poza git).
+Wyniki: pomiary/dane/rls_<data>_<warianty>.json (zawiera id pinezek – folder poza git).
 """
 import json
 import sys
@@ -196,7 +196,7 @@ def main():
     po = cur.fetchone()
     con.rollback()
     print('Kontrola po:   ', 'IDENTYCZNA' if po == przed else f'RÓŻNICA! {przed} -> {po}')
-    out = KAT / 'pomiary' / 'dane' / f"rls_2026-12-05_{'_'.join(warianty)}.json"
+    out = KAT / 'pomiary' / 'dane' / f"rls_{time.strftime('%Y-%m-%d')}_{'_'.join(warianty)}.json"
     out.write_text(json.dumps({'kontrola_przed': przed, 'kontrola_po': po, 'wyniki': wyniki},
                               ensure_ascii=False, indent=1, default=str), encoding='utf-8')
     print('Zapisano', out)
