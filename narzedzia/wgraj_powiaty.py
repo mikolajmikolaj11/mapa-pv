@@ -12,6 +12,9 @@ wiersze z plików – zgodne z plikiem (od 1.12.2026, propozycja kontrolera). Je
 Uruchomienie (powiaty po kolei, w podanej kolejności; statusy po wszystkich powiatach, jak w aplikacji):
   C:\\MapaPV\\venv\\Scripts\\python.exe narzedzia\\wgraj_powiaty.py --powiaty P1.json P2.json ... --statusy S1.json S2.json ... [--zapisz]
 Można podać same --powiaty albo same --statusy.
+--tylko-nowe (od 11.12.2026): statusy wpisywane WYŁĄCZNIE pinezkom bez żadnego działania (bez wiersza pin_admin,
+bez statusu/pv/notatki/ukrycia/przypisania, nie ręczne, bez wpisów historii) – sprawdzane w tej samej transakcji
+(przy --zapisz po blokadzie tabel); pozostałe pomijane i liczone; istniejących wierszy pin_admin nic nie nadpisze.
 """
 import argparse
 import hashlib
@@ -169,7 +172,7 @@ def aktualizuj_powiat(cur, plik):
 ST = {'potencjal': 'potencjal', 'potencjał': 'potencjal', 'ukryj': 'ukryj', 'usun': 'ukryj', 'usuń': 'ukryj'}
 
 
-def wczytaj_statusy(cur, pliki):
+def wczytaj_statusy(cur, pliki, pomin=None):
     raw = []
     for f in pliki:
         j = json.loads(Path(f).read_text(encoding='utf-8'))
@@ -188,7 +191,7 @@ def wczytaj_statusy(cur, pliki):
     cur.execute('select id from public.pins where id = any(%s)', (ids,))
     exist = {r[0] for r in cur.fetchall()}
     now = datetime.now(timezone.utc)
-    rows, brak, brak_pot = {}, 0, []
+    rows, brak, brak_pot, zajete = {}, 0, [], 0
     for r in items:
         if r['status'] == 'zly':
             continue
@@ -198,14 +201,18 @@ def wczytaj_statusy(cur, pliki):
             if r['status'] == 'potencjal':
                 brak_pot.append(r)
             continue
+        if pomin is not None and pid in pomin:   # --tylko-nowe: dom ma już jakieś działanie – nie ruszamy
+            zajete += 1
+            continue
         rows.pop(pid, None)            # Map.set: przy powtórce wygrywa ostatni wpis
         rows[pid] = (pid, r['status'], r['pv'], now)
     lst = list(rows.values())
-    cur.executemany('insert into public.pin_admin (pin_id, status, pv, zmieniono) values (%s, %s, %s, %s) '
-                    'on conflict (pin_id) do update set status = excluded.status, pv = excluded.pv, zmieniono = excluded.zmieniono', lst)
+    konfl = ('on conflict (pin_id) do nothing' if pomin is not None else
+             'on conflict (pin_id) do update set status = excluded.status, pv = excluded.pv, zmieniono = excluded.zmieniono')
+    cur.executemany('insert into public.pin_admin (pin_id, status, pv, zmieniono) values (%s, %s, %s, %s) ' + konfl, lst)
     n = lambda k: sum(1 for x in lst if x[1] == k)
     return {'zapisane': {x[0]: (x[1], x[2]) for x in lst}, 'zapisano': len(lst), 'potencjal': n('potencjal'), 'ukryte': n('ukryj'), 'pominieto_brak': brak, 'pominieto_zly': zle,
-            'wejsciowe': len(items), 'brak_pot': brak_pot}
+            'wejsciowe': len(items), 'brak_pot': brak_pot, 'pominieto_zajete': zajete}
 
 
 def main():
@@ -213,6 +220,8 @@ def main():
     ap.add_argument('--powiaty', nargs='*', default=[])
     ap.add_argument('--statusy', nargs='*', default=[])
     ap.add_argument('--zapisz', action='store_true')
+    ap.add_argument('--tylko-nowe', action='store_true',
+                    help='statusy tylko dla pinezek bez żadnego działania (bez pin_admin, statusu, notatki, historii itd.)')
     ap.add_argument('--pozwol-usunac-historie', nargs='*', default=[], metavar='PIN_ID',
                     help='pinezki, których wpisy historii mogą zniknąć razem z pinezką (tylko po zgodzie użytkownika)')
     a = ap.parse_args()
@@ -237,11 +246,17 @@ def main():
                 extra = f'   UWAGA: w tym {w["przypisane_usuniete"]} przypisanych komuś' if w['przypisane_usuniete'] else ''
                 print(f'{w["plik"]:30s} {w["usuniete"]:7d} {w["dodane"]:7d}{extra}')
         if a.statusy:
-            s = wczytaj_statusy(cur, a.statusy)
+            pomin = None
+            if a.tylko_nowe:
+                cur.execute('select distinct pin_id from public.historia where pin_id is not null')
+                pomin = set(ADM) | chron | {r[0] for r in cur.fetchall()}
+            s = wczytaj_statusy(cur, a.statusy, pomin)
             zapisane = s['zapisane']
             print(f'\nStatusy z {len(a.statusy)} plików ({s["wejsciowe"]} domów): zapisano {s["zapisano"]} '
                   f'(potencjał: {s["potencjal"]}, ukryte: {s["ukryte"]}); pominięto {s["pominieto_brak"]} – brak takiej pinezki; '
                   f'nieznany status: {s["pominieto_zly"]}')
+            if a.tylko_nowe:
+                print(f'--tylko-nowe: pominięto {s["pominieto_zajete"]} domów, które mają już działanie (pin_admin/status/notatka/historia itd.)')
             for r in s['brak_pot']:
                 print(f'  domu z potencjałem nie ma w aplikacji: id {r["id"]}, stare_id {r["stare"]}')
         po = kontrola(cur, chron, a.pozwol_usunac_historie)
