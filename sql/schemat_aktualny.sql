@@ -192,7 +192,7 @@ create policy pins_delete on public.pins for delete to authenticated
 create policy pins_insert on public.pins for insert to authenticated
   with check (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((zrodlo = 'reczne'::text) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND pv_widzi(lat, lon))));
 create policy pins_select on public.pins for select to authenticated
-  using (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR pv_widzi(lat, lon)))));
+  using (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR ((lat >= ( SELECT (private.pv_ramka())[1] AS pv_ramka)) AND (lat <= ( SELECT (private.pv_ramka())[2] AS pv_ramka)) AND (lon >= ( SELECT (private.pv_ramka())[3] AS pv_ramka)) AND (lon <= ( SELECT (private.pv_ramka())[4] AS pv_ramka)) AND st_intersects(( SELECT private.pv_obszar(false) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)) AND st_intersects(( SELECT private.pv_obszar(true) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)))))));
 create policy pins_update on public.pins for update to authenticated
   using (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR pv_widzi(lat, lon)))))
   with check (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR (przypisany = ( SELECT auth.uid() AS uid)) OR pv_widzi(lat, lon)));
@@ -367,6 +367,7 @@ CREATE OR REPLACE FUNCTION public.pv_liczniki()
  LANGUAGE sql
  STABLE
  SET search_path TO 'public'
+ SET enable_nestloop TO 'off'
 AS $function$
   select case when p.ukryta_admin or a.status = 'ukryj' then 'usun'
               when p.status is not null then p.status
@@ -640,24 +641,24 @@ CREATE TRIGGER pv_pozycje_sprzatanie AFTER INSERT ON public.pozycje FOR EACH STA
 CREATE TRIGGER pv_teren_bbox BEFORE INSERT OR UPDATE OF poly ON public.tereny FOR EACH ROW EXECUTE FUNCTION pv_teren_bbox();
 
 -- ===== Uprawnienia do funkcji (anon / authenticated) =====
--- ocena_ramki_ok(r jsonb, k jsonb): {=X/postgres,postgres=X/postgres}
--- pv_dzien_start(): (domyślne)
--- pv_historia_zapis(): (domyślne)
--- pv_koniec_dnia(p_start timestamp with time zone): (domyślne)
--- pv_liczniki(): {=X/postgres,postgres=X/postgres,authenticated=X/postgres}
--- pv_moj_menedzer(): (domyślne)
--- pv_moze_zarzadzac(p_user uuid): (domyślne)
--- pv_nowy_uzytkownik(): (domyślne)
--- pv_obwody(poly jsonb): (domyślne)
--- pv_ostatnie_pozycje(): {=X/postgres,postgres=X/postgres,authenticated=X/postgres}
--- pv_pins_straznik(): (domyślne)
--- pv_pozycje_sprzatanie(): (domyślne)
--- pv_rola(): (domyślne)
--- pv_teren_bbox(): (domyślne)
--- pv_teren_geom(poly jsonb): (domyślne)
--- pv_w_terenie(p_user uuid, p_lat double precision, p_lon double precision): (domyślne)
--- pv_w_wielokacie(p_lat double precision, p_lon double precision, poly jsonb): (domyślne)
--- pv_widzi(p_lat double precision, p_lon double precision): (domyślne)
--- pv_wyniki(p_od timestamp with time zone, p_do timestamp with time zone): {=X/postgres,postgres=X/postgres,authenticated=X/postgres}
+-- ocena_ramki_ok(r jsonb, k jsonb): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_dzien_start(): {postgres=X/postgres}
+-- pv_historia_zapis(): {postgres=X/postgres}
+-- pv_koniec_dnia(p_start timestamp with time zone): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_liczniki(): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_moj_menedzer(): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_moze_zarzadzac(p_user uuid): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_nowy_uzytkownik(): {postgres=X/postgres}
+-- pv_obwody(poly jsonb): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_ostatnie_pozycje(): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_pins_straznik(): {postgres=X/postgres}
+-- pv_pozycje_sprzatanie(): {postgres=X/postgres}
+-- pv_rola(): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_teren_bbox(): {postgres=X/postgres}
+-- pv_teren_geom(poly jsonb): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_w_terenie(p_user uuid, p_lat double precision, p_lon double precision): {postgres=X/postgres}
+-- pv_w_wielokacie(p_lat double precision, p_lon double precision, poly jsonb): {postgres=X/postgres}
+-- pv_widzi(p_lat double precision, p_lon double precision): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
+-- pv_wyniki(p_od timestamp with time zone, p_do timestamp with time zone): {postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}
 
 -- ===== Publikacje realtime =====
