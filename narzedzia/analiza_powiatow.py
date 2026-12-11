@@ -24,6 +24,8 @@ def main():
     con.read_only = True
     with con:
         cur = con.cursor()
+        # jawnie: przez pośrednika (Supavisor) default_transaction_read_only nie działa (uwaga kontrolera 11.12.2026)
+        cur.execute('set transaction read only')
         ALL = wszystkie(cur)
         ADM = adm(cur)
     touched = touched_f(ADM)

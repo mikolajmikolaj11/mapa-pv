@@ -15,6 +15,14 @@ Można podać same --powiaty albo same --statusy.
 --tylko-nowe (od 11.12.2026): statusy wpisywane WYŁĄCZNIE pinezkom bez żadnego działania (bez wiersza pin_admin,
 bez statusu/pv/notatki/ukrycia/przypisania, nie ręczne, bez wpisów historii) – sprawdzane w tej samej transakcji
 (przy --zapisz po blokadzie tabel); pozostałe pomijane i liczone; istniejących wierszy pin_admin nic nie nadpisze.
+Od 11.12.2026 (ta sama logika i ten sam wynik, krótsza transakcja):
+  • pinezki pobierane z bazy RAZ na wywołanie (tylko kolumny potrzebne do decyzji) i aktualizowane w pamięci po każdym
+    pliku – dawniej cała tabela `select *` przed każdym plikiem;
+  • transakcja ma idle_in_transaction_session_timeout = 60 s (SET LOCAL) – jeśli połączenie zerwie się w trakcie, osierocona sesja
+    (z blokadą tabel przy --zapisz) sama się zamknie po minucie, a baza cofnie transakcję;
+  • błąd sieci (psycopg.OperationalError) przed zatwierdzeniem = nowe połączenie, NOWA transakcja i sumy kontrolne
+    liczone od nowa (do --ponowienia razy, domyślnie 3, co 60 s). Błąd w trakcie samego COMMIT nie jest ponawiany –
+    stan nieznany, narzędzie kończy się kodem 3 i trzeba sprawdzić bazę.
 """
 import argparse
 import hashlib
@@ -24,6 +32,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import psycopg  # noqa: E402
@@ -93,6 +102,15 @@ def wszystkie(cur):                    # fetchAllPins()
     return [dict(zip(cols, r)) for r in cur.fetchall()]
 
 
+# kolumny pinezek, z których korzysta decyzja (touched, przypisane, obszar, odległości) – bez adresów i danych klienta
+LEKKIE = ['id', 'lat', 'lon', 'obszar', 'status', 'pv', 'notatka', 'zrodlo', 'ukryta_admin', 'przypisany']
+
+
+def wszystkie_lekkie(cur):
+    cur.execute(f'select {", ".join(LEKKIE)} from public.pins order by id')
+    return [dict(zip(LEKKIE, r)) for r in cur.fetchall()]
+
+
 def adm(cur):                          # loadAdm()
     cur.execute('select pin_id, status, pv from public.pin_admin')
     return {r[0]: {'status': r[1], 'pv': r[2]} for r in cur.fetchall()}
@@ -138,14 +156,15 @@ def sprawdz_admin(przed, po, zapisane):
 
 
 # ---------- „Aktualizuj powiat z pliku” ----------
-def aktualizuj_powiat(cur, plik):
+def aktualizuj_powiat(cur, plik, ALL, ADM):
+    """ALL (lista pinezek, kolumny LEKKIE) i ADM (pin_admin) to stan bazy w tej transakcji; po pliku funkcja zwraca
+    nowy ALL i poprawia ADM tak, jak wyglądałyby po ponownym odczycie z bazy (dawniej: odczyt przed każdym plikiem)."""
     rows = [x for x in map(normalize, json.loads(Path(plik).read_text(encoding='utf-8'))) if x]
     areas = list(dict.fromkeys(r['obszar'] for r in rows if r['obszar']))
     if not rows or not areas:
         raise SystemExit(f'{plik}: plik nie wygląda na plik powiatu.')
-    ALL = wszystkie(cur)
     byAll = {p['id'] for p in ALL}
-    touched = touched_f(adm(cur))
+    touched = touched_f(ADM)
     inArea = [p for p in ALL if p['obszar'] in areas]
     newIds = {r['id'] for r in rows}
     toDelete = [p['id'] for p in inArea if not touched(p) and p['id'] not in newIds]
@@ -164,8 +183,19 @@ def aktualizuj_powiat(cur, plik):
         cur.executemany(f'insert into public.pins ({", ".join(PIN_COLS)}) values ({", ".join(["%s"] * len(PIN_COLS))}) on conflict (id) do nothing',
                         [tuple(r[c] for c in PIN_COLS) for r in part])
         dodane += len(part)
+    # stan po pliku w pamięci = to, co zwróciłby ponowny odczyt: usunięte znikają (z nimi ich wiersze pin_admin –
+    # on delete cascade), dodane dochodzą raz (on conflict do nothing: przy powtórzonym id w pliku zostaje pierwszy)
+    for pid in dels:
+        ADM.pop(pid, None)
+    nowe, widziane = [], set()
+    for r in toAdd:
+        if r['id'] in widziane:
+            continue
+        widziane.add(r['id'])
+        nowe.append({'id': r['id'], 'lat': r['lat'], 'lon': r['lon'], 'obszar': r['obszar'], 'status': None, 'pv': None,
+                     'notatka': None, 'zrodlo': r['zrodlo'], 'ukryta_admin': False, 'przypisany': None})
     return {'plik': Path(plik).name, 'obszar': ', '.join(areas), 'usuniete': len(toDelete), 'dodane': len(toAdd),
-            'przypisane_usuniete': przyp}
+            'przypisane_usuniete': przyp}, keep + nowe
 
 
 # ---------- „Wczytaj moje statusy z pliku” ----------
@@ -224,13 +254,39 @@ def main():
                     help='statusy tylko dla pinezek bez żadnego działania (bez pin_admin, statusu, notatki, historii itd.)')
     ap.add_argument('--pozwol-usunac-historie', nargs='*', default=[], metavar='PIN_ID',
                     help='pinezki, których wpisy historii mogą zniknąć razem z pinezką (tylko po zgodzie użytkownika)')
+    ap.add_argument('--ponowienia', type=int, default=3, help='ile razy ponowić całość po błędzie sieci (domyślnie 3)')
     a = ap.parse_args()
+    for nr in range(a.ponowienia + 1):
+        stan = {'commit': False}
+        t0 = time.time()
+        try:
+            jedna_proba(a, stan)
+            print(f'Czas: {time.time() - t0:.0f} s')
+            return
+        except psycopg.OperationalError as e:
+            if stan['commit']:
+                print(f'BŁĄD SIECI W TRAKCIE ZATWIERDZANIA: {str(e).splitlines()[0]}')
+                print('Stan nieznany – NIE ponawiam. Sprawdź w bazie, czy zmiany są zapisane (liczba pinezek, obszary).')
+                sys.exit(3)
+            print(f'\nBŁĄD SIECI po {time.time() - t0:.0f} s: {str(e).splitlines()[0]} – transakcja nie została zatwierdzona, '
+                  f'baza ją cofa.', flush=True)
+            if nr == a.ponowienia:
+                raise SystemExit(f'Nie udało się po {a.ponowienia + 1} podejściach – nic nie zapisano.')
+            print(f'PONOWIENIE {nr + 1}/{a.ponowienia} za 60 s: nowe połączenie, nowa transakcja, sumy kontrolne od nowa.\n', flush=True)
+            time.sleep(60)
+
+
+def jedna_proba(a, stan):
     con = polacz()
     with con:
         cur = con.cursor()
+        # zerwane połączenie nie zostawi w bazie sesji z otwartą transakcją (i blokadą) dłużej niż minutę.
+        # SET LOCAL – tylko w tej transakcji: pośrednik (Supavisor) oddaje połączenie serwera kolejnym klientom
+        # i zwykły SET przechodziłby na nich (sprawdzone 11.12.2026).
+        cur.execute("set local idle_in_transaction_session_timeout = '60s'")
         if a.zapisz:   # przy zapisie nikt nie zmieni danych w trakcie; próba na sucho nie blokuje pracy zespołu
             cur.execute('lock table public.pins, public.pin_admin in share row exclusive mode')
-        ALL = wszystkie(cur)
+        ALL = wszystkie_lekkie(cur)
         ADM = adm(cur)
         t = touched_f(ADM)
         chron = {p['id'] for p in ALL if t(p) or p.get('przypisany')}
@@ -241,8 +297,9 @@ def main():
               f'prywatnych statusów {len(ADM)}\n')
         if a.powiaty:
             print(f'{"plik":30s} {"usunie":>7s} {"doda":>7s}')
+            ADM_p = dict(ADM)   # kopia: --tylko-nowe niżej używa ADM sprzed powiatów, jak dawniej
             for f in a.powiaty:
-                w = aktualizuj_powiat(cur, f)
+                w, ALL = aktualizuj_powiat(cur, f, ALL, ADM_p)
                 extra = f'   UWAGA: w tym {w["przypisane_usuniete"]} przypisanych komuś' if w['przypisane_usuniete'] else ''
                 print(f'{w["plik"]:30s} {w["usuniete"]:7d} {w["dodane"]:7d}{extra}')
         if a.statusy:
@@ -276,6 +333,7 @@ def main():
         print(f'Prywatne statusy: {len(adm_przed) - len(set(adm_przed) & set(zapisane))} nieruszonych identycznych, '
               f'{len(zapisane)} zgodnych z plikami ✔')
         if a.zapisz:
+            stan['commit'] = True
             con.commit()
             print('ZAPISANO w bazie.')
         else:
