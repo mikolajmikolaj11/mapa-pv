@@ -148,7 +148,7 @@ create table public.pin_admin (
 );
 alter table public.pin_admin enable row level security;
 create policy admin_all on public.pin_admin for all to authenticated
-  using ((( SELECT pv_rola() AS pv_rola) = 'admin'::text))
+  using (COALESCE((( SELECT pv_rola() AS pv_rola) = 'admin'::text), false))
   with check ((( SELECT pv_rola() AS pv_rola) = 'admin'::text));
 -- uprawnienia: authenticated: DELETE, INSERT, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE
 -- uprawnienia: service_role: REFERENCES, TRIGGER, TRUNCATE
@@ -192,7 +192,7 @@ create policy pins_delete on public.pins for delete to authenticated
 create policy pins_insert on public.pins for insert to authenticated
   with check (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((zrodlo = 'reczne'::text) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND pv_widzi(lat, lon))));
 create policy pins_select on public.pins for select to authenticated
-  using (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR ((lat >= ( SELECT (private.pv_ramka())[1] AS pv_ramka)) AND (lat <= ( SELECT (private.pv_ramka())[2] AS pv_ramka)) AND (lon >= ( SELECT (private.pv_ramka())[3] AS pv_ramka)) AND (lon <= ( SELECT (private.pv_ramka())[4] AS pv_ramka)) AND st_intersects(( SELECT private.pv_obszar(false) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)) AND st_intersects(( SELECT private.pv_obszar(true) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)))))));
+  using ((COALESCE((( SELECT pv_rola() AS pv_rola) = 'admin'::text), false) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR ((lat >= ( SELECT (private.pv_ramka())[1] AS pv_ramka)) AND (lat <= ( SELECT (private.pv_ramka())[2] AS pv_ramka)) AND (lon >= ( SELECT (private.pv_ramka())[3] AS pv_ramka)) AND (lon <= ( SELECT (private.pv_ramka())[4] AS pv_ramka)) AND st_intersects(( SELECT private.pv_obszar(false) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)) AND st_intersects(( SELECT private.pv_obszar(true) AS pv_obszar), st_setsrid(st_makepoint(lon, lat), 4326)))))));
 create policy pins_update on public.pins for update to authenticated
   using (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR ((( SELECT pv_rola() AS pv_rola) IS NOT NULL) AND (COALESCE(status, ''::text) <> ALL (ARRAY['usun'::text, 'potencjal'::text])) AND ((przypisany = ( SELECT auth.uid() AS uid)) OR pv_widzi(lat, lon)))))
   with check (((( SELECT pv_rola() AS pv_rola) = 'admin'::text) OR (przypisany = ( SELECT auth.uid() AS uid)) OR pv_widzi(lat, lon)));
