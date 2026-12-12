@@ -1,0 +1,6 @@
+[
+ {"nazwa": "admin_potencjal_i_usun_z6", "c": [50.8, 20.5], "z": 6,
+  "filtry": {"nowe_p": false, "nowe_m": false, "nowe": false, "reczne": false, "ponownie": true, "lead": true, "spotkanie": true, "umowa": true, "potencjal": true, "nie": false, "usun": true}},
+ {"nazwa": "admin_wszystko_z9", "c": [50.87, 20.63], "z": 9,
+  "filtry": {"nowe_p": true, "nowe_m": true, "nowe": true, "reczne": true, "ponownie": true, "lead": true, "spotkanie": true, "umowa": true, "potencjal": true, "nie": true, "usun": true}}
+]
