@@ -245,6 +245,7 @@ async function loadAll(opts) {
   if (gen === GEN && viewMode()) fetchMissing();   // filtry zmienione w trakcie pobierania
 }
 async function loadAllGen(gen, opts) {
+  const t0 = Date.now();
   const withAdm = isAdmin() && (!ADM_OK || !!(opts && opts.adm));
   const admJob = withAdm ? loadAdm().catch(e => msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000)) : null;
   let np;
@@ -262,7 +263,7 @@ async function loadAllGen(gen, opts) {
   if (admJob) await admJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
-  applyQueue(); render();
+  applyQueue(); keepLocal(t0); render();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
 // Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
@@ -887,13 +888,35 @@ async function syncQueue() {
 window.addEventListener('online', syncQueue);
 setInterval(syncQueue, 30000);
 
+// Zmiany zrobione w telefonie w trakcie wczytywania danych (12.12.2026): wczytywanie podmienia wszystkie obiekty
+// pinezek (P = nowa lista). Bez tego otwarta karta wskazywała starą kopię domu – zapis szedł do bazy, ale mapa
+// i licznik pokazywały stary status (dane pobrane przed zapisem), a kolejne kliknięcie tej samej kafelki
+// czyściło status („działa za drugim–trzecim razem”).
+const RECENT = new Map();   // id → { t: czas zmiany, f: zmienione pola }
+function keepLocal(t0) {
+  for (const [id, e] of RECENT) {
+    if (e.t >= t0 - 10000 && byId[id]) Object.assign(byId[id], e.f);   // dane mogły być pobrane przed zapisem
+    if (Date.now() - e.t > 120000) RECENT.delete(id);
+  }
+  if (cur) {   // otwarta karta – przepinamy na nowy obiekt tego domu (zachowując pola pełnego wiersza)
+    const n = byId[cur.id];
+    if (n && n !== cur) {
+      for (const k in cur) if (!(k in n)) n[k] = cur[k];
+      if (!cur._lite) delete n._lite;
+      if (open.lastHist === cur) open.lastHist = n;
+      cur = n;
+    }
+  }
+}
 let busy = false;
 async function save(p, patch) {
   if (busy) { msg('Chwila, zapisuję…'); return false; }
   const FIELDS = ['status', 'notatka', 'pv', 'zmieniono', 'zmienil', 'ukryta_admin', 'przypisany', 'autor_statusu', ...CLIENT];
   busy = true; const had = FIELDS.filter(f => f in p), prev = Object.fromEntries(had.map(f => [f, p[f]]));
   if ('status' in patch && patch.status !== prev.status) p.autor_statusu = patch.status ? (ME && ME.id) : null;
-  Object.assign(p, patch, { zmieniono: new Date().toISOString(), zmienil: ME ? ME.id : p.zmienil }); render(); if (cur === p) open(p);
+  Object.assign(p, patch, { zmieniono: new Date().toISOString(), zmienil: ME ? ME.id : p.zmienil });
+  RECENT.set(p.id, { t: Date.now(), f: { ...patch, zmieniono: p.zmieniono, zmienil: p.zmienil, autor_statusu: p.autor_statusu } });
+  render(); if (cur === p) open(p);
   const row = pinRow(p);
   try {
     if (OQ.length) { enqueue('update', p, row); msg('Zapisano w telefonie – wyślę, gdy wróci internet.', 3500); return true; }
@@ -905,7 +928,11 @@ async function save(p, patch) {
   } catch (e) {
     if (isNet(e)) { enqueue('update', p, row); msg('Brak internetu – zmiana zapisana w telefonie, wyślę ją automatycznie.', 4000); return true; }
     for (const f of FIELDS) if (!had.includes(f)) delete p[f];
-    Object.assign(p, prev); render(); if (cur === p) open(p);
+    Object.assign(p, prev); RECENT.delete(p.id);
+    // w trakcie zapisu wczytywanie mogło podmienić obiekt domu (keepLocal nałożył na niego zmianę) – cofamy też tam
+    const q = byId[p.id];
+    if (q && q !== p) { for (const f of FIELDS) if (!had.includes(f)) delete q[f]; Object.assign(q, prev); }
+    render(); if (cur && cur.id === p.id) open(cur);
     msg(errText(e), 4500); return false;
   } finally { busy = false; }
 }
