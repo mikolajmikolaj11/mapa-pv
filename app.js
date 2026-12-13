@@ -342,7 +342,7 @@ async function loadAllGen(gen, opts) {
   if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
 // Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
-async function fetchMissing() {
+async function fetchMissing(ponow) {
   if (!viewMode() || LOADING) return;   // trwa pełne pobieranie – dociągnie samo na końcu
   // zmiana trybu (mały zbiór ↔ obszar) – pobieramy od nowa
   if (wantGlobal() !== GLOBAL) { reload(true); return; }
@@ -353,7 +353,11 @@ async function fetchMissing() {
     const rows = await fetchArea(GLOBAL ? null : VIEWB, add); if (gen !== GEN) return;
     for (const r of rows) if (!byId[r.id]) { P.push(r); byId[r.id] = r; }
     applyQueue(); render(); if (GLOBAL) cacheSave();
-  } catch (e) { add.forEach(k => loaded.delete(k)); msg('Nie udało się pobrać danych: ' + (e.message || e), 5000); }
+  } catch (e) {
+    add.forEach(k => loaded.delete(k));
+    if (authErr(e) && !ponow) { const s = await ensureSession(true); if (s === 'brak') { sessionLost(); return; } if (s === 'ok') { fetchMissing(true); return; } }
+    msg('Nie udało się pobrać danych: ' + (authErr(e) ? 'sesja wygasła lub brak połączenia – spróbuj za chwilę.' : (e.message || e)), 5000);
+  }
 }
 // Pełny wiersz pinezki (dane klienta, termin, kto zmienił) – przy otwarciu karty. Pola znane już w telefonie
 // (np. zmiany czekające w kolejce) zostają bez zmian.
@@ -384,9 +388,34 @@ map.on('moveend', () => {
   if (!viewMode() || !started) return; clearTimeout(map._pvT);
   map._pvT = setTimeout(() => { if (!GLOBAL && map.getZoom() >= MINZ && !(VIEWB && VIEWB.contains(map.getBounds()))) reload(true); else render(); }, 450);
 });
+// Sesja (incydent 13.12): po uśpieniu telefonu token mógł wygasnąć; gdy nie da się go odświeżyć, biblioteka
+// pyta bazę jako niezalogowany i wraca „permission denied for table pins”. Przed pobraniem odświeżamy token,
+// przy błędzie uprawnień odświeżamy i ponawiamy raz; gdy sesji już nie ma – ekran logowania zamiast błędu.
+const authErr = e => !!e && (['42501', 'PGRST301', 'PGRST302', 'PGRST303'].includes(e.code) || /permission denied|JWT/i.test(e.message || ''));
+async function ensureSession(force) {   // 'ok' | 'siec' (brak połączenia – sesja zostaje) | 'brak' (trzeba się zalogować)
+  try {
+    const { data } = await sb.auth.getSession(), s = data && data.session;
+    if (!force && s && s.expires_at && s.expires_at * 1000 > Date.now() + 60000) return 'ok';
+    if (!s) return 'brak';
+    const r = await sb.auth.refreshSession();
+    if (r.data && r.data.session) return 'ok';
+    return r.error && /fetch|network|Failed|timeout|Load failed/i.test((r.error.name || '') + ' ' + (r.error.message || '')) ? 'siec' : 'brak';
+  } catch (e) { return 'siec'; }
+}
+function sessionLost() {
+  $('login').style.display = 'flex'; $('loginerr').textContent = 'Sesja wygasła – zaloguj się ponownie.';
+}
 async function reload(quiet, opts) {
+  if ((await ensureSession()) === 'brak') { sessionLost(); return; }
   try { await loadAll(opts); if (!quiet) msg('Dane odświeżone (' + P.length + ' pinezek)'); }
-  catch (e) { msg('Nie udało się pobrać danych: ' + (e.message || e), 5000); }
+  catch (e) {
+    if (authErr(e)) {
+      const s = await ensureSession(true);
+      if (s === 'brak') { sessionLost(); return; }
+      if (s === 'ok') { try { await loadAll(opts); return; } catch (e2) { e = e2; } }
+    }
+    msg('Nie udało się pobrać danych: ' + (authErr(e) ? 'sesja wygasła lub brak połączenia – spróbuj za chwilę albo zaloguj się ponownie.' : (e.message || e)), 5000);
+  }
 }
 
 let lastCnt = () => 0;
@@ -1869,7 +1898,9 @@ $('loginform').addEventListener('submit', async e => {
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
   $('loginbtn').disabled = false;
   if (error) { $('loginerr').textContent = 'Nieprawidłowy e-mail lub hasło.'; return; }
-  $('login').style.display = 'none'; start(true);
+  $('login').style.display = 'none';
+  if (started) { try { await loadMe(); await loadTeam(); } catch (e) {} reload(true, { adm: true }); }   // ponowne logowanie po wygaśnięciu sesji
+  else start(true);
 });
 let started = false;
 async function start(fresh) {
@@ -1891,6 +1922,7 @@ async function start(fresh) {
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
+  if ((await ensureSession()) === 'brak') { sessionLost(); return; }   // po uśpieniu: najpierw ważny token
   try { await loadTeam(); } catch (e) {} reload(true, { adm: true });
 });
 (async () => {
