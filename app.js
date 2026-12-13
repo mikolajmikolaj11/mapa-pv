@@ -476,14 +476,21 @@ function cechyOk(p) {   // true – dom przechodzi filtr cech
   return true;
 }
 const bezDanych = p => { const d = CD.get(p.id); return CASK.has(p.id) && cechyAkt().some(f => !(d && d[f.i])); };
-async function fetchCechy(ids) {   // ids – domy, o które jeszcze nie pytaliśmy; paczki po 2000 (treść w POST, bez limitu adresu)
+// Paczki po 1000 id: baza oddaje najwyżej 1000 wierszy na zapytanie (większa paczka zostałaby po cichu ucięta i domy
+// wyglądałyby na „bez danych” – pomiar 13.12: 2000 id → 1000 wierszy). Do 4 paczek naraz; treść w POST.
+async function fetchCechy(ids) {   // ids – domy, o które jeszcze nie pytaliśmy
   ids = ids.filter(id => !CASK.has(id)); if (!ids.length) return;
-  for (let i = 0; i < ids.length; i += 2000) {
-    const part = ids.slice(i, i + 2000);
-    const { data, error } = await sb.rpc('pv_cechy', { p_ids: part }); if (error) throw error;
-    for (const r of data) CD.set(r.i, [r.r || 0, r.p || 0, r.d || 0]);
-    for (const id of part) CASK.add(id);
-  }
+  const parts = []; for (let i = 0; i < ids.length; i += 1000) parts.push(ids.slice(i, i + 1000));
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(4, parts.length) }, async () => {
+    while (k < parts.length) {
+      const part = parts[k++];
+      const { data, error } = await sb.rpc('pv_cechy', { p_ids: part }); if (error) throw error;
+      if (data.length > part.length) throw new Error('pv_cechy: więcej wierszy niż domów');
+      for (const r of data) CD.set(r.i, [r.r || 0, r.p || 0, r.d || 0]);
+      for (const id of part) CASK.add(id);
+    }
+  }));
 }
 async function ensureCechy() {   // po wczytaniu pinezek i po włączeniu filtra; nie wołać z render()
   if (!cechyAkt().length) return;
