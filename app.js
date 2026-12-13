@@ -58,34 +58,126 @@ if ($('addrLayer').checked) addr.addTo(map);
 $('addrLayer').onchange = e => { e.target.checked ? addr.addTo(map) : map.removeLayer(addr); try { localStorage.setItem('pv_addr', e.target.checked ? '1' : '0'); } catch (_) {} };
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
-// ---------- Granice województw (orientacja przy oddalonej mapie) ----------
-// Plik statyczny granice_woj.json (PRG GUGiK uproszczony do 150 m, narzedzia/granice_woj.py), pobierany raz po
-// wczytaniu pinezek. Osobna warstwa pod pinezkami i terenami, nie łapie stuknięć. Linie do przybliżenia 8
-// (dalej uproszczenie byłoby widoczne), nazwy województw do przybliżenia 5.
-const GRAN_V = '2026120701', GRAN_MAXZ = 8, GRAN_LBLZ = 5;
+// ---------- Wygląd mapy: granice i pinezki (3 warianty do wyboru) ----------
+// Wariant domyślny: WYG_DOMYSLNY. Do porównania na telefonie: adres ...?wyglad=A (B, C) zapamiętuje wariant,
+// ...?wyglad=0 wraca do domyślnego. woj/pow – kolejne linie rysowane jedna na drugiej (obwódka, linia);
+// powZ – przybliżenia, przy których widać granice powiatów; pin – kształt i wielkość pinezek (r – zwykła, rb – status).
+const WYGLADY = {
+  A: { nazwa: 'subtelny',
+       woj: [{ color: '#fff', weight: 3.5, opacity: 0.45 }, { color: '#111827', weight: 1.9, opacity: 0.9 }],
+       pow: [{ color: '#fff', weight: 1, opacity: 0.5 }], powZ: [4, 8],
+       pin: { ksztalt: 'kolko', r: 5.5, rb: 7, obw: 1.5, cien: false } },
+  B: { nazwa: 'wyrazisty',
+       woj: [{ color: '#fff', weight: 5.5, opacity: 0.6 }, { color: '#111827', weight: 2.6, opacity: 0.95 }],
+       pow: [{ color: '#111827', weight: 2.4, opacity: 0.22 }, { color: '#fff', weight: 1.1, opacity: 0.75 }], powZ: [3, 8],
+       pin: { ksztalt: 'kolko', r: 5, rb: 6.5, obw: 2, cien: true } },
+  C: { nazwa: 'kontrastowy na ortofoto',
+       woj: [{ color: '#111827', weight: 6.5, opacity: 0.55 }, { color: '#facc15', weight: 2.8, opacity: 1 }],
+       pow: [{ color: '#111827', weight: 2.6, opacity: 0.3 }, { color: '#fde68a', weight: 1.2, opacity: 0.85, dashArray: '6 4' }], powZ: [3, 8],
+       pin: { ksztalt: 'kropla', r: 5, rb: 6.5, obw: 1.8, cien: true } }
+};
+const WYG_DOMYSLNY = 'B';
+let WYG = WYGLADY[WYG_DOMYSLNY];
+try {
+  const q = new URLSearchParams(location.search).get('wyglad');
+  if (q) WYGLADY[q] ? localStorage.setItem('pv_wyglad', q) : localStorage.removeItem('pv_wyglad');
+  WYG = WYGLADY[localStorage.getItem('pv_wyglad')] || WYG;
+} catch (e) {}
+document.body.classList.add('wyg-' + (Object.keys(WYGLADY).find(k => WYGLADY[k] === WYG) || WYG_DOMYSLNY));
+
+// ---------- Granice województw i powiatów (orientacja przy oddalonej mapie) ----------
+// Pliki statyczne z PRG GUGiK: granice_woj.json (uproszczony do 150 m, narzedzia/granice_woj.py) – pobierany raz po
+// wczytaniu pinezek; granice_pow.json (granice powiatów wewnątrz województw, 60 m, narzedzia/granice_pow.py) – dopiero
+// gdy mapa jest w przybliżeniach WYG.powZ. Osobne warstwy pod pinezkami i terenami, nie łapią stuknięć. Linie do
+// przybliżenia 8 (dalej uproszczenie byłoby widoczne), nazwy województw do przybliżenia 5.
+const GRAN_V = '2026120701', POW_V = '2026121301', GRAN_MAXZ = 8, GRAN_LBLZ = 5;
 map.createPane('granice'); map.getPane('granice').style.zIndex = 340; map.getPane('granice').style.pointerEvents = 'none';
-const granLines = L.layerGroup(), granLbls = L.layerGroup();
-let granOk = false;
+map.createPane('granice_pow'); map.getPane('granice_pow').style.zIndex = 335; map.getPane('granice_pow').style.pointerEvents = 'none';
+const granLines = L.layerGroup(), granLbls = L.layerGroup(), powLines = L.layerGroup();
+let granOk = false, powOk = false;
+const powIn = z => z >= WYG.powZ[0] && z <= WYG.powZ[1];
 function granUpd() {
   if (!granOk) return; const z = map.getZoom();
   const sh = (l, on) => on ? (map.hasLayer(l) || l.addTo(map)) : (map.hasLayer(l) && map.removeLayer(l));
   sh(granLines, z <= GRAN_MAXZ); sh(granLbls, z <= GRAN_LBLZ);
+  if (powOk) sh(powLines, powIn(z)); else if (powIn(z)) loadPow();
 }
+// Linia granic z zapamiętanym rzutowaniem: przeliczenie stopni na układ PUWG 1992 (proj4) robione RAZ, przy każdej
+// zmianie przybliżenia już tylko mnożenie. Bez tego 55 tys. punktów granic powiatów blokowało telefon ok. 2 s na zoom.
+// options.pp – punkty już przeliczone (wspólne dla obwódki i linii, liczone w kawałkach, żeby nie zamrozić ekranu).
+const GPoly = L.Polyline.extend({
+  _projectLatlngs(latlngs, result, pb) {
+    const m = this._map, crs = m.options.crs, s = crs.scale(m.getZoom()), po = m.getPixelOrigin(), T = crs.transformation;
+    if (!this._pp) this._pp = this.options.pp || (latlngs[0] instanceof L.LatLng ? [latlngs] : latlngs).map(r => r.map(ll => crs.projection.project(ll)));
+    for (const ring of this._pp) {
+      const o = new Array(ring.length);
+      for (let i = 0; i < ring.length; i++) { const q = T.transform(ring[i], s)._round()._subtract(po); o[i] = q; pb.extend(q); }
+      result.push(o);
+    }
+  },
+  setLatLngs(l) { this._pp = null; return L.Polyline.prototype.setLatLngs.call(this, l); }
+});
 async function loadGranice() {
   if (granOk || loadGranice.busy) return; loadGranice.busy = true;
   try {
     const d = await (await fetch('granice_woj.json?v=' + GRAN_V)).json();
     const GRR = L.svg({ pane: 'granice' });
     const o = { renderer: GRR, pane: 'granice', interactive: false, smoothFactor: 1.5, lineJoin: 'round' };
-    L.polyline(d.linie, { ...o, color: '#fff', weight: 3.5, opacity: 0.35 }).addTo(granLines);   // jasna obwódka na ciemnych lasach
-    L.polyline(d.linie, { ...o, color: '#111827', weight: 1.5, opacity: 0.85 }).addTo(granLines);
+    for (const s of WYG.woj) new GPoly(d.linie, { ...o, ...s }).addTo(granLines);   // obwódka, potem linia
     for (const w of d.podpisy) L.marker(w.p, { pane: 'granice', interactive: false, keyboard: false,
       icon: L.divIcon({ className: 'wojlbl', html: `<span>${esc(w.n)}</span>`, iconSize: [0, 0] }) }).addTo(granLbls);
     granOk = true; granUpd();
   } catch (e) { /* bez granic aplikacja działa jak dawniej */ }
   finally { loadGranice.busy = false; }
 }
+async function loadPow() {
+  if (powOk || loadPow.busy) return; loadPow.busy = true;
+  try {
+    const d = await (await fetch('granice_pow.json?v=' + POW_V)).json();
+    // zapis zwarty: [lat0, lon0, dlat1, dlon1, …] w 1/10000 stopnia
+    const ll = d.linie.map(f => { const o = []; let a = 0, b = 0;
+      for (let i = 0; i < f.length; i += 2) { a += f[i]; b += f[i + 1]; o.push([a / 1e4, b / 1e4]); } return o; });
+    // przeliczenie na PUWG 1992 raz, w kawałkach po ok. 4 tys. punktów (między nimi ekran reaguje na palec)
+    const prj = map.options.crs.projection, pp = []; let n = 0;
+    for (const r of ll) { pp.push(r.map(q => prj.project(L.latLng(q)))); n += r.length;
+      if (n > 4000) { n = 0; await new Promise(res => setTimeout(res, 0)); } }
+    const PR = L.svg({ pane: 'granice_pow' });
+    const o = { renderer: PR, pane: 'granice_pow', interactive: false, smoothFactor: 1.5, lineJoin: 'round', pp };
+    for (const s of WYG.pow) new GPoly(ll, { ...o, ...s }).addTo(powLines);
+    powOk = true; granUpd();
+  } catch (e) { /* bez granic powiatów aplikacja działa jak dawniej */ }
+  finally { loadPow.busy = false; }
+}
 map.on('zoomend', granUpd);
+
+// ---------- Pinezki: rysowanie na płótnie (kółko albo kropla) ----------
+// Wielkość obrazka zależy od wariantu, ale pole dotyku zostaje jak dawniej (promień 19 px, status 21 px),
+// żeby mniejszą pinezkę dalej łatwo trafić palcem. Kropla: czubek w miejscu domu, główka nad nim (dach widać).
+const Pin = L.CircleMarker.extend({
+  _head() { return this.options.kropla ? this._point.subtract([0, this._radius * 2]) : this._point; },
+  _updateBounds() {
+    const h = this.options.hitR + 2, up = this.options.kropla ? this._radius * 3.4 + 4 : 0;
+    this._pxBounds = new L.Bounds(this._point.subtract([h, Math.max(h, up)]), this._point.add([h, h]));
+  },
+  _containsPoint(p) {
+    if (p.distanceTo(this._head()) <= this.options.hitR) return true;
+    return this.options.kropla && p.distanceTo(this._point) <= this.options.hitR;
+  },
+  _updatePath() {
+    const rn = this._renderer; if (!rn._drawing || this._empty()) return;
+    const c = rn._ctx, o = this.options, r = this._radius, w = o.weight, x = this._point.x, y = this._point.y;
+    const shape = (R, lift) => {
+      c.beginPath();
+      if (!o.kropla) { c.arc(x, y, R, 0, 2 * Math.PI); return; }
+      const hy = y - r * 2, d = r * 2 - lift, b = Math.acos(Math.min(R / d, 0.99));
+      c.moveTo(x, hy + d); c.arc(x, hy, R, Math.PI / 2 + b, Math.PI / 2 - b); c.closePath();
+    };
+    c.globalAlpha = 1; c.setLineDash && c.setLineDash([]);
+    if (o.cien) { shape(r + w + 1.2, -1.5); c.fillStyle = 'rgba(17,24,39,.55)'; c.fill(); }
+    shape(r + w, 0); c.fillStyle = o.color; c.fill();
+    shape(r, w * 1.6); c.fillStyle = o.fillColor; c.fill();
+  }
+});
 
 // ---------- Pomocnicze ----------
 function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500); }
@@ -335,8 +427,10 @@ function render() {
   for (const p of P) {
     const c = cat(p); cnt[c] = (cnt[c] || 0) + 1; if (!STAT[c] || !STAT[c].on) continue;
     const s = STAT[c], ring = c === 'reczne';   // ręcznie dodane: biały środek, fioletowa obwódka
-    const m = L.circleMarker([p.lat, p.lon], { renderer: R, radius: s.big ? 10 : 8, color: ring ? s.color : '#fff', weight: ring ? 3.5 : 2,
-      fillColor: ring ? '#fff' : s.color, fillOpacity: 1, bubblingMouseEvents: false });
+    const ps = WYG.pin;
+    const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
+      fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
+      bubblingMouseEvents: false });
     m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } open(p); }); m.addTo(layer);
   }
   const C = viewMode() && CNT ? k => CNT[k] || 0 : k => cnt[k] || 0;
