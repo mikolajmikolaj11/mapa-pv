@@ -58,32 +58,15 @@ if ($('addrLayer').checked) addr.addTo(map);
 $('addrLayer').onchange = e => { e.target.checked ? addr.addTo(map) : map.removeLayer(addr); try { localStorage.setItem('pv_addr', e.target.checked ? '1' : '0'); } catch (_) {} };
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
-// ---------- Wygląd mapy: granice i pinezki (3 warianty do wyboru) ----------
-// Wariant domyślny: WYG_DOMYSLNY. Do porównania na telefonie: adres ...?wyglad=A (B, C) zapamiętuje wariant,
-// ...?wyglad=0 wraca do domyślnego. woj/pow – kolejne linie rysowane jedna na drugiej (obwódka, linia);
-// powZ – przybliżenia, przy których widać granice powiatów; pin – kształt i wielkość pinezek (r – zwykła, rb – status).
-const WYGLADY = {
-  A: { nazwa: 'subtelny',
-       woj: [{ color: '#fff', weight: 3.5, opacity: 0.45 }, { color: '#111827', weight: 1.9, opacity: 0.9 }],
-       pow: [{ color: '#fff', weight: 1, opacity: 0.5 }], powZ: [4, 8],
-       pin: { ksztalt: 'kolko', r: 5.5, rb: 7, obw: 1.5, cien: false } },
-  B: { nazwa: 'wyrazisty',
-       woj: [{ color: '#fff', weight: 5.5, opacity: 0.6 }, { color: '#111827', weight: 2.6, opacity: 0.95 }],
-       pow: [{ color: '#111827', weight: 2.4, opacity: 0.22 }, { color: '#fff', weight: 1.1, opacity: 0.75 }], powZ: [3, 8],
-       pin: { ksztalt: 'kolko', r: 5, rb: 6.5, obw: 2, cien: true } },
-  C: { nazwa: 'kontrastowy na ortofoto',
-       woj: [{ color: '#111827', weight: 6.5, opacity: 0.55 }, { color: '#facc15', weight: 2.8, opacity: 1 }],
-       pow: [{ color: '#111827', weight: 2.6, opacity: 0.3 }, { color: '#fde68a', weight: 1.2, opacity: 0.85, dashArray: '6 4' }], powZ: [3, 8],
-       pin: { ksztalt: 'kropla', r: 5, rb: 6.5, obw: 1.8, cien: true } }
+// ---------- Wygląd mapy: granice i pinezki (wariant C „kontrastowy na ortofoto”, decyzja użytkownika 13.12.2026) ----------
+// woj/pow – kolejne linie rysowane jedna na drugiej (obwódka, linia); powZ – przybliżenia, przy których widać granice
+// powiatów; pin – kształt i wielkość pinezek (r – zwykła, rb – status). Warianty A i B: commit 32fbdff (gałąź wyglad-mapy).
+const WYG = {
+  woj: [{ color: '#111827', weight: 6.5, opacity: 0.55 }, { color: '#facc15', weight: 2.8, opacity: 1 }],
+  pow: [{ color: '#111827', weight: 2.6, opacity: 0.3 }, { color: '#fde68a', weight: 1.2, opacity: 0.85, dashArray: '6 4' }], powZ: [3, 8],
+  pin: { ksztalt: 'kropla', r: 5, rb: 6.5, obw: 1.8, cien: true }
 };
-const WYG_DOMYSLNY = 'B';
-let WYG = WYGLADY[WYG_DOMYSLNY];
-try {
-  const q = new URLSearchParams(location.search).get('wyglad');
-  if (q) WYGLADY[q] ? localStorage.setItem('pv_wyglad', q) : localStorage.removeItem('pv_wyglad');
-  WYG = WYGLADY[localStorage.getItem('pv_wyglad')] || WYG;
-} catch (e) {}
-document.body.classList.add('wyg-' + (Object.keys(WYGLADY).find(k => WYGLADY[k] === WYG) || WYG_DOMYSLNY));
+try { localStorage.removeItem('pv_wyglad'); } catch (e) {}   // pozostałość po porównaniu wariantów
 
 // ---------- Granice województw i powiatów (orientacja przy oddalonej mapie) ----------
 // Pliki statyczne z PRG GUGiK: granice_woj.json (uproszczony do 150 m, narzedzia/granice_woj.py) – pobierany raz po
