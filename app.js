@@ -49,7 +49,7 @@ const map = L.map('map', { crs, zoomControl: false, minZoom: 0, maxZoom: 15, pre
 L.control.zoom({ position: 'bottomleft' }).addTo(map);
 const ORTO = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:2180';
 const Orto = L.TileLayer.extend({ getTileUrl: c => `${ORTO}&TILEMATRIX=EPSG:2180:${c.z + 2}&TILEROW=${c.y}&TILECOL=${c.x}` });
-new Orto('', { tileSize: 512, maxNativeZoom: 14, maxZoom: 15, attribution: 'Ortofotomapa, adresy, granice © GUGiK' }).addTo(map);
+const orto = new Orto('', { tileSize: 512, maxNativeZoom: 14, maxZoom: 15, attribution: 'Ortofotomapa, adresy, granice © GUGiK' }).addTo(map);
 const addr = L.tileLayer.wms('https://mapy.geoportal.gov.pl/wss/ext/KrajowaIntegracjaNumeracjiAdresowej', {
   layers: 'A08_Ulice_Linie,A07_Punkty_adresowe', format: 'image/png', transparent: true, version: '1.1.1',
   tileSize: 512, minZoom: 11, maxZoom: 15, zIndex: 5 });
@@ -414,7 +414,7 @@ function render() {
     const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
       fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
       bubblingMouseEvents: false });
-    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); }); m.addTo(layer);
+    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }); m.addTo(layer);
   }
   if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
   const C = viewMode() && CNT ? k => CNT[k] || 0 : k => cnt[k] || 0;
@@ -899,6 +899,32 @@ const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana:
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
 function close() { $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
 
+// ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
+// Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
+// kartę. Gdy mapa jest już blisko – tylko karta, mapa stoi (jak dotąd). Listy (Najbliższe, Trasa, Grafik, Leady/
+// Spotkania/Umowy) przesuwają mapę zawsze, z tym samym przybliżeniem co dotąd. Dom ląduje na środku pasa mapy
+// widocznego nad kartą (karta zasłania dół ekranu), a nie pod nią. Zapis statusów bez zmian: tylko ruch mapy.
+const Z_BLISKO = 11;   // od tego przybliżenia dom jest już rozpoznawalny (ok. 220 m szerokości ekranu telefonu)
+const Z_DOM = 13;      // dom i dach dobrze widoczne (ok. 55 m szerokości ekranu, dom ok. 80 px)
+const RUCH = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function doDomu(p, z) {   // wywoływać PO open(p) – mierzymy wysokość otwartej karty
+  const s = map.getSize(), sh = $('sheet').classList.contains('open') ? $('sheet').offsetHeight : 0;
+  const top = Math.max(0, $('stats').getBoundingClientRect().bottom - $('map').getBoundingClientRect().top) + 16;
+  const y = Math.max(top + 40, (top + s.y - sh) / 2);   // środek pasa nad kartą (przy bardzo wysokiej karcie – tuż pod paskiem)
+  const dy = Math.max(0, s.y / 2 - y);
+  const c = map.unproject(map.project([p.lat, p.lon], z).add([0, dy]), z);
+  if (!RUCH) { map.setView(c, z, { animate: false }); return; }
+  // w czasie lotu bez kafelków z poziomów pośrednich (inaczej ok. 60 kafelków i 1,3 MB na jedno stuknięcie z daleka);
+  // kafelki docelowego widoku pobierają się na końcu lotu
+  const kl = [orto, addr]; kl.forEach(l => { l.options.updateWhenZooming = false; });
+  // na końcu lotu warstwa przechodzi na poziom docelowy (_resetView – Leaflet z lib/; gdy ostatnia klatka lotu trafi
+  // dokładnie w poziom docelowy, Leaflet nie wysyła już zdarzenia „zoom” i kafelki zostałyby z poziomu startowego)
+  map.once('moveend', () => kl.forEach(l => { l.options.updateWhenZooming = true; if (map.hasLayer(l)) l._resetView(); }));
+  map.flyTo(c, z, { duration: 0.7 });
+}
+const zDaleka = p => { if (map.getZoom() < Z_BLISKO) doDomu(p, Z_DOM); };   // stuknięcie pinezki na mapie
+const zListy = (p, z) => { open(p); doDomu(p, Math.max(map.getZoom(), z)); };   // klik w liście: karta + mapa do domu
+
 // ---------- Historia domu ----------
 const PV_LBL = { jest: 'Jest PV', nie: 'Nie ma PV' };
 function histLine(h) {
@@ -1159,7 +1185,7 @@ $('listbtn').onclick = () => { fillList(); $('list').classList.add('open'); clos
 $('listclose').onclick = () => $('list').classList.remove('open');
 $('ul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;
-  const p = byId[li.dataset.id]; if (!p) return; map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13)); open(p);
+  const p = byId[li.dataset.id]; if (!p) return; zListy(p, 13);
 });
 
 // ---------- Trasa: objazd autem od wybranego domu (decyzja użytkownika 13.12.2026) ----------
@@ -1324,14 +1350,14 @@ function tDraw() {
     L.polyline(ll, { renderer: RR, pane: 'trasy', interactive: false, color: '#172033', weight: 3 }).addTo(tLayer);
   }
   S.forEach((s, i) => L.marker([s.lat, s.lon], { icon: tIcon(i, s), zIndexOffset: i === TRASA.nx ? 3000 : 1500 - i, keyboard: false })
-    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } open(p); }).addTo(tLayer));
+    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }).addTo(tLayer));
   const nx = TRASA.nx >= 0 ? S[TRASA.nx] : null;
   $('tbar').innerHTML = `<span class="tb1">${ic('route')}${tDoneN()}/${S.length}</span>` +
     (nx ? `<span class="tb2">Dalej: <b>${TRASA.nx + 1}. ${esc(title(tp(nx.id) || nx))}</b></span>${ic('next')}` : '<span class="tb2"><b>Trasa ukończona</b></span>');
 }
 function tFit() { if (TRASA && TRASA.stops.length) map.fitBounds(L.latLngBounds(TRASA.stops.map(s => [s.lat, s.lon])), { padding: [50, 50], maxZoom: 15 }); }
 const tGo = i => { const s = TRASA && TRASA.stops[i]; const p = s && tp(s.id); if (!p) return;
-  closeSheets(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14)); open(p); };
+  closeSheets(); zListy(p, 14); };
 // link do Map Google: kolejne nieodwiedzone domy od następnego (9 przystanków + cel; start = pozycja telefonu)
 function tGmaps() {
   if (!TRASA || TRASA.nx < 0) return null; const S = TRASA.stops, out = [];
@@ -1696,12 +1722,12 @@ $('grafikseg').addEventListener('click', e => { const b = e.target.closest('[dat
 $('grafikul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;
   const p = byId[li.dataset.id]; if (!p) return;
-  $('grafik').classList.remove('open'); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14)); open(p);
+  $('grafik').classList.remove('open'); zListy(p, 14);
 });
 $('dealsul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;
   const p = byId[li.dataset.id]; if (!p) return;
-  $('deals').classList.remove('open'); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14)); open(p);
+  $('deals').classList.remove('open'); zListy(p, 14);
 });
 
 // ---------- Import pinezek z pliku ----------
