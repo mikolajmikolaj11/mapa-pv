@@ -189,6 +189,23 @@
   details.grp summary small{color:var(--mut);font-size:12px}
   details.grp summary .ic{width:18px;height:18px;color:var(--mut);transition:transform .15s}
   details.grp[open] summary .ic{transform:rotate(180deg)}
+  /* cechy domu (filtry: rok instalacji, liczba paneli, metraż) – domyślnie wyłączone */
+  #cechygrp.on{background:#e0f2fe}
+  #cechygrp.on summary small{color:#0369a1;font-weight:700}
+  .cf-h{font-size:12px;font-weight:650;color:var(--mut);padding:8px 10px 0}
+  .cf-2{display:grid;grid-template-columns:1fr 1fr;gap:0}
+  .cf-2 .tog{padding:8px 8px 8px 10px;font-size:13px;gap:7px;white-space:nowrap}
+  .cf-2 .sw{width:34px;height:20px}.cf-2 .sw:after{width:14px;height:14px}.cf-2 .sw:checked:after{transform:translateX(14px)}
+  .cf-info{font-size:12px;color:var(--mut);padding:8px 10px 6px;line-height:1.35}
+  .cf-info b{color:var(--ink)}
+  .cf-info.err{color:#b45309}
+  .cf-off{display:block;width:calc(100% - 16px);margin:4px 8px 8px;border:0;border-radius:12px;background:#fff;padding:9px;font-size:13px;font-weight:650}
+  .chip.filt{border:0;background:#0369a1;color:#fff;cursor:pointer}
+  .chip.filt b{color:#fff;font-size:13px}
+  .chip.filt .ic{width:14px;height:14px}
+  .chip.filt.err{background:#b45309}
+  #menubtn{position:relative}
+  #menubtn.filt:after{content:"";position:absolute;top:8px;right:8px;width:11px;height:11px;border-radius:50%;background:#0284c7;border:2px solid #fff}
   .trk{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--mut);padding:0 8px 10px;line-height:1.3}
   .trk:before{content:"";width:8px;height:8px;border-radius:50%;background:#9ca3af;flex:none}
   .trk.on:before{background:#16a34a;box-shadow:0 0 0 4px rgba(22,163,74,.18)}
@@ -451,6 +468,7 @@
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/></symbol>
@@ -469,6 +487,7 @@
   <button class="daybtn" id="daybtn" hidden></button>
   <div class="trk" id="trackinfo" hidden></div>
   <details class="grp" id="filtgrp"><summary><span class="grp-t">Pokaż na mapie</span><small id="filtsum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="filters"></div></details>
+  <details class="grp" id="cechygrp" hidden><summary><span class="grp-t">Cechy domu</span><small id="cechysum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="cechy"></div></details>
   <div class="grp">
     <label class="tog"><input type="checkbox" class="sw" id="addrLayer" checked>Numery domów i ulice</label>
     <label class="tog"><input type="checkbox" class="sw" id="terLayer" checked>Granice terenów</label>
