@@ -4,3 +4,11 @@
 __pycache__/
 pomiary/dane/
 pomiary/zrzuty_granice/po_*.png
+
+# Zaplecze (narzedzia, SQL, pomiary, opisy) – od 13.12.2026 w osobnym, prywatnym repo
+narzedzia/
+sql/
+pomiary/
+supabase/
+KONTEKST.md
+STAN_APLIKACJI.md
