@@ -719,10 +719,12 @@ async function konta(body) {
   try { res = await sb.functions.invoke('pv-konta', { body }); } catch (e) { throw new Error('Brak połączenia z funkcją pv-konta.'); }
   const { data, error } = res;
   if (error) {
-    let m = error.message || '';
+    let m = error.message || '', kod = error.context && error.context.status;
     try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (_) {}
-    if (/Failed to send|not found|404|FunctionsFetchError|FunctionsRelayError/i.test(m)) m = 'Funkcja pv-konta nie jest jeszcze wdrożona w Supabase (instrukcja w KONTEKST.md).';
-    throw new Error(m);
+    if (kod === 404 || /Failed to send|not found|FunctionsFetchError|FunctionsRelayError/i.test(m)) m = 'Funkcja pv-konta nie jest wdrożona w Supabase (instrukcja w KONTEKST.md).';
+    else if (kod === 403 && isAdmin()) m += ' Funkcja pv-konta nie może odczytać Twojego profilu w bazie (brak uprawnień funkcji) – zgłoś to.';
+    if (!m) m = 'Nieznany błąd funkcji pv-konta';
+    throw new Error(m + (kod ? ` (kod ${kod})` : ''));
   }
   if (data && data.error) throw new Error(data.error);
   return data;
@@ -731,14 +733,17 @@ $('teambody').addEventListener('submit', async e => {
   if (e.target.id !== 'accform') return; e.preventDefault();
   const body = { akcja: 'utworz', imie: $('a_imie').value.trim(), email: $('a_email').value.trim(), haslo: $('a_haslo').value,
     rola: $('a_rola').value, manager_id: $('a_rola').value === 'handlowiec' ? $('a_mgr').value || null : null };
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { $('accres').textContent = 'Wpisz poprawny adres e-mail.'; return; }
-  if (body.haslo.length < 8) { $('accres').textContent = 'Hasło musi mieć co najmniej 8 znaków.'; return; }
-  const btn = e.target.querySelector('[type=submit]'); btn.disabled = true; $('accres').textContent = 'Tworzę konto…';
+  // komunikat pod przyciskiem (czerwony przy błędzie), przewinięty do widoku, a błąd także w dymku na dole ekranu
+  const res = (t, blad) => { const r = $('accres'); r.textContent = t; r.classList.toggle('warn', !!blad); r.scrollIntoView({ block: 'nearest' }); if (blad) msg(t, 8000); };
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(body.email)) { res('Wpisz poprawny adres e-mail.', true); return; }
+  if (body.haslo.length < 8) { res('Hasło musi mieć co najmniej 8 znaków.', true); return; }
+  const btn = e.target.querySelector('[type=submit]'); btn.disabled = true; res('Tworzę konto…');
   try {
     await konta(body);
     try { await loadTeam(); } catch (_) {} fillTeam(); $('addacc').open = true;
     $('accres').innerHTML = `Konto utworzone. Przekaż tej osobie dane logowania:<br><b>${esc(body.email)}</b><br>hasło: <b>${esc(body.haslo)}</b>`;
-  } catch (err) { $('accres').textContent = err.message; btn.disabled = false; }
+    $('accres').scrollIntoView({ block: 'nearest' });
+  } catch (err) { res('Nie utworzono konta: ' + ((err && err.message) || err), true); btn.disabled = false; }
 });
 $('teambody').addEventListener('change', e => { if (e.target.id === 'a_rola') $('a_mgrl').hidden = e.target.value !== 'handlowiec'; }, true);
 async function setProfile(id, patch) {
@@ -1894,5 +1899,5 @@ document.addEventListener('visibilitychange', async () => {
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121305').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121306').catch(() => {});
 })();
