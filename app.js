@@ -455,17 +455,20 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 // Błąd pobrania (np. brak internetu) NIGDY nie ukrywa domów – filtr wtedy nie działa i mówi to wskaźnik na górze.
 const CECHY = [
   { k: 'rok', i: 0, t: 'Instalacja', a: 'przed 04.2022', b: 'po 04.2022', ka: 'przed 04.2022', kb: 'po 04.2022' },
-  { k: 'pan', i: 1, t: 'Wielkość instalacji', a: 'mała (≤10 pan.)', b: 'duża (>10 pan.)', ka: 'mała inst.', kb: 'duża inst.' },
-  { k: 'dom', i: 2, t: 'Dom', a: 'mały dom', b: 'duży dom', ka: 'mały dom', kb: 'duży dom' }
+  { k: 'panele', i: 1, t: 'Wielkość instalacji', a: 'mała (≤10 pan.)', b: 'duża (>10 pan.)', ka: 'mała inst.', kb: 'duża inst.' },
+  { k: 'dom', i: 2, t: 'Dom (obrys budynku)', a: 'mały (≤120 m²)', b: 'duży (>120 m²)', ka: 'mały dom', kb: 'duży dom' }
 ];
 const CFK = 'pv_cechy_f';
 let CF = { bez: false }; for (const f of CECHY) CF[f.k] = { a: false, b: false };
 try { const s = JSON.parse(localStorage.getItem(CFK) || 'null'); if (s) for (const k in CF) if (k in s) CF[k] = s[k]; } catch (e) {}
 const CD = new Map(), CASK = new Set();   // CD: id → [rok, panele, dom] (1 = pierwsza klasa, 2 = druga, 0 = brak); CASK – o te id już pytaliśmy
 let CERR = null, CBUSY = false;
-const cechyWidoczne = () => !!cfg.cechy;   // sekcja w menu dopiero, gdy dane są w bazie (config.js: cechy: true)
+// config.js: cechy: ['dom'] – grupy, które mają już dane w bazie (tylko je pokazujemy; brak pola – sekcji nie ma).
+// Etap 1 (13.12.2026): tylko 'dom'; 'rok' i 'panele' dopisujemy po wgraniu ich danych.
+const cechyGr = () => CECHY.filter(f => Array.isArray(cfg.cechy) && cfg.cechy.includes(f.k));
+const cechyWidoczne = () => cechyGr().length > 0;
 const cfOn = f => CF[f.k].a !== CF[f.k].b;  // dokładnie jeden przełącznik włączony
-const cechyAkt = () => cechyWidoczne() ? CECHY.filter(cfOn) : [];
+const cechyAkt = () => cechyGr().filter(cfOn);
 function cechyOk(p) {   // true – dom przechodzi filtr cech
   const act = cechyAkt(); if (!act.length || !CASK.has(p.id)) return true;   // jeszcze nie wiemy – nie ukrywamy
   const d = CD.get(p.id);
@@ -498,7 +501,7 @@ function renderCechy() {
   const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on);
   const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = act.length ? vis.filter(bezDanych).length : 0;
   const sw = (f, s) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${s}" ${CF[f.k][s] ? 'checked' : ''}>${f[s]}</label>`;
-  $('cechy').innerHTML = CECHY.map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${sw(f, 'a')}${sw(f, 'b')}</div>`).join('') +
+  $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${sw(f, 'a')}${sw(f, 'b')}</div>`).join('') +
     (act.length ? `<label class="tog"><input type="checkbox" class="sw" data-cf="bez" ${CF.bez ? 'checked' : ''}>Pokazuj też domy bez danych</label>` +
       (CERR ? `<div class="cf-info err">Nie udało się pobrać cech (${esc(CERR)}). Filtr nie działa – widać wszystkie domy.</div>`
         : CBUSY ? '<div class="cf-info">Wczytuję cechy domów…</div>'
