@@ -240,6 +240,7 @@ async function loadTeam() {
 // Zespół wczytuje cały swój teren. Administrator (wiele powiatów) wczytuje tylko widoczny obszar mapy
 // oraz wszystkie leady/spotkania/umowy (do list i grafiku); liczniki liczy mu baza (pv_liczniki).
 const MINZ = 4;            // od tego przybliżenia administrator widzi pinezki (ok. 50 km szerokości na telefonie)
+let CNT_STALE = false;   // ostatnie pobranie liczników z bazy nie udało się (pokazujemy zapamiętane)
 let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
 const viewMode = () => isAdmin();
 // Mały zbiór (np. tylko „Potencjał”): gdy włączone kategorie liczą w całej bazie najwyżej GLOBAL_MAX pinezek (liczniki
@@ -375,7 +376,9 @@ async function refreshCounts(now, quiet) {
   clearTimeout(refreshCounts.t);
   const go = async () => {
     try {
-      const { data, error } = await sb.rpc('pv_liczniki'); if (error) return;
+      const { data, error } = await sb.rpc('pv_liczniki');
+      if (error) { CNT_STALE = true; render(); return; }   // P3 (incydent 13.12): nie po cichu – liczniki oznaczone jako nieaktualne
+      CNT_STALE = false;
       CNT = Object.fromEntries(data.map(r => [r.kat, Number(r.n)]));
       try { localStorage.setItem('pv_cnt', JSON.stringify(CNT)); } catch (_) {}
       if (quiet) return;
@@ -425,6 +428,7 @@ function renderStats() {
   let h = '';
   if (OQ.length) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${OQ.length}</b></button>`;
   if (tracked()) h += DAY ? `<button class="chip work on" data-day>W pracy</button>` : `<button class="chip work" data-day>${ic('next')}Zacznij dzień</button>`;
+  if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
     ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
@@ -1892,7 +1896,14 @@ $('exportbtn').onclick = async () => {
 
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
-$('logoutbtn').onclick = async () => { try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); } catch (e) {} await sb.auth.signOut(); location.reload(); };
+// Wyloguj – tylko to urządzenie (13.12: domyślne signOut() wylogowywało wszystkie urządzenia i narzędzia na tym koncie)
+const wyloguj = async scope => { try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+$('logoutbtn').onclick = () => wyloguj('local');
+$('logoutallbtn').onclick = () => {
+  const b = $('logoutallbtn'), t = b.querySelector('span');
+  if (!b.classList.contains('sure')) { b.classList.add('sure'); t.textContent = 'Na pewno? Wyloguje telefon, komputer i inne urządzenia'; setTimeout(() => { b.classList.remove('sure'); t.textContent = 'Wyloguj ze wszystkich urządzeń'; }, 5000); return; }
+  wyloguj('global');
+};
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
@@ -1931,5 +1942,5 @@ document.addEventListener('visibilitychange', async () => {
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121307').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121308').catch(() => {});
 })();

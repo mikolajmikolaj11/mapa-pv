@@ -301,6 +301,8 @@
   .accrow button{border:0;border-radius:10px;padding:7px 10px;font-size:13px;font-weight:650;background:var(--mist)}
   .accrow button.red{color:#dc2626}
   .accrow button.sure{background:#dc2626;color:#fff}
+  #logoutallbtn.sure{background:#dc2626;color:#fff}
+  .chip.cntstale{color:#b45309;font-size:12px}
   .accrow .blocked{margin-right:auto;font-size:12px;font-weight:700;color:#fff;background:#dc2626;border-radius:6px;padding:2px 8px}
   .pwset{margin-top:8px}
 
@@ -491,6 +493,7 @@
     <button class="act only-admin" id="exportbtn"><svg class="ic"><use href="#i-export"/></svg>Eksportuj dane do douczenia modelu</button>
     <button class="act" id="reloadbtn"><svg class="ic"><use href="#i-refresh"/></svg>Odśwież dane</button>
     <button class="act" id="logoutbtn"><svg class="ic"><use href="#i-logout"/></svg>Wyloguj</button>
+    <button class="act" id="logoutallbtn"><svg class="ic"><use href="#i-logout"/></svg><span>Wyloguj ze wszystkich urządzeń</span></button>
   </div>
   <input type="file" id="file" accept=".json,.csv" hidden>
   <input type="file" id="updfile" accept=".json" hidden>
@@ -608,6 +611,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026120701"></script>
-<script src="app.js?v=2026121319"></script>
+<script src="app.js?v=2026121320"></script>
 </body>
 </html>
