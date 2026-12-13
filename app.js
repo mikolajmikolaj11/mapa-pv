@@ -339,7 +339,7 @@ async function loadAllGen(gen, opts) {
   if (admJob) await admJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
-  applyQueue(); keepLocal(t0); render();
+  applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
 // Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
@@ -353,7 +353,7 @@ async function fetchMissing(ponow) {
   try {
     const rows = await fetchArea(GLOBAL ? null : VIEWB, add); if (gen !== GEN) return;
     for (const r of rows) if (!byId[r.id]) { P.push(r); byId[r.id] = r; }
-    applyQueue(); render(); if (GLOBAL) cacheSave();
+    applyQueue(); render(); ensureCechy(); if (GLOBAL) cacheSave();
   } catch (e) {
     add.forEach(k => loaded.delete(k));
     if (authErr(e) && !ponow) { const s = await ensureSession(true); if (s === 'brak') { sessionLost(); return; } if (s === 'ok') { fetchMissing(true); return; } }
@@ -429,6 +429,7 @@ function renderStats() {
   if (OQ.length) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${OQ.length}</b></button>`;
   if (tracked()) h += DAY ? `<button class="chip work on" data-day>W pracy</button>` : `<button class="chip work" data-day>${ic('next')}Zacznij dzień</button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
+  if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
     ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
@@ -437,11 +438,14 @@ $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(OQ.length + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('[data-day]')) { $('panel').classList.add('open'); }
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
+  if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 function render() {
   layer.clearLayers(); const cnt = {}; for (const k in STAT) cnt[k] = 0;
+  const cf = cechyAkt().length > 0;   // filtr cech działa – liczniki liczymy z domów po filtrze (w telefonie)
   for (const p of P) {
-    const c = cat(p); cnt[c] = (cnt[c] || 0) + 1; if (!STAT[c] || !STAT[c].on) continue;
+    const c = cat(p); if (cf && !cechyOk(p)) continue;
+    cnt[c] = (cnt[c] || 0) + 1; if (!STAT[c] || !STAT[c].on) continue;
     const s = STAT[c], ring = c === 'reczne';   // ręcznie dodane: biały środek, fioletowa obwódka
     const ps = WYG.pin;
     const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
@@ -450,7 +454,7 @@ function render() {
     m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }); m.addTo(layer);
   }
   if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
-  const C = viewMode() && CNT ? k => CNT[k] || 0 : k => cnt[k] || 0;
+  const C = viewMode() && CNT && !cf ? k => CNT[k] || 0 : k => cnt[k] || 0;
   lastCnt = C;
   renderStats();
   const mine = Object.keys(STAT).filter(forMe);
@@ -461,6 +465,7 @@ function render() {
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   $('cnt_grafik').textContent = P.filter(p => p.status === 'spotkanie' && p.termin && new Date(p.termin) >= today0).length || '';
   $('produkty').innerHTML = [...new Set(P.map(p => p.produkt).filter(Boolean))].sort().map(v => `<option value="${esc(v)}">`).join('');
+  renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
   if ($('grafik').classList.contains('open')) fillGrafik();
@@ -473,6 +478,89 @@ $('filters').addEventListener('change', e => {
 $('menubtn').onclick = () => $('panel').classList.toggle('open');
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
+
+// ---------- Cechy domu: rok instalacji, liczba paneli, metraż (PROJEKT 13.12.2026, gałąź cechy-filtry) ----------
+// Dane z osobnej tabeli pin_cechy (zapis tylko narzędziem administratora, odczyt jak pins – RLS), pobierane funkcją
+// pv_cechy(id[]) WYŁĄCZNIE gdy któryś filtr cech jest włączony i tylko dla domów już wczytanych do telefonu.
+// Przy wszystkich przełącznikach wyłączonych aplikacja nie wysyła żadnego zapytania i działa jak dotąd.
+// Każda cecha ma dwa przełączniki: włączony jeden – pokazujemy tylko tę klasę; oba albo żaden – cecha nie filtruje.
+// Domy bez danych przy działającym filtrze są ukryte (licznik „bez danych”), chyba że włączono „Pokazuj bez danych”.
+// Błąd pobrania (np. brak internetu) NIGDY nie ukrywa domów – filtr wtedy nie działa i mówi to wskaźnik na górze.
+const CECHY = [
+  { k: 'rok', i: 0, t: 'Instalacja', a: 'przed 04.2022', b: 'po 04.2022', ka: 'przed 04.2022', kb: 'po 04.2022' },
+  { k: 'panele', i: 1, t: 'Wielkość instalacji', a: 'mała (≤10 pan.)', b: 'duża (>10 pan.)', ka: 'mała inst.', kb: 'duża inst.' },
+  { k: 'dom', i: 2, t: 'Dom (obrys budynku)', a: 'mały (≤120 m²)', b: 'duży (>120 m²)', ka: 'mały dom', kb: 'duży dom' }
+];
+const CFK = 'pv_cechy_f';
+let CF = { bez: false }; for (const f of CECHY) CF[f.k] = { a: false, b: false };
+try { const s = JSON.parse(localStorage.getItem(CFK) || 'null'); if (s) for (const k in CF) if (k in s) CF[k] = s[k]; } catch (e) {}
+const CD = new Map(), CASK = new Set();   // CD: id → [rok, panele, dom] (1 = pierwsza klasa, 2 = druga, 0 = brak); CASK – o te id już pytaliśmy
+let CERR = null, CBUSY = false;
+// config.js: cechy: ['dom'] – grupy, które mają już dane w bazie (tylko je pokazujemy; brak pola – sekcji nie ma).
+// Etap 1 (13.12.2026): tylko 'dom'; 'rok' i 'panele' dopisujemy po wgraniu ich danych.
+const cechyGr = () => CECHY.filter(f => Array.isArray(cfg.cechy) && cfg.cechy.includes(f.k));
+const cechyWidoczne = () => cechyGr().length > 0;
+const cfOn = f => CF[f.k].a !== CF[f.k].b;  // dokładnie jeden przełącznik włączony
+const cechyAkt = () => cechyGr().filter(cfOn);
+function cechyOk(p) {   // true – dom przechodzi filtr cech
+  const act = cechyAkt(); if (!act.length || !CASK.has(p.id)) return true;   // jeszcze nie wiemy – nie ukrywamy
+  const d = CD.get(p.id);
+  for (const f of act) { const v = d ? d[f.i] : 0; if (!v) { if (!CF.bez) return false; } else if (v !== (CF[f.k].a ? 1 : 2)) return false; }
+  return true;
+}
+const bezDanych = p => { const d = CD.get(p.id); return CASK.has(p.id) && cechyAkt().some(f => !(d && d[f.i])); };
+// Paczki po 1000 id: baza oddaje najwyżej 1000 wierszy na zapytanie (większa paczka zostałaby po cichu ucięta i domy
+// wyglądałyby na „bez danych” – pomiar 13.12: 2000 id → 1000 wierszy). Do 4 paczek naraz; treść w POST.
+async function fetchCechy(ids) {   // ids – domy, o które jeszcze nie pytaliśmy
+  ids = ids.filter(id => !CASK.has(id)); if (!ids.length) return;
+  const parts = []; for (let i = 0; i < ids.length; i += 1000) parts.push(ids.slice(i, i + 1000));
+  let k = 0;
+  await Promise.all(Array.from({ length: Math.min(4, parts.length) }, async () => {
+    while (k < parts.length) {
+      const part = parts[k++];
+      const { data, error } = await sb.rpc('pv_cechy', { p_ids: part }); if (error) throw error;
+      if (data.length > part.length) throw new Error('pv_cechy: więcej wierszy niż domów');
+      for (const r of data) CD.set(r.i, [r.r || 0, r.p || 0, r.d || 0]);
+      for (const id of part) CASK.add(id);
+    }
+  }));
+}
+async function ensureCechy() {   // po wczytaniu pinezek i po włączeniu filtra; nie wołać z render()
+  if (!cechyAkt().length) return;
+  if (CBUSY) { ensureCechy.again = true; return; }
+  CBUSY = true; renderCechy();
+  try { await fetchCechy(P.map(p => p.id)); CERR = null; }
+  catch (e) { CERR = e.message || String(e); }
+  finally { CBUSY = false; render(); if (ensureCechy.again) { ensureCechy.again = false; ensureCechy(); } }
+}
+const cechyOpis = () => cechyAkt().map(f => CF[f.k].a ? f.ka : f.kb).join(' · ');
+function renderCechy() {
+  const g = $('cechygrp'); g.hidden = !cechyWidoczne(); if (g.hidden) return;
+  const act = cechyAkt(); g.classList.toggle('on', !!act.length);
+  $('cechysum').textContent = act.length ? `działa: ${act.length}` : 'wyłączone';
+  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on);
+  const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = act.length ? vis.filter(bezDanych).length : 0;
+  const sw = (f, s) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${s}" ${CF[f.k][s] ? 'checked' : ''}>${f[s]}</label>`;
+  $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${sw(f, 'a')}${sw(f, 'b')}</div>`).join('') +
+    (act.length ? `<label class="tog"><input type="checkbox" class="sw" data-cf="bez" ${CF.bez ? 'checked' : ''}>Pokazuj też domy bez danych</label>` +
+      (CERR ? `<div class="cf-info err">Nie udało się pobrać cech (${esc(CERR)}). Filtr nie działa – widać wszystkie domy.</div>`
+        : CBUSY ? '<div class="cf-info">Wczytuję cechy domów…</div>'
+        : `<div class="cf-info">Ukryte przez cechy: <b>${ukr}</b>${bez ? `, w tym bez danych: <b>${bez}</b>${CF.bez ? ' (pokazane)' : ''}` : ''}${viewMode() ? ' (we wczytanym obszarze)' : ''}.</div>`) +
+      '<button class="cf-off" data-cf-off>Wyłącz filtry cech</button>'
+      : '<div class="cf-info">Włącz jeden przełącznik, żeby zostawić na mapie tylko takie domy. Oba wyłączone – wszystkie domy.</div>');
+}
+$('cechy').addEventListener('change', e => {
+  const k = e.target.dataset.cf; if (!k) return;
+  if (k === 'bez') CF.bez = e.target.checked; else CF[k][e.target.dataset.cs] = e.target.checked;
+  try { localStorage.setItem(CFK, JSON.stringify(CF)); } catch (_) {}
+  render(); ensureCechy();
+});
+$('cechy').addEventListener('click', e => {
+  if (!e.target.closest('[data-cf-off]')) return;
+  for (const f of CECHY) CF[f.k] = { a: false, b: false };
+  try { localStorage.setItem(CFK, JSON.stringify(CF)); } catch (_) {}
+  render(); msg('Filtry cech wyłączone – widać wszystkie domy.');
+});
 
 // ---------- Tereny na mapie ----------
 // poly terenu: [[lat,lon],…] (narysowany) albo [[[lat,lon],…],…] (granica gminy/powiatu, kilka obwodów).
@@ -1214,7 +1302,7 @@ $('me').onclick = () => startGps(true);
 // ---------- Lista najbliższych ----------
 function fillList() {
   const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]).slice(0, 40);
+  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]).slice(0, 40);
   $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + ', według filtrów';
   $('ul').innerHTML = vis.map(([d, p]) =>
     `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
@@ -1266,7 +1354,7 @@ const tBox = (c, r) => { const dl = r / 110570, dn = r / (111320 * Math.cos(c.la
   return L.latLngBounds([c.lat - dl, c.lon - dn], [c.lat + dl, c.lon + dn]); };
 async function tKandydaci(start, cats, n) {
   const ok = p => p.id !== start.id && cats.has(cat(p));
-  if (!viewMode()) return { list: P.filter(ok), r: null, kB: 0 };   // zespół: cały teren jest już w telefonie
+  if (!viewMode()) return { list: P.filter(p => ok(p) && cechyOk(p)), r: null, kB: 0 };   // zespół: cały teren (i jego cechy) już w telefonie
   let r = 2000, list = [], zap = 0;
   for (;;) {
     const b = tBox(start, r);
@@ -1280,6 +1368,10 @@ async function tKandydaci(start, cats, n) {
     }
     if (list.length >= 2.5 * n || r >= T_MAXR) break;
     r *= 2;
+  }
+  if (cechyAkt().length) {
+    try { await fetchCechy(list.map(p => p.id)); list = list.filter(cechyOk); }
+    catch (e) { msg('Nie udało się pobrać cech domów – trasa bez filtra cech.', 4000); }
   }
   return { list, r, zap };
 }
@@ -1447,6 +1539,7 @@ function fillTrasa() {
       `<input id="tn" type="number" inputmode="numeric" min="2" max="60" value="${s.n}" aria-label="Liczba domów"><button data-ta="plus" aria-label="Więcej">+</button></div>` +
       `<div class="h">Które domy brać do trasy</div><div class="card tcats">` +
       Object.keys(STAT).filter(forMe).map(k => `<label class="tog"><input type="checkbox" class="sw" data-tk="${k}" ${s.cats.includes(k) ? 'checked' : ''}><span class="dot" style="background:${STAT[k].color}"></span>${STAT[k].label}</label>`).join('') + '</div>' +
+      (cechyAkt().length ? `<div class="hint">Działa filtr cech: <b>${esc(cechyOpis())}</b>${CF.bez ? '' : ' (domy bez danych pomijane)'}.</div>` : '') +
       (TRASA ? '<div class="hint warn">Nowa trasa zastąpi obecną.</div>' : '') +
       `<div class="fbtn">${TRASA ? '<button data-ta="back">Wróć do trasy</button>' : ''}<button class="pri" data-ta="make" ${st ? '' : 'disabled'}>Ułóż trasę</button></div>` +
       '<div class="hint">Kolejność liczona w linii prostej (bez dróg). Prowadzenie po drogach daje „Nawiguj” i „Otwórz w Mapach Google”.</div>';
@@ -1942,5 +2035,5 @@ document.addEventListener('visibilitychange', async () => {
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121308').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121309').catch(() => {});
 })();
