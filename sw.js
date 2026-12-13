@@ -1,6 +1,6 @@
 // Minimalny service worker – pozwala zainstalować aplikację na telefonie. Zawsze pobiera świeże pliki (bez pamięci podręcznej).
 // Wersja: zmiana tej linii wymusza aktualizację service workera na telefonach.
-const WERSJA = '2026121306';
+const WERSJA = '2026121307';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 // Tylko otwieranie strony: zawsze z sieci; bez internetu krótki komunikat zamiast błędu przeglądarki.
