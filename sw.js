@@ -1,4 +1,14 @@
-// Minimalny service worker – pozwala zainstalować aplikację na telefonie. Zawsze pobiera świeże pliki.
+// Minimalny service worker – pozwala zainstalować aplikację na telefonie. Zawsze pobiera świeże pliki (bez pamięci podręcznej).
+// Wersja: zmiana tej linii wymusza aktualizację service workera na telefonach.
+const WERSJA = '2026121302';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
-self.addEventListener('fetch', () => {});
+// Tylko otwieranie strony: zawsze z sieci; bez internetu krótki komunikat zamiast błędu przeglądarki.
+self.addEventListener('fetch', e => {
+  if (e.request.mode !== 'navigate') return;
+  e.respondWith(fetch(e.request).catch(() => new Response(
+    '<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>Bażant D2D</title><body style="font-family:sans-serif;background:#172033;color:#fff;padding:40px 24px">' +
+    '<h2>Brak internetu</h2><p>Połącz się z siecią i otwórz aplikację ponownie.</p></body>',
+    {headers: {'Content-Type': 'text/html; charset=utf-8'}})));
+});
