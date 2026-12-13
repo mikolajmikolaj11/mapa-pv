@@ -362,6 +362,59 @@
 
   #msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + var(--bot));z-index:2001;background:var(--ink);color:#fff;padding:11px 16px;border-radius:16px;font-size:14px;font-weight:550;display:none;max-width:min(440px,calc(100% - 96px));text-align:center;box-shadow:var(--sh)}
   .medot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
+
+  /* trasa objazdu (13.12) */
+  #trasa{top:10%;display:none;flex-direction:column;background:var(--mist)}
+  #trasa.open{display:flex}
+  #trasa header{background:var(--paper);border-radius:26px 26px 0 0}
+  #trasabody{overflow:auto;flex:1;padding:4px 10px calc(16px + var(--bot))}
+  #trasabody .card{display:flex;align-items:center;gap:10px}
+  #trasabody .tstart b{flex:1;min-width:0;font-size:15px}
+  #trasabody .tstart .mutd{flex:1;color:var(--mut);font-size:13px;line-height:1.35}
+  #trasabody .tcats{display:block;padding:4px}
+  .tnum button{width:52px;height:46px;border:0;border-radius:14px;background:var(--mist);font-size:24px;font-weight:700}
+  .tnum input{flex:1;min-width:0;text-align:center;border:0;font:inherit;font-size:24px;font-weight:750;background:transparent;color:var(--ink)}
+  #trasabody .fbtn{margin-top:12px}
+  #trasabody .fbtn .red{background:#fef2f2;color:#dc2626;display:flex;align-items:center;justify-content:center;gap:6px}
+  #trasabody .fbtn .red.sure{background:#dc2626;color:#fff}
+  .tact{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+  .tact > .go{justify-content:center;padding:13px;font-size:15px;border-radius:16px}
+  .tact .two{margin-top:0}
+  .tact .two button.sec{background:#fff}
+  .tlist{list-style:none;margin:0;padding:0}
+  .tlist li{display:flex;align-items:center;gap:10px;background:#fff;border-radius:16px;padding:10px 10px 10px 12px;margin-bottom:6px;cursor:pointer}
+  .tlist li .t{flex:1;min-width:0}
+  .tlist li .t div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:650;font-size:15px}
+  .tlist li .t small{color:var(--mut);font-size:12px}
+  .tlist li.nx{box-shadow:0 0 0 3px #facc15 inset;background:#fffbeb}
+  .tlist li.nx small{color:#92400e}
+  .tlist li.done{opacity:.6}
+  .tlist li.done .t div{text-decoration:line-through}
+  .tno{width:30px;height:30px;border-radius:50%;background:var(--c);color:#fff;display:grid;place-items:center;font-weight:800;font-size:13px;flex:none;font-variant-numeric:tabular-nums}
+  .tno .ic{width:16px;height:16px;stroke-width:3}
+  .tdrop{width:28px;height:28px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--c);border:2.5px solid #fff;box-shadow:0 0 0 1.5px rgba(17,24,39,.55),0 3px 6px rgba(0,0,0,.35);display:grid;place-items:center}
+  .tdrop span{transform:rotate(45deg);color:#fff;font-weight:800;font-size:12.5px;line-height:1;font-variant-numeric:tabular-nums;text-shadow:0 1px 1px rgba(0,0,0,.35)}
+  .tdrop.done{opacity:.8}
+  .tdrop.nx{transform:rotate(-45deg) scale(1.3);border-color:#facc15;box-shadow:0 0 0 2px #111827,0 0 0 7px rgba(250,204,21,.45),0 3px 8px rgba(0,0,0,.4)}
+  #tbar{position:fixed;top:calc(70px + var(--top));left:10px;max-width:calc(100% - 20px);z-index:999;display:flex;align-items:center;gap:8px;border:0;border-radius:999px;padding:8px 12px 8px 10px;font-size:13px;color:var(--ink);text-align:left}
+  #tbar[hidden]{display:none}
+  body.tooling #tbar{display:none}
+  #tbar .tb1{display:flex;align-items:center;gap:5px;font-weight:800;font-variant-numeric:tabular-nums;padding:4px 10px 4px 2px;border-right:1px solid var(--line)}
+  #tbar .tb1 .ic{width:16px;height:16px}
+  #tbar .tb2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mut)}
+  #tbar .tb2 b{color:var(--ink)}
+  #tbar > .ic{width:16px;height:16px}
+  #thint{position:fixed;top:calc(72px + var(--top));left:50%;transform:translateX(-50%);z-index:1004;background:#172033;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:650;display:none;box-shadow:var(--sh);text-align:center;border:0;max-width:calc(100% - 20px)}
+  .tcard{background:var(--mist);border-radius:18px;padding:10px 12px;margin-bottom:12px}
+  .tcard.hl{background:#fef9c3;box-shadow:0 0 0 2px #facc15 inset}
+  .tcard .tc1{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}
+  .tcard .tc1 .ic{width:16px;height:16px}
+  .tcard .tc1 b{color:var(--ink)}
+  .tcard .tc2{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .tcard .tc2 > div{flex:1;min-width:0}
+  .tcard .tc2 b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tcard .tc2 small{display:block;color:var(--mut);font-size:12px}
+  .go.nxt{border:0;background:#facc15;color:#111827}
 </style>
 </head>
 <body>
@@ -429,6 +482,7 @@
   </div>
   <div class="grp">
     <button class="act only-team" id="teambtn"><svg class="ic"><use href="#i-users"/></svg><span>Zespół i tereny</span></button>
+    <button class="act" id="trasabtn"><svg class="ic"><use href="#i-route"/></svg>Trasa</button>
     <button class="act only-team" id="trackbtn"><svg class="ic"><use href="#i-route"/></svg>Śledzenie zespołu</button>
     <button class="act only-field" id="myterbtn"><svg class="ic"><use href="#i-map"/></svg>Pokaż mój teren</button>
     <button class="act only-admin" id="importbtn"><svg class="ic"><use href="#i-import"/></svg>Importuj pinezki z pliku</button>
@@ -449,6 +503,8 @@
   <button id="me" title="Moja pozycja" aria-label="Moja pozycja"><svg class="ic"><use href="#i-locate"/></svg></button>
 </div>
 <div id="addhint">Stuknij w mapę, gdzie stoi dom z PV</div>
+<button id="tbar" class="glass" hidden></button>
+<button id="thint">Stuknij dom, od którego zaczynasz trasę ✕</button>
 
 <div id="sheet" class="sheet">
   <div class="grab"></div>
@@ -457,6 +513,7 @@
   <h2 id="t"></h2>
   <div class="meta" id="sub"></div>
   <a class="nav" id="nav" target="_blank" rel="noopener"><svg class="ic"><use href="#i-nav"/></svg>Nawiguj</a>
+  <div class="tcard" id="tcard" hidden></div>
   <div class="klient" id="klient"></div>
   <div class="seg" id="pvseg">
     <button class="pvb" data-v="jest"><svg class="ic"><use href="#i-sun"/></svg>Jest PV</button>
@@ -468,6 +525,7 @@
     <small id="saved"></small>
     <a class="lnk" id="gm" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>Google Maps</a>
   </div>
+  <div class="foot"><button class="lnk" id="tstartbtn"><svg class="ic"><use href="#i-route"/></svg>Zacznij trasę stąd</button></div>
   <details class="hist" id="hist" hidden><summary>Historia domu <small id="histn"></small></summary><ul id="histul"></ul></details>
   <div class="foot only-admin"><button class="lnk red" id="delbtn"><svg class="ic"><use href="#i-trash"/></svg><span>Usuń pinezkę</span></button></div>
   <div class="delask only-admin" id="delask" hidden>
@@ -509,6 +567,13 @@
   <div id="trackbody"></div>
 </div>
 
+<div id="trasa" class="sheet">
+  <header><div class="grab"></div><b>Trasa</b><small id="trasasub"></small>
+    <button class="x" id="trasaclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+  </header>
+  <div id="trasabody"></div>
+</div>
+
 <div id="list" class="sheet">
   <div class="grab"></div>
   <header><b>Najbliższe domy</b><small id="listsub"></small><button class="x" id="listclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
@@ -543,6 +608,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026120701"></script>
-<script src="app.js?v=2026121311"></script>
+<script src="app.js?v=2026121312"></script>
 </body>
 </html>

@@ -165,7 +165,7 @@ const Pin = L.CircleMarker.extend({
 // ---------- Pomocnicze ----------
 function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500); }
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}`;
+const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`;   // jazda autem (13.12)
 const title = p => p.adres ? p.adres + (p.miejscowosc && !p.adres.includes(p.miejscowosc) ? ', ' + p.miejscowosc : '') : 'Dom z PV (bez adresu)';
 function cat(p) {
   const a = isAdmin() ? ADM[p.id] : null;            // prywatny status administratora (tabela pin_admin)
@@ -414,8 +414,9 @@ function render() {
     const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
       fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
       bubblingMouseEvents: false });
-    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } open(p); }); m.addTo(layer);
+    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); }); m.addTo(layer);
   }
+  if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
   const C = viewMode() && CNT ? k => CNT[k] || 0 : k => cnt[k] || 0;
   lastCnt = C;
   renderStats();
@@ -508,6 +509,7 @@ async function addPin(lat, lon) {
 const editing = () => !!tool && (tool.mode === 'pick' || tool.mode === 'draw');
 map.on('click', e => {
   if (editing()) { toolClick(e.latlng); return; }
+  if (pickStart) { msg('Stuknij pinezkę domu, od którego zaczynasz trasę.'); return; }
   if (tool) { close(); return; }
   if (addMode) { addPin(e.latlng.lat, e.latlng.lng); return; }
   $('panel').classList.remove('open'); close();
@@ -864,7 +866,7 @@ $('formview').addEventListener('submit', async e => {
   }
   if (bad) { bad.focus(); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
-  if (await save(p, patch)) { closeForm(); msg('Zapisano: ' + STAT[k].label); }
+  if (await save(p, patch)) { closeForm(); msg('Zapisano: ' + STAT[k].label); tPo(p, k); }
 });
 function renderTiles() {
   const list = TILES.filter(forMe);
@@ -890,6 +892,7 @@ function open(p) {
   $('saved').textContent = savedLine(p);
   if (p._lite) ensureFull(p).then(() => { if (cur === p) { renderKlient(p); $('saved').textContent = savedLine(p); } });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
+  tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
@@ -1023,6 +1026,7 @@ async function setStatus(s0, clear) {
   const patch = { status: s, notatka: $('note').value.trim() || null };
   if (!(await save(p, patch))) return;
   msg(s ? 'Zapisano: ' + STAT[s].label : 'Status wyczyszczony');
+  tPo(p, s);
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
@@ -1031,6 +1035,7 @@ async function hidePin(pv) {
   const p = cur; if (!p) return; $('delask').hidden = true;
   const patch = { ukryta_admin: true }; if (pv) patch.pv = pv;
   if (!(await save(p, patch))) return;
+  tPo(p, 'usun');
   close(); msg('Pinezka zniknęła tylko u Ciebie – zespół nadal ją widzi. Przywrócisz ją w Menu → Usunięte.', 4500);
 }
 $('delbtn').onclick = async () => {
@@ -1157,6 +1162,268 @@ $('ul').addEventListener('click', e => {
   const p = byId[li.dataset.id]; if (!p) return; map.setView([p.lat, p.lon], Math.max(map.getZoom(), 13)); open(p);
 });
 
+// ---------- Trasa: objazd autem od wybranego domu (decyzja użytkownika 13.12.2026) ----------
+// Start zawsze z domu klikniętego na mapie (nie z GPS). Dom startowy to punkt 1, razem N domów.
+// Wybór domów: spośród pasujących statusów (cat() – to, co widzi dane konto, u administratora z pin_admin)
+// budujemy zwarte skupisko: od startu dokładamy dom najbliższy któregokolwiek już wybranego, z lekką karą za
+// odległość od startu (rośnie jak plama, a nie jak „N najbliższych od startu”). Kolejność: najbliższy sąsiad,
+// potem 2-opt i or-opt (przenoszenie odcinków 1–3 domów), na koniec wymiana domów z trasy na sąsiednie spoza
+// niej, jeśli skraca to trasę. Odległości w linii prostej, trasa otwarta (bez powrotu), liczone w telefonie.
+// Dane: zespół ma w telefonie cały swój teren – nic nie pobieramy. Administrator: tylko prostokąt wokół startu
+// (2 km, w razie potrzeby 4, 8, 16, 32 km) i tylko wybrane statusy, lekkie kolumny (LITE).
+// Trasa zapisana w telefonie (pv_trasa) – wraca po zamknięciu aplikacji, do „Zakończ trasę”.
+const TRK = 'pv_trasa', TRS = 'pv_trasa_ust', T_MAXR = 32000, T_GMAPS = 10;   // T_GMAPS: 9 przystanków + cel
+const T_KEYS = ['id', 'lat', 'lon', 'adres', 'miejscowosc', 'gmina', 'status', 'zrodlo', 'pewnosc', 'ukryta_admin', 'pv', 'notatka'];
+let TRASA = null, TSTART = null, pickStart = false, TOBJ = {}, THL = null;
+const trasa = { ms: 0, setup: false };
+const tLayer = L.layerGroup().addTo(map);
+const tDefCats = () => isAdmin() ? ['nowe_p', 'nowe_m', 'reczne', 'ponownie', 'potencjal'] : ['nowe', 'reczne', 'ponownie'];
+function tUst() {
+  let s = null; try { s = JSON.parse(localStorage.getItem(TRS) || 'null'); } catch (e) {}
+  if (!s || !ME || s.uid !== ME.id) s = { uid: ME && ME.id, n: 30, cats: tDefCats() };
+  s.cats = s.cats.filter(k => STAT[k] && forMe(k)); return s;
+}
+function tUstSave(s) { try { localStorage.setItem(TRS, JSON.stringify(s)); } catch (e) {} }
+const tp = id => byId[id] || TOBJ[id];   // aktualny obiekt domu (z mapy, a gdy go tam nie ma – z trasy)
+function tSave() { try { if (TRASA) localStorage.setItem(TRK, JSON.stringify(TRASA)); else localStorage.removeItem(TRK); } catch (e) {} }
+function tLoad() {
+  TRASA = null; TOBJ = {};
+  try { const t = JSON.parse(localStorage.getItem(TRK) || 'null'); if (t && ME && t.uid === ME.id && Array.isArray(t.stops)) TRASA = t; } catch (e) {}
+  if (TRASA) for (const s of TRASA.stops) TOBJ[s.id] = { ...s, _lite: true };
+  tDraw();
+}
+const tSnap = p => { const o = {}; for (const k of T_KEYS) if (p[k] !== undefined) o[k] = p[k]; return o; };
+// zmiany czekające w telefonie (kolejka bez internetu i świeże zapisy) nakładamy też na domy pobrane dla trasy
+function tFresh(x) {
+  const q = OQ.find(i => i.id === x.id); if (q) Object.assign(x, q.row);
+  const r = RECENT.get(x.id); if (r) Object.assign(x, r.f); return x;
+}
+const tBox = (c, r) => { const dl = r / 110570, dn = r / (111320 * Math.cos(c.lat * Math.PI / 180));
+  return L.latLngBounds([c.lat - dl, c.lon - dn], [c.lat + dl, c.lon + dn]); };
+async function tKandydaci(start, cats, n) {
+  const ok = p => p.id !== start.id && cats.has(cat(p));
+  if (!viewMode()) return { list: P.filter(ok), r: null, kB: 0 };   // zespół: cały teren jest już w telefonie
+  let r = 2000, list = [], zap = 0;
+  for (;;) {
+    const b = tBox(start, r);
+    const have = LOADED && [...cats].every(k => LOADED.has(k)) && (GLOBAL || (VIEWB && VIEWB.contains(b)));
+    if (have) list = P.filter(p => b.contains([p.lat, p.lon]) && ok(p));
+    else {
+      const rows = await fetchArea(b, cats); zap++;
+      const m = new Map(); for (const x of rows) m.set(x.id, byId[x.id] || tFresh(x));
+      for (const p of P) if (b.contains([p.lat, p.lon])) m.set(p.id, p);   // domy dodane w telefonie, zmiany na mapie
+      list = [...m.values()].filter(ok);
+    }
+    if (list.length >= 2.5 * n || r >= T_MAXR) break;
+    r *= 2;
+  }
+  return { list, r, zap };
+}
+// ułożenie: start + do n-1 domów z cands; zwraca kolejność (obiekty domów, start pierwszy)
+function tUloz(start, cands, n) {
+  const kx = Math.cos(start.lat * Math.PI / 180) * 111320, ky = 110570;
+  const pt = p => ({ p, x: (p.lon - start.lon) * kx, y: (p.lat - start.lat) * ky });
+  const d = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const s0 = pt(start), pts = cands.map(pt), m = Math.min(n - 1, pts.length);
+  // 1. zwarte skupisko
+  const used = new Uint8Array(pts.length), near = pts.map(q => d(q, s0)), sel = [s0], W = 0.3;
+  for (let k = 0; k < m; k++) {
+    let bi = -1, bv = Infinity;
+    for (let i = 0; i < pts.length; i++) if (!used[i]) { const v = near[i] + W * Math.hypot(pts[i].x, pts[i].y); if (v < bv) { bv = v; bi = i; } }
+    used[bi] = 1; sel.push(pts[bi]);
+    for (let i = 0; i < pts.length; i++) if (!used[i]) near[i] = Math.min(near[i], d(pts[i], pts[bi]));
+  }
+  const len = a => { let s = 0; for (let i = 1; i < a.length; i++) s += d(a[i - 1], a[i]); return s; };
+  // 2. kolejność: najbliższy sąsiad od startu
+  const nn = set => { const rest = set.slice(1), a = [set[0]];
+    while (rest.length) { const l = a[a.length - 1]; let bi = 0; for (let i = 1; i < rest.length; i++) if (d(l, rest[i]) < d(l, rest[bi])) bi = i; a.push(rest.splice(bi, 1)[0]); }
+    return a; };
+  const twoOpt = a => { let imp = true, g = 0;
+    while (imp && g++ < 60) { imp = false;
+      for (let i = 1; i < a.length - 1; i++) for (let j = i + 1; j < a.length; j++) {
+        const nx = j + 1 < a.length ? a[j + 1] : null;
+        const dl = d(a[i - 1], a[j]) + (nx ? d(a[i], nx) : 0) - d(a[i - 1], a[i]) - (nx ? d(a[j], nx) : 0);
+        if (dl < -0.01) { let x = i, y = j; while (x < y) { const t = a[x]; a[x] = a[y]; a[y] = t; x++; y--; } imp = true; }
+      } }
+    return a; };
+  const orOpt = a => { let imp = true, g = 0;
+    while (imp && g++ < 60) { imp = false;
+      for (let L2 = 1; L2 <= 3; L2++) for (let i = 1; i + L2 <= a.length; i++) {
+        const seg = a.slice(i, i + L2), rest = a.slice(0, i).concat(a.slice(i + L2)), base = len(a);
+        for (const s of [seg, seg.slice().reverse()]) for (let k = 0; k < rest.length; k++) {
+          if (k === i - 1 && s === seg) continue;
+          const b = rest.slice(0, k + 1).concat(s, rest.slice(k + 1));
+          if (len(b) < base - 0.01) { a.splice(0, a.length, ...b); imp = true; break; }
+        }
+        if (imp) break;
+      }
+      } return a; };
+  const opt = a => orOpt(twoOpt(a));
+  let a = opt(nn(sel));
+  // 3. wymiana: dom spoza trasy (blisko niej) zamiast domu z trasy, jeśli trasa się skraca
+  const inR = new Set(a.map(q => q.p.id));
+  const pool = pts.filter(q => !inR.has(q.p.id)).map(q => [Math.min(...a.map(z => d(z, q))), q]).sort((u, v) => u[0] - v[0]).slice(0, 3 * n).map(u => u[1]);
+  for (let pass = 0; pass < 4; pass++) {
+    let any = false;
+    for (const c of pool) {
+      if (inR.has(c.p.id)) continue;
+      let best = null, bl = len(a);
+      for (let s = 1; s < a.length; s++) {
+        const b = a.slice(0, s).concat(a.slice(s + 1));
+        for (let k = 0; k < b.length; k++) {
+          const t = b.slice(0, k + 1).concat([c], b.slice(k + 1)), l = len(t);
+          if (l < bl - 0.5) { bl = l; best = { t, out: a[s] }; }
+        }
+      }
+      if (best) { inR.delete(best.out.p.id); inR.add(c.p.id); pool.push(best.out); a = opt(best.t); any = true; }
+    }
+    if (!any) break;
+  }
+  return a.map(q => q.p);
+}
+async function tStworz(btn) {
+  const s = tUst(), cats = new Set(s.cats), start = TSTART && tp(TSTART.id) || TSTART;
+  if (!start) { msg('Najpierw wskaż dom startowy.'); return; }
+  if (!cats.size) { msg('Zaznacz co najmniej jeden status.'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Układam trasę…'; }
+  try {
+    const t0 = performance.now(), k = await tKandydaci(start, cats, s.n), t1 = performance.now();
+    const ord = tUloz(start, k.list, s.n);
+    trasa.cand = k.list; trasa.msLicz = Math.round(performance.now() - t1);
+    const stops = ord.map((p, i) => ({ ...tSnap(p), d: i ? Math.round(dist(ord[i - 1], p)) : 0 }));
+    TRASA = { uid: ME.id, t: Date.now(), n: s.n, cats: s.cats, stops, done: {}, nx: 0, r: k.r };
+    TOBJ = {}; for (const p of ord) TOBJ[p.id] = p;
+    tSave(); tDraw(); tFit();
+    trasa.ms = Math.round(performance.now() - t0);
+    const km = stops.reduce((a, x) => a + x.d, 0) / 1000;
+    msg(`Trasa: ${stops.length} domów, ok. ${km.toFixed(1).replace('.', ',')} km w linii prostej` +
+      (stops.length < s.n ? ` (w promieniu ${(k.r || 0) / 1000} km jest tylko tyle pasujących domów)` : '') +
+      '. Listę otworzysz, stukając licznik na górze.', 6000);
+    $('trasa').classList.remove('open');   // pokazujemy mapę z trasą
+  } catch (e) { msg('Nie udało się ułożyć trasy: ' + (e.message || e), 5000); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Ułóż trasę'; } }
+}
+const tIdx = id => TRASA ? TRASA.stops.findIndex(s => s.id === id) : -1;
+function tNext(from) {   // następny nieodwiedzony po domu „from” (indeks), a gdy brak – pierwszy nieodwiedzony
+  if (!TRASA) return -1; const S = TRASA.stops, n = S.length;
+  for (let k = 1; k <= n; k++) { const i = (from + k) % n; if (!TRASA.done[S[i].id]) return i; }
+  return -1;
+}
+const tDoneN = () => TRASA ? TRASA.stops.filter(s => TRASA.done[s.id]).length : 0;
+function tIcon(i, st) {
+  const p = tp(st.id) || st, done = TRASA.done[st.id], nx = i === TRASA.nx && !done;
+  const c = done ? '#6b7280' : (STAT[cat(p)] || STAT.nowe).color;
+  return L.divIcon({ className: '', iconSize: [28, 28], iconAnchor: [14, 34],
+    html: `<div class="tdrop${done ? ' done' : ''}${nx ? ' nx' : ''}" style="--c:${c}"><span>${done ? '✓' : i + 1}</span></div>` });
+}
+function tDraw() {
+  tLayer.clearLayers(); $('tbar').hidden = !TRASA; if (!TRASA) return;
+  const S = TRASA.stops, ll = S.map(s => [s.lat, s.lon]);
+  if (ll.length > 1) {
+    L.polyline(ll, { renderer: RR, pane: 'trasy', interactive: false, color: '#fff', weight: 6, opacity: 0.9 }).addTo(tLayer);
+    L.polyline(ll, { renderer: RR, pane: 'trasy', interactive: false, color: '#172033', weight: 3 }).addTo(tLayer);
+  }
+  S.forEach((s, i) => L.marker([s.lat, s.lon], { icon: tIcon(i, s), zIndexOffset: i === TRASA.nx ? 3000 : 1500 - i, keyboard: false })
+    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } open(p); }).addTo(tLayer));
+  const nx = TRASA.nx >= 0 ? S[TRASA.nx] : null;
+  $('tbar').innerHTML = `<span class="tb1">${ic('route')}${tDoneN()}/${S.length}</span>` +
+    (nx ? `<span class="tb2">Dalej: <b>${TRASA.nx + 1}. ${esc(title(tp(nx.id) || nx))}</b></span>${ic('next')}` : '<span class="tb2"><b>Trasa ukończona</b></span>');
+}
+function tFit() { if (TRASA && TRASA.stops.length) map.fitBounds(L.latLngBounds(TRASA.stops.map(s => [s.lat, s.lon])), { padding: [50, 50], maxZoom: 15 }); }
+const tGo = i => { const s = TRASA && TRASA.stops[i]; const p = s && tp(s.id); if (!p) return;
+  closeSheets(); map.setView([p.lat, p.lon], Math.max(map.getZoom(), 14)); open(p); };
+// link do Map Google: kolejne nieodwiedzone domy od następnego (9 przystanków + cel; start = pozycja telefonu)
+function tGmaps() {
+  if (!TRASA || TRASA.nx < 0) return null; const S = TRASA.stops, out = [];
+  for (let k = 0; k < S.length && out.length < T_GMAPS; k++) { const s = S[(TRASA.nx + k) % S.length]; if (!TRASA.done[s.id]) out.push(s); }
+  const ll = s => s.lat + ',' + s.lon, last = out[out.length - 1];
+  return { n: out.length, url: 'https://www.google.com/maps/dir/?api=1&destination=' + ll(last) +
+    (out.length > 1 ? '&waypoints=' + out.slice(0, -1).map(ll).join('%7C') : '') + '&travelmode=driving' };
+}
+// po ustawieniu statusu przy domu z trasy: oznacz odwiedzony, podświetl następny i zaproponuj przejście
+function tPo(p, s) {
+  const i = tIdx(p.id); if (i < 0) return;
+  Object.assign(TRASA.stops[i], tSnap(p)); if (TOBJ[p.id] && TOBJ[p.id] !== p) Object.assign(TOBJ[p.id], tSnap(p));
+  if (s) TRASA.done[p.id] = 1; else delete TRASA.done[p.id];
+  TRASA.nx = tNext(i); THL = s && TRASA.nx >= 0 ? p.id : null;
+  tSave(); tDraw(); if (cur && cur.id === p.id) tCard(cur);
+  if ($('trasa').classList.contains('open')) fillTrasa();
+  if (s && TRASA.nx >= 0) { const n = TRASA.stops[TRASA.nx]; msg('Zapisano. Następny: ' + (TRASA.nx + 1) + '. ' + title(tp(n.id) || n), 4000); }
+  else if (s) msg('Zapisano. To był ostatni dom na trasie.', 4000);
+}
+function tCard(p) {
+  const box = $('tcard'), i = tIdx(p.id);
+  if (i < 0) { box.hidden = true; box.innerHTML = ''; return; }
+  const S = TRASA.stops, done = TRASA.done[p.id];
+  let nx = done || THL === p.id ? TRASA.nx : i === TRASA.nx ? tNext(i) : TRASA.nx;
+  if (nx === i) nx = tNext(i);
+  const n = nx >= 0 ? S[nx] : null, hl = THL === p.id;
+  box.hidden = false; box.className = 'tcard' + (hl ? ' hl' : '');
+  box.innerHTML = `<div class="tc1">${ic('route')}<span>Trasa: dom <b>${i + 1}</b> z ${S.length}${done ? ' – odwiedzony' : ''}</span></div>` +
+    (n ? `<div class="tc2"><div><small>${hl ? 'Teraz jedź do:' : 'Następny:'}</small><b>${nx + 1}. ${esc(title(tp(n.id) || n))}</b><small>${fmtDist(dist(p, n))} w linii prostej</small></div>` +
+      `<a class="go" href="${navUrl(n)}" target="_blank" rel="noopener">${ic('nav')}Nawiguj</a><button class="go nxt" data-tgo="${nx}">Następny${ic('next')}</button></div>`
+      : '<div class="tc2"><div><b>Wszystkie domy z trasy odwiedzone.</b></div></div>');
+}
+$('tcard').addEventListener('click', e => { const b = e.target.closest('[data-tgo]'); if (b) { THL = null; tGo(+b.dataset.tgo); } });
+$('tstartbtn').onclick = () => { if (!cur) return; TSTART = tSnap(cur); TOBJ[cur.id] = TOBJ[cur.id] || cur; openTrasa(true); };
+function tWskaz(p) { pickStart = false; $('thint').style.display = 'none'; TSTART = tSnap(p); if (!TOBJ[p.id]) TOBJ[p.id] = p; openTrasa(true); }
+$('thint').onclick = () => { pickStart = false; $('thint').style.display = 'none'; openTrasa(true); };
+function openTrasa(setup) {
+  closeSheets(); setAdd(false); trasa.setup = !!setup || !TRASA; fillTrasa(); $('trasa').classList.add('open');
+}
+function fillTrasa() {
+  const body = $('trasabody');
+  if (trasa.setup || !TRASA) {
+    const s = tUst(), st = TSTART && (tp(TSTART.id) || TSTART);
+    $('trasasub').textContent = 'Kolejność domów, żeby jak najmniej jeździć';
+    body.innerHTML = `<div class="h">Dom startowy</div><div class="card tstart">` +
+      (st ? `<span class="dot" style="background:${(STAT[cat(st)] || STAT.nowe).color}"></span><b>${esc(title(st))}</b>` : '<span class="mutd">Nie wybrano – stuknij dom na mapie albo „Zacznij trasę stąd” w karcie domu.</span>') +
+      `<button class="go" data-ta="pick">${ic('pin')}${st ? 'Zmień' : 'Wskaż na mapie'}</button></div>` +
+      `<div class="h">Liczba domów (z domem startowym)</div><div class="card tnum"><button data-ta="minus" aria-label="Mniej">–</button>` +
+      `<input id="tn" type="number" inputmode="numeric" min="2" max="60" value="${s.n}" aria-label="Liczba domów"><button data-ta="plus" aria-label="Więcej">+</button></div>` +
+      `<div class="h">Które domy brać do trasy</div><div class="card tcats">` +
+      Object.keys(STAT).filter(forMe).map(k => `<label class="tog"><input type="checkbox" class="sw" data-tk="${k}" ${s.cats.includes(k) ? 'checked' : ''}><span class="dot" style="background:${STAT[k].color}"></span>${STAT[k].label}</label>`).join('') + '</div>' +
+      (TRASA ? '<div class="hint warn">Nowa trasa zastąpi obecną.</div>' : '') +
+      `<div class="fbtn">${TRASA ? '<button data-ta="back">Wróć do trasy</button>' : ''}<button class="pri" data-ta="make" ${st ? '' : 'disabled'}>Ułóż trasę</button></div>` +
+      '<div class="hint">Kolejność liczona w linii prostej (bez dróg). Prowadzenie po drogach daje „Nawiguj” i „Otwórz w Mapach Google”.</div>';
+    return;
+  }
+  const S = TRASA.stops, km = S.reduce((a, x) => a + x.d, 0) / 1000, g = tGmaps();
+  $('trasasub').textContent = `${S.length} domów, ok. ${km.toFixed(1).replace('.', ',')} km w linii prostej, odwiedzone ${tDoneN()}`;
+  body.innerHTML = `<div class="tact">${g ? `<a class="go" href="${g.url}" target="_blank" rel="noopener">${ic('nav')}Otwórz kolejne ${g.n} w Mapach Google</a>` : ''}` +
+    `<div class="two"><button class="sec" data-ta="fit">${ic('map')}Pokaż na mapie</button><button class="sec" data-ta="new">${ic('refresh')}Nowa trasa</button></div></div>` +
+    `<ul class="tlist">` + S.map((s, i) => {
+      const p = tp(s.id) || s, done = TRASA.done[s.id], nx = i === TRASA.nx;
+      return `<li class="${done ? 'done' : ''}${nx ? ' nx' : ''}" data-ti="${i}"><span class="tno" style="--c:${done ? '#9ca3af' : (STAT[cat(p)] || STAT.nowe).color}">${done ? ic('check') : i + 1}</span>` +
+        `<div class="t"><div>${esc(title(p))}</div><small>${[nx ? 'następny' : '', !p.adres && p.miejscowosc ? esc(p.miejscowosc) : '', p.gmina ? 'gm. ' + esc(p.gmina) : '', i ? '+' + fmtDist(s.d) : 'start'].filter(Boolean).join(' · ')}</small></div>` +
+        `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Nawiguj</a></li>`;
+    }).join('') + '</ul>' +
+    `<div class="fbtn"><button class="red" data-ta="end">${ic('close')}Zakończ trasę</button></div>`;
+}
+$('trasabody').addEventListener('change', e => {
+  const s = tUst();
+  if (e.target.dataset.tk) { const k = e.target.dataset.tk; s.cats = e.target.checked ? [...new Set([...s.cats, k])] : s.cats.filter(x => x !== k); }
+  if (e.target.id === 'tn') s.n = Math.max(2, Math.min(60, parseInt(e.target.value, 10) || 30));
+  tUstSave(s);
+});
+$('trasabody').addEventListener('click', e => {
+  const li = e.target.closest('li[data-ti]'); if (li && !e.target.closest('a')) { tGo(+li.dataset.ti); return; }
+  const b = e.target.closest('[data-ta]'); if (!b) return; const a = b.dataset.ta;
+  if (a === 'pick') { $('trasa').classList.remove('open'); pickStart = true; $('thint').style.display = 'block'; return; }
+  if (a === 'minus' || a === 'plus') { const s = tUst(); s.n = Math.max(2, Math.min(60, s.n + (a === 'plus' ? 5 : -5))); tUstSave(s); $('tn').value = s.n; return; }
+  if (a === 'make') { tStworz(b); trasa.setup = false; return; }
+  if (a === 'back') { trasa.setup = false; fillTrasa(); return; }
+  if (a === 'new') { trasa.setup = true; if (!TSTART && TRASA.nx >= 0) TSTART = { ...TRASA.stops[TRASA.nx] }; fillTrasa(); return; }
+  if (a === 'fit') { $('trasa').classList.remove('open'); tFit(); return; }
+  if (a === 'end') {
+    if (!b.classList.contains('sure')) { b.classList.add('sure'); b.lastChild.textContent = 'Na pewno zakończyć?'; setTimeout(() => { if (b.isConnected) { b.classList.remove('sure'); b.lastChild.textContent = 'Zakończ trasę'; } }, 4000); return; }
+    TRASA = null; TOBJ = {}; THL = null; tSave(); tDraw(); trasa.setup = true; fillTrasa(); if (cur) tCard(cur); msg('Trasa zakończona.');
+  }
+});
+$('trasabtn').onclick = () => openTrasa(false);
+$('trasaclose').onclick = () => $('trasa').classList.remove('open');
+$('tbar').onclick = e => { if (!e.target.closest('.tb1') && TRASA && TRASA.nx >= 0) tGo(TRASA.nx); else openTrasa(false); };   // licznik – lista, reszta – następny dom
+
 // ---------- Śledzenie zespołu: lista osób, trasa dnia, wszyscy na mapie ----------
 const PCOL = ['#2563eb', '#0d9488', '#7c3aed', '#ea580c', '#db2777', '#0891b2', '#65a30d', '#b45309'];
 const pcolor = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) | 0; return PCOL[Math.abs(h) % PCOL.length]; };
@@ -1275,7 +1542,7 @@ document.addEventListener('change', e => {
   if ($('grafik').classList.contains('open')) fillGrafik();
 });
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'track'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'track', 'trasa'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
@@ -1565,7 +1832,7 @@ $('exportbtn').onclick = async () => {
 
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
-$('logoutbtn').onclick = async () => { try { localStorage.removeItem(PCACHE); } catch (e) {} await sb.auth.signOut(); location.reload(); };
+$('logoutbtn').onclick = async () => { try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); } catch (e) {} await sb.auth.signOut(); location.reload(); };
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
   const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
@@ -1576,7 +1843,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); cacheShow(); await loadTeam(); }
+  try { await loadMe(); tLoad(); cacheShow(); await loadTeam(); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   loadGranice();
