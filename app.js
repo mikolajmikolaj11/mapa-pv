@@ -1,22 +1,46 @@
 (function () {
 'use strict';
-const $ = id => document.getElementById(id);
-// Zgodność wersji (incydent 14.12): GitHub Pages ignoruje ?v= i zawsze podaje najnowszy app.js, a index.html bywa
-// z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
-// sprawdza znacznik wersji w index.html; gdy się różni – jedno przeładowanie z pominięciem pamięci podręcznej.
-// PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> w index.html = ?v= przy app.js.
+// Zgodność wersji (incydent 14.12): GitHub Pages ignoruje ?v= i zawsze podaje najnowszy app.js (i config.js), a index.html
+// bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
+// sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
+// PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
 const WERSJA_APP = '2026121329';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
-    let n = 0; try { n = +sessionStorage.getItem(k) || 0; sessionStorage.setItem(k, n + 1); } catch (e) {}
-    if (n < 2) { location.replace(location.pathname + '?odswiez=' + Date.now()); return; }
-    const st = $('stats'); if (st) st.textContent = 'Aplikacja się zaktualizowała. Zamknij ją i otwórz ponownie.';
+    // licznik w adresie (?odswiez=N.czas) – działa także bez sessionStorage (uwaga audytora 14.12: bez niego groziła pętla)
+    const zAdresu = +((location.search.match(/[?&]odswiez=(\d+)\./) || [])[1] || 0);
+    let n = zAdresu; try { n = Math.max(n, +sessionStorage.getItem(k) || 0); sessionStorage.setItem(k, n + 1); } catch (e) {}
+    if (n < 2) { location.replace(location.pathname + '?odswiez=' + (n + 1) + '.' + Date.now()); return; }
+    const st = document.getElementById('stats'); if (st) st.textContent = 'Aplikacja się zaktualizowała. Zamknij ją i otwórz ponownie.';
     return;
   }
   try { sessionStorage.removeItem(k); } catch (e) {}
   if (/[?&]odswiez=/.test(location.search)) history.replaceState(null, '', location.pathname);
 }
+// Błędy (P2 po incydencie 14.12): każdy błąd zapisujemy w telefonie (localStorage pv_bledy, ostatnie 20). Gdy błąd zdarzy się,
+// zanim aplikacja wystartuje, zamiast wiecznego „Ładowanie…” pokazujemy komunikat z krótkim opisem (widać go na zrzucie ekranu).
+let GOTOWE = false;
+const zapiszBlad = (co, e) => {
+  try {
+    const t = { czas: new Date().toISOString(), wersja: WERSJA_APP, co, opis: String((e && (e.stack || e.message)) || e).slice(0, 400) };
+    const a = JSON.parse(localStorage.getItem('pv_bledy') || '[]'); a.push(t); localStorage.setItem('pv_bledy', JSON.stringify(a.slice(-20)));
+  } catch (x) {}
+  if (!GOTOWE) {
+    const st = document.getElementById('stats');
+    if (st && /Ładowanie/.test(st.textContent)) st.innerHTML = '<span class="chip" style="white-space:normal">Coś poszło nie tak przy uruchamianiu. Zamknij aplikację i otwórz ją ponownie. (' +
+      String((e && e.message) || e).slice(0, 80).replace(/[&<>"]/g, '') + ')</span>';
+  }
+};
+window.addEventListener('error', ev => zapiszBlad('błąd', ev.error || ev.message));
+window.addEventListener('unhandledrejection', ev => zapiszBlad('obietnica', ev.reason));
+// Brakujący element strony nie zatrzymuje już całego skryptu: $ zwraca pusty, niepodpięty element i zapisuje brak.
+const BRAKI = new Set();
+const $ = id => {
+  const el = document.getElementById(id); if (el) return el;
+  if (!BRAKI.has(id)) { BRAKI.add(id); zapiszBlad('brak elementu', 'brak #' + id + ' w index.html'); }
+  return document.createElement('div');
+};
 const cfg = window.PV_CONFIG || {};
 const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
 const ic = (n, cls) => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${n}"/></svg>`;
@@ -2087,6 +2111,7 @@ async function start(fresh) {
     if (viewMode() && !GLOBAL && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
+  GOTOWE = true;
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
