@@ -1666,7 +1666,7 @@ document.addEventListener('change', e => {
   if ($('grafik').classList.contains('open')) fillGrafik();
 });
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'track', 'trasa'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
@@ -1953,6 +1953,86 @@ $('exportbtn').onclick = async () => {
   a.download = 'pv_weryfikacja_' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
   msg('Wyeksportowano ' + rows.length + ' pinezek z Twoimi ocenami. Wyślij ten plik do Claude.', 5000);
 };
+
+// ---------- Szukaj adresu (14.12.2026) ----------
+// 1) Domy z pinezek, które aplikacja już ma w pamięci (bez internetu, na bieżąco przy pisaniu).
+// 2) Na żądanie („Szukaj w całej Polsce” albo Enter): geokoder GUGiK UUG (oficjalne punkty adresowe PRG; bezpłatny, bez klucza
+//    i konta; ta sama usługa co adres przy „Dodaj dom”). Wysyłamy WYŁĄCZNIE tekst wpisany przez użytkownika – nic z bazy.
+//    Zasada Z2: nie częściej niż 1 zapytanie na 1,5 s, najwyżej 100 na dobę na telefon, treść odpowiedzi sprawdzana (zły JSON = błąd, nie wynik).
+const SZ_MIN_MS = 1500, SZ_DOBA = 100, SZ_KEY = 'pv_szuk_licznik';
+const szNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, ' ').trim();
+let szLast = 0, szMark = null;
+function szLokalne(q) {
+  const tok = szNorm(q).split(' ').filter(Boolean); if (!tok.length) return [];
+  const ref = map.getCenter(), out = [];
+  for (const p of P) {
+    const h = ' ' + szNorm([p.adres, p.miejscowosc, p.gmina].filter(Boolean).join(' ')) + ' ';
+    if (tok.every(t => /^\d/.test(t) ? h.includes(' ' + t + ' ') : h.includes(t))) out.push([dist({ lat: ref.lat, lon: ref.lng }, p), p]);
+    if (out.length > 400) break;
+  }
+  return out.sort((a, b) => a[0] - b[0]).slice(0, 8).map(x => x[1]);
+}
+function szLicznik() {
+  const d = todayStr(); let c; try { c = JSON.parse(localStorage.getItem(SZ_KEY) || 'null'); } catch (e) {}
+  return c && c.d === d ? c : { d, n: 0 };
+}
+async function szUUG(q) {   // zwraca listę {nazwa, lat, lon} albo rzuca błąd z komunikatem dla człowieka
+  const c = szLicznik(); if (c.n >= SZ_DOBA) throw new Error('Dzisiejszy limit wyszukiwań w całej Polsce się wyczerpał. Spróbuj jutro.');
+  const w = szLast + SZ_MIN_MS - Date.now(); if (w > 0) await new Promise(r => setTimeout(r, w));
+  szLast = Date.now(); c.n++; try { localStorage.setItem(SZ_KEY, JSON.stringify(c)); } catch (e) {}
+  const u = 'https://services.gugik.gov.pl/uug/?request=GetAddress&srid=4326&address=' + encodeURIComponent(q);
+  let d; try { const r = await fetch(u); d = JSON.parse(await r.text()); } catch (e) { throw new Error('Wyszukiwarka adresów nie odpowiada. Sprawdź internet i spróbuj za chwilę.'); }
+  if (!d || typeof d !== 'object' || !('results' in d)) throw new Error('Wyszukiwarka adresów zwróciła nieczytelną odpowiedź. Spróbuj za chwilę.');
+  return Object.values(d.results || {}).map(v => {
+    const lat = parseFloat(v.y), lon = parseFloat(v.x); if (!(lat > 48 && lat < 55.5 && lon > 13.5 && lon < 24.5)) return null;
+    const j = String(v.jednostka || '').replace(/[{}"]/g, '').split(',').filter(x => x && x !== 'Polska');
+    const gm = j.length > 2 ? j[j.length - 1] : '';
+    const nazwa = [v.street ? v.street + (v.number ? ' ' + v.number : '') : (v.number ? (v.city || '') + ' ' + v.number : ''), v.city].filter(Boolean)
+      .filter((x, i, a) => !(i && a[0].startsWith(x))).join(', ') || v.city || q;
+    return { nazwa, opis: [d.type === 'city' ? 'miejscowość' : d.type === 'street' ? 'ulica' : '', gm && gm !== v.city ? 'gm. ' + gm : '', j[0] ? 'woj. ' + j[0] : ''].filter(Boolean).join(' · '), lat, lon };
+  }).filter(Boolean).slice(0, 8);
+}
+function szPokaz(lok, zew, stan) {
+  const q = $('szq').value.trim();
+  let h = lok.map(p => `<li data-id="${esc(p.id)}"><span class="dot" style="background:${(STAT[cat(p)] || STAT.nowe).color}"></span><div class="t"><div>${esc(title(p))}</div><small>${[p.gmina ? 'gm. ' + esc(p.gmina) : '', 'dom na mapie'].filter(Boolean).join(' · ')}</small></div></li>`).join('');
+  if (q && !lok.length && !zew) h += `<li class="empty">${isAdmin() ? 'Brak takiego domu wśród domów wczytanych teraz na mapę.' : 'Brak domu z takim adresem wśród Twoich pinezek.'}</li>`;
+  if (zew) h += zew.map((r, i) => `<li data-g="${i}"><svg class="ic"><use href="#i-pin"/></svg><div class="t"><div>${esc(r.nazwa)}</div><small>${esc(r.opis || 'adres')}</small></div></li>`).join('') ||
+    `<li class="empty">Nie znaleziono adresu. Wpisz go tak: „Miejscowość, ulica numer” albo „Miejscowość numer”.</li>`;
+  if (stan) h += `<li class="empty">${esc(stan)}</li>`;
+  if (q.length >= 3 && !zew && !stan) h += `<li data-a="uug" class="szall">${ic('map')}<div class="t"><div>Szukaj „${esc(q)}” w całej Polsce</div><small>Adresy z państwowego rejestru (GUGiK)</small></div></li>`;
+  $('szul').innerHTML = h; szPokaz.zew = zew || null;
+}
+function szOtworz() { closeSheets(); setAdd(false); $('szuk').classList.add('open'); szPokaz(szLokalne($('szq').value), null); setTimeout(() => $('szq').focus(), 50); }
+function szZamknij() { $('szuk').classList.remove('open'); $('szq').blur(); }
+async function szCalaPolska() {
+  const q = $('szq').value.trim(); if (q.length < 3 || szCalaPolska.busy === q) return;   // to samo zapytanie w toku – nie powtarzamy
+  const lok = szLokalne(q);
+  if (szCalaPolska.last && szCalaPolska.last.q === q) { szPokaz(lok, szCalaPolska.last.r); return; }   // już znalezione – bez ponownego zapytania
+  szPokaz(lok, null, 'Szukam…'); szCalaPolska.busy = q;
+  try { const r = await szUUG(q); szCalaPolska.last = { q, r }; if ($('szq').value.trim() === q) szPokaz(lok, r); }
+  catch (e) { if ($('szq').value.trim() === q) szPokaz(lok, null, e.message); }
+  finally { szCalaPolska.busy = null; }
+}
+function szDoPunktu(r) {   // adres spoza pinezek: mapa do punktu + znacznik; jeśli w pobliżu jest pinezka – otwieramy jej kartę
+  szZamknij(); if (szMark) szMark.remove();
+  szMark = L.marker([r.lat, r.lon], { icon: L.divIcon({ className: '', html: '<div class="szmark"></div>', iconSize: [26, 26] }), interactive: false, zIndexOffset: 900 }).addTo(map)
+    .bindTooltip(esc(r.nazwa), { permanent: true, direction: 'top', offset: [0, -14], className: 'tlabel' });
+  map.setView([r.lat, r.lon], Math.max(map.getZoom(), Z_DOM));
+  const blisko = () => { let b = null, bd = 30; for (const p of P) { const d = dist(r, p); if (d < bd) { bd = d; b = p; } } return b; };
+  const p = blisko(); if (p) { zListy(p, Z_DOM); return; }
+  setTimeout(() => { if (szMark && !cur) { const q = blisko(); if (q) zListy(q, Z_DOM); } }, 2500);   // admin: pinezki obszaru dociągają się po przesunięciu mapy
+}
+$('szbtn').onclick = szOtworz;
+$('szclose').onclick = szZamknij;
+$('szq').addEventListener('input', () => { clearTimeout(szOtworz.t); szOtworz.t = setTimeout(() => szPokaz(szLokalne($('szq').value), null), 120); });
+$('szq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); szCalaPolska(); } });
+$('szul').addEventListener('click', e => {
+  const li = e.target.closest('li'); if (!li) return;
+  if (li.dataset.a === 'uug') { szCalaPolska(); return; }
+  if (li.dataset.id) { const p = byId[li.dataset.id]; if (!p) return; szZamknij(); if (szMark) { szMark.remove(); szMark = null; } zListy(p, Z_DOM); return; }
+  if (li.dataset.g != null && szPokaz.zew) szDoPunktu(szPokaz.zew[+li.dataset.g]);
+});
+map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { szMark.remove(); szMark = null; } });
 
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
