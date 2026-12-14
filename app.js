@@ -427,7 +427,7 @@ function renderStats() {
   const chip = (k, label, n) => `<span class="chip"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></span>`;
   let h = '';
   if (OQ.length) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${OQ.length}</b></button>`;
-  if (tracked()) h += DAY ? `<button class="chip work on" data-day>W pracy</button>` : `<button class="chip work" data-day>${ic('next')}Zacznij dzień</button>`;
+  if (tracked() && DAY) h += `<button class="chip work on" data-day>W pracy</button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
@@ -697,7 +697,7 @@ function renderTool() {
     let km = 0; for (let i = 1; i < pts.length; i++) km += dist(pts[i - 1], pts[i]) / 1000;
     const tm = t => new Date(t).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
     const dl = new Date(tool.day + 'T12:00:00').toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'long' });
-    h = `<div class="tt">Trasa: ${who}</div><div class="ts">${pts.length ? `${tm(pts[0].czas)}–${tm(pts[pts.length - 1].czas)}, około ${km.toFixed(1).replace('.', ',')} km, ${pts.length} punktów` : 'Brak pozycji tego dnia. Trasa zapisuje się tylko w czasie pracy („Zaczynam dzień”) i przy otwartej aplikacji. Pozycje są przechowywane 7 dni.'}</div>
+    h = `<div class="tt">Trasa: ${who}</div><div class="ts">${pts.length ? `${tm(pts[0].czas)}–${tm(pts[pts.length - 1].czas)}, około ${km.toFixed(1).replace('.', ',')} km, ${pts.length} punktów` : 'Brak pozycji tego dnia. Trasa zapisuje się tylko w czasie pracy (od otwarcia aplikacji do „Kończę pracę”, najpóźniej 21:00) i przy otwartej aplikacji. Pozycje są przechowywane 7 dni.'}</div>
       <div class="r"><button class="ico" data-a="prev" aria-label="Poprzedni dzień">${ic('back')}</button><button data-a="day" disabled style="opacity:1">${esc(dl)}</button><button class="ico" data-a="next" aria-label="Następny dzień" ${tool.day >= todayStr() ? 'disabled' : ''}>${ic('next')}</button><button class="pri" data-a="cancel">Zamknij</button></div>`;
     if (pts.length) {
       const ll = pts.map(p => [p.lat, p.lon]);
@@ -1221,23 +1221,31 @@ const tracked = () => !!ME && (ME.rola === 'manager' || ME.rola === 'handlowiec'
 let lastSent = null, tq = [], gpsState = 'wait', DAY = null, lastPos = null;
 try { tq = JSON.parse(localStorage.getItem('pv_tq') || '[]'); } catch (e) {}
 const tqSave = () => { try { localStorage.setItem('pv_tq', JSON.stringify(tq.slice(-500))); } catch (e) {} };
-// Dzień pracy: śledzenie działa tylko od „Zaczynam dzień” do „Kończę pracę”, najpóźniej do 21:00.
+// Dzień pracy: śledzenie działa od otwarcia aplikacji (dzień zaczyna się sam – decyzja użytkownika 14.12) do „Kończę pracę”,
+// najpóźniej do 21:00. Po „Kończę pracę” kolejne otwarcie aplikacji (start strony albo powrót do niej) znów zaczyna dzień.
+// Po 21:00 dzień się nie zaczyna, bez komunikatu. Podwójnego dnia nie ma: najpierw sprawdzamy w bazie, czy dzień trwa,
+// a wyzwalacz pv_dzien_start i tak zamyka poprzedni otwarty dzień przy nowym wpisie.
 const end21 = start => { const d = new Date(start); d.setHours(21, 0, 0, 0); return d; };
 const dayOver = d => !d || Date.now() >= end21(d.start).getTime();
+let dayRetry = false;   // automatyczny start nie wyszedł z braku internetu – ponowimy co minutę
 async function loadDay() {
-  if (!tracked()) return;
+  if (!tracked() || loadDay.busy) return; loadDay.busy = true;
   try {
-    const { data, error } = await sb.from('dni_pracy').select('*').eq('user_id', ME.id).is('koniec', null).order('start', { ascending: false }).limit(1);
-    if (error) throw error; DAY = data[0] || null;
-    if (DAY && dayOver(DAY)) await endDay(true);
-  } catch (e) {}
-  updDayUI();
+    let ok = false;
+    try {
+      const { data, error } = await sb.from('dni_pracy').select('*').eq('user_id', ME.id).is('koniec', null).order('start', { ascending: false }).limit(1);
+      if (error) throw error; DAY = data[0] || null; ok = true;
+      if (DAY && dayOver(DAY)) await endDay(true);
+    } catch (e) { dayRetry = isNet(e); }
+    if (ok && !DAY) await startDay();
+    updDayUI();
+  } finally { loadDay.busy = false; }
 }
 async function startDay() {
-  if (new Date().getHours() >= 21) { msg('Po 21:00 śledzenie nie działa. Dzień zaczniesz jutro.', 4000); return; }
+  if (new Date().getHours() >= 21) { dayRetry = false; return; }   // po 21:00 bez dnia i bez komunikatu
   const { data, error } = await sb.from('dni_pracy').insert({}).select().single();
-  if (error) { msg(isNet(error) ? 'Do rozpoczęcia dnia potrzebny jest internet. Spróbuj za chwilę.' : 'Nie udało się rozpocząć dnia: ' + error.message, 4500); return; }
-  DAY = data; lastSent = null; updDayUI(); if (lastPos) trackPos(lastPos); msg('Dzień rozpoczęty – przełożony widzi Twoją trasę do „Kończę pracę” (najpóźniej 21:00).', 4500);
+  if (error) { dayRetry = isNet(error); return; }
+  dayRetry = false; DAY = data; lastSent = null; updDayUI(); if (lastPos) trackPos(lastPos);
   startGps(false);
 }
 async function endDay(auto) {
@@ -1246,22 +1254,24 @@ async function endDay(auto) {
   const koniec = auto ? end21(d.start) : new Date();
   const { error } = await sb.from('dni_pracy').update({ koniec: koniec.toISOString(), auto: !!auto }).eq('id', d.id);
   if (error && !auto) { msg(isNet(error) ? 'Do zakończenia dnia potrzebny jest internet. Spróbuj za chwilę.' : 'Nie udało się zakończyć dnia: ' + error.message, 4500); return; }
-  DAY = null; updDayUI(); if (!auto) msg('Koniec pracy – śledzenie wyłączone.');
+  DAY = null; updDayUI(); if (!auto) msg('Koniec pracy.');
 }
-setInterval(() => { if (DAY && dayOver(DAY)) endDay(true); }, 60000);
+setInterval(() => {
+  if (DAY && dayOver(DAY)) endDay(true);
+  else if (!DAY && dayRetry && document.visibilityState === 'visible') loadDay();
+}, 60000);
 function updDayUI() {
-  const b = $('daybtn'); b.hidden = !tracked();
-  if (tracked()) {
-    b.className = 'daybtn' + (DAY ? ' on' : '');
-    b.innerHTML = DAY ? `<b>Kończę pracę</b><small>W pracy od ${new Date(DAY.start).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}, śledzenie włączone</small>`
-                      : `<b>Zaczynam dzień</b><small>Włącza udostępnianie lokalizacji przełożonemu (do 21:00)</small>`;
+  const b = $('daybtn'); b.hidden = !tracked() || !DAY;   // przycisk „Zaczynam dzień” usunięty (14.12) – zostaje tylko „Kończę pracę”
+  if (tracked() && DAY) {
+    b.className = 'daybtn on';
+    b.innerHTML = `<b>Kończę pracę</b><small>W pracy od ${new Date(DAY.start).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</small>`;
   }
   updTrackInfo(); renderStats();
 }
-$('daybtn').onclick = () => DAY ? endDay(false) : startDay();
+$('daybtn').onclick = () => { if (DAY) endDay(false); };
 function trackPos(pos) {
   if (!tracked() || !DAY || dayOver(DAY)) return; const c = pos.coords; if (c.accuracy > 150) return;
-  const pt = { lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), dokladnosc: Math.round(c.accuracy), czas: new Date(pos.timestamp || Date.now()).toISOString() };
+  const pt = { lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6), dokladnosc: Math.round(c.accuracy), czas: new Date(Math.max(pos.timestamp || Date.now(), Date.parse(DAY.start) + 1000)).toISOString() };   // punkt sprzed startu dnia baza odrzuca (RLS) – liczymy go od startu
   const dt = lastSent ? Date.now() - lastSent.t : Infinity, dd = lastSent ? dist(lastSent, pt) : Infinity;
   if (!(dt > 300000 || (dt > 45000 && dd > 40))) return;   // co 5 min albo po przejechaniu 40 m (nie częściej niż co 45 s)
   lastSent = { ...pt, t: Date.now() }; tq.push(pt); tqSave(); flushTrack();
@@ -1276,12 +1286,10 @@ async function flushTrack() {
 }
 setInterval(flushTrack, 60000);
 function updTrackInfo() {
-  const el = $('trackinfo'); el.hidden = !tracked(); if (!tracked()) return;
-  el.className = 'trk ' + (!DAY ? '' : gpsState === 'ok' ? 'on' : gpsState === 'off' ? 'off' : '');
-  el.textContent = !DAY ? 'Śledzenie wyłączone – włącza się po „Zaczynam dzień”.'
-    : gpsState === 'off' ? 'Lokalizacja wyłączona – przełożony nie widzi Twojej trasy. Włącz ją w ustawieniach przeglądarki.'
-    : gpsState === 'ok' ? 'Udostępniasz lokalizację przełożonemu, gdy aplikacja jest otwarta' + (tq.length ? ' (czeka na wysłanie: ' + tq.length + ')' : '')
-    : 'Czekam na sygnał GPS…';
+  // 14.12: bez komunikatów o udostępnianiu lokalizacji (zgoda pracowników jest w umowie). Zostaje tylko ostrzeżenie,
+  // gdy w czasie pracy telefon odmawia lokalizacji – bez niego pozycje się nie zapisują, a pracownik nie wie dlaczego.
+  const el = $('trackinfo'), off = tracked() && !!DAY && gpsState === 'off'; el.hidden = !off; if (!off) return;
+  el.className = 'trk off'; el.textContent = 'Lokalizacja w telefonie jest wyłączona. Włącz ją w ustawieniach przeglądarki.';
 }
 
 // ---------- GPS ----------
@@ -2027,6 +2035,7 @@ async function start(fresh) {
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
   if ((await ensureSession()) === 'brak') { sessionLost(); return; }   // po uśpieniu: najpierw ważny token
+  loadDay();   // powrót do aplikacji = praca: dzień zaczyna się sam, jeśli nie trwa (14.12)
   try { await loadTeam(); } catch (e) {} reload(true, { adm: true });
 });
 (async () => {
