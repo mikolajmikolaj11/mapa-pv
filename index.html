@@ -113,7 +113,18 @@
   .lnk .ic{width:16px;height:16px}
   .lnk.red{color:#dc2626}
 
-  #list,#team{top:14%;display:none;flex-direction:column}
+  #list,#team,#szuk{top:14%;display:none;flex-direction:column}
+  #szuk{top:calc(8px + var(--top));bottom:auto;max-height:70%;border-radius:26px;margin:0 8px}
+  #szuk.open{display:flex}
+  #szul{list-style:none;margin:0;padding:0 8px 10px;overflow:auto;flex:1}
+  #szul li{display:flex;align-items:center;gap:12px;padding:11px 10px;border-radius:16px;cursor:pointer}
+  #szul li:active{background:var(--mist)}
+  #szul li .t{flex:1;min-width:0}
+  #szul li small{display:block;color:var(--mut);font-size:12px;margin-top:2px}
+  #szul li .dot{width:12px;height:12px;border-radius:50%;flex:none}
+  #szul li.empty{color:var(--mut);font-size:13px;cursor:default}
+  #szul li.szall{color:#0369a1;font-weight:650}
+  .szmark{width:26px;height:26px;border-radius:50%;border:4px solid #dc2626;background:rgba(220,38,38,.15);box-shadow:0 0 0 6px rgba(220,38,38,.2)}
   #list{top:30%}
   #list.open,#team.open{display:flex}
   .sheet header{padding:6px 64px 12px 18px;position:relative}
@@ -435,6 +446,7 @@
 <body>
 <!-- ikony (własne, liniowe, 24×24) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
   <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
@@ -515,6 +527,7 @@
 </div>
 
 <div class="dock glass">
+  <button id="szbtn" title="Szukaj adresu" aria-label="Szukaj adresu"><svg class="ic"><use href="#i-search"/></svg></button>
   <button id="addbtn" title="Dodaj pominięty dom" aria-label="Dodaj pominięty dom"><svg class="ic"><use href="#i-plus"/></svg></button>
   <button id="listbtn" title="Najbliższe domy" aria-label="Najbliższe domy"><svg class="ic"><use href="#i-list"/></svg></button>
   <button id="me" title="Moja pozycja" aria-label="Moja pozycja"><svg class="ic"><use href="#i-locate"/></svg></button>
@@ -597,6 +610,12 @@
   <ul id="ul"></ul>
 </div>
 
+<div id="szuk" class="sheet">
+  <header><div class="grab"></div><b>Szukaj adresu</b><small>Najpierw Twoje domy na mapie, potem cała Polska</small><button class="x" id="szclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <input class="srch" id="szq" type="search" enterkeyhint="search" autocomplete="off" placeholder="np. Tuczępy 10 albo Busko-Zdrój, Kościuszki 3"></header>
+  <ul id="szul"></ul>
+</div>
+
 <div id="team" class="sheet">
   <header><div class="grab"></div><b id="teamtitle">Zespół i tereny</b><small id="teamsub"></small><button class="x" id="teamclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
   <div id="teambody"></div>
@@ -625,6 +644,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121301"></script>
-<script src="app.js?v=2026121324"></script>
+<script src="app.js?v=2026121325"></script>
 </body>
 </html>
