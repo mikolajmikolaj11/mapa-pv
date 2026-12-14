@@ -1962,8 +1962,9 @@ $('exportbtn').onclick = async () => {
 const SZ_MIN_MS = 1500, SZ_DOBA = 100, SZ_KEY = 'pv_szuk_licznik';
 const szNorm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l').replace(/[^a-z0-9]+/g, ' ').trim();
 let szLast = 0, szMark = null;
+const szBezKodu = t => String(t || '').replace(/\b\d{2}\s*-\s*\d{3}\b/g, ' ').replace(/\s*,\s*(,\s*)+/g, ', ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s{2,}/g, ' ');   // kod pocztowy NN-NNN psuje wyszukiwanie – usuwamy
 function szLokalne(q) {
-  const tok = szNorm(q).split(' ').filter(Boolean); if (!tok.length) return [];
+  const tok = szNorm(szBezKodu(q)).split(' ').filter(Boolean); if (!tok.length) return [];
   const ref = map.getCenter(), out = [];
   for (const p of P) {
     const h = ' ' + szNorm([p.adres, p.miejscowosc, p.gmina].filter(Boolean).join(' ')) + ' ';
@@ -1989,11 +1990,11 @@ async function szUUG(q) {   // zwraca listę {nazwa, lat, lon} albo rzuca błąd
     const gm = j.length > 2 ? j[j.length - 1] : '';
     const nazwa = [v.street ? v.street + (v.number ? ' ' + v.number : '') : (v.number ? (v.city || '') + ' ' + v.number : ''), v.city].filter(Boolean)
       .filter((x, i, a) => !(i && a[0].startsWith(x))).join(', ') || v.city || q;
-    return { nazwa, opis: [d.type === 'city' ? 'miejscowość' : d.type === 'street' ? 'ulica' : '', gm && gm !== v.city ? 'gm. ' + gm : '', j[0] ? 'woj. ' + j[0] : ''].filter(Boolean).join(' · '), lat, lon };
+    return { nazwa, opis: [d.type === 'city' ? 'miejscowość' : d.type === 'street' ? 'ulica' : '', gm ? 'gm. ' + gm : '', j[0] ? 'woj. ' + j[0] : ''].filter(Boolean).join(' · '), lat, lon };
   }).filter(Boolean).slice(0, 8);
 }
 function szPokaz(lok, zew, stan) {
-  const q = $('szq').value.trim();
+  const q = szBezKodu($('szq').value);
   let h = lok.map(p => `<li data-id="${esc(p.id)}"><span class="dot" style="background:${(STAT[cat(p)] || STAT.nowe).color}"></span><div class="t"><div>${esc(title(p))}</div><small>${[p.gmina ? 'gm. ' + esc(p.gmina) : '', 'dom na mapie'].filter(Boolean).join(' · ')}</small></div></li>`).join('');
   if (q && !lok.length && !zew) h += `<li class="empty">${isAdmin() ? 'Brak takiego domu wśród domów wczytanych teraz na mapę.' : 'Brak domu z takim adresem wśród Twoich pinezek.'}</li>`;
   if (zew) h += zew.map((r, i) => `<li data-g="${i}"><svg class="ic"><use href="#i-pin"/></svg><div class="t"><div>${esc(r.nazwa)}</div><small>${esc(r.opis || 'adres')}</small></div></li>`).join('') ||
@@ -2005,12 +2006,12 @@ function szPokaz(lok, zew, stan) {
 function szOtworz() { closeSheets(); setAdd(false); $('szuk').classList.add('open'); szPokaz(szLokalne($('szq').value), null); setTimeout(() => $('szq').focus(), 50); }
 function szZamknij() { $('szuk').classList.remove('open'); $('szq').blur(); }
 async function szCalaPolska() {
-  const q = $('szq').value.trim(); if (q.length < 3 || szCalaPolska.busy === q) return;   // to samo zapytanie w toku – nie powtarzamy
+  const q = szBezKodu($('szq').value); if (q.length < 3 || szCalaPolska.busy === q) return;   // to samo zapytanie w toku – nie powtarzamy
   const lok = szLokalne(q);
   if (szCalaPolska.last && szCalaPolska.last.q === q) { szPokaz(lok, szCalaPolska.last.r); return; }   // już znalezione – bez ponownego zapytania
   szPokaz(lok, null, 'Szukam…'); szCalaPolska.busy = q;
-  try { const r = await szUUG(q); szCalaPolska.last = { q, r }; if ($('szq').value.trim() === q) szPokaz(lok, r); }
-  catch (e) { if ($('szq').value.trim() === q) szPokaz(lok, null, e.message); }
+  try { const r = await szUUG(q); szCalaPolska.last = { q, r }; if (szBezKodu($('szq').value) === q) szPokaz(lok, r); }
+  catch (e) { if (szBezKodu($('szq').value) === q) szPokaz(lok, null, e.message); }
   finally { szCalaPolska.busy = null; }
 }
 function szDoPunktu(r) {   // adres spoza pinezek: mapa do punktu + znacznik; jeśli w pobliżu jest pinezka – otwieramy jej kartę
