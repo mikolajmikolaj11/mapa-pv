@@ -1,6 +1,22 @@
 (function () {
 'use strict';
 const $ = id => document.getElementById(id);
+// Zgodność wersji (incydent 14.12): GitHub Pages ignoruje ?v= i zawsze podaje najnowszy app.js, a index.html bywa
+// z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
+// sprawdza znacznik wersji w index.html; gdy się różni – jedno przeładowanie z pominięciem pamięci podręcznej.
+// PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> w index.html = ?v= przy app.js.
+const WERSJA_APP = '2026121329';
+{
+  const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
+  if (!m || m.content !== WERSJA_APP) {
+    let n = 0; try { n = +sessionStorage.getItem(k) || 0; sessionStorage.setItem(k, n + 1); } catch (e) {}
+    if (n < 2) { location.replace(location.pathname + '?odswiez=' + Date.now()); return; }
+    const st = $('stats'); if (st) st.textContent = 'Aplikacja się zaktualizowała. Zamknij ją i otwórz ponownie.';
+    return;
+  }
+  try { sessionStorage.removeItem(k); } catch (e) {}
+  if (/[?&]odswiez=/.test(location.search)) history.replaceState(null, '', location.pathname);
+}
 const cfg = window.PV_CONFIG || {};
 const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
 const ic = (n, cls) => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${n}"/></svg>`;
@@ -2084,5 +2100,5 @@ document.addEventListener('visibilitychange', async () => {
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121309').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121310').catch(() => {});
 })();
