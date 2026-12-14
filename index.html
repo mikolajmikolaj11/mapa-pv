@@ -269,11 +269,6 @@
   #tool .r button.ico{flex:0 0 48px}
 
   /* dzień pracy */
-  .daybtn{display:block;width:100%;text-align:left;border:0;border-radius:18px;padding:12px 14px;margin:0 0 8px;background:#16a34a;color:#fff}
-  .daybtn b{display:block;font-size:16px}
-  .daybtn small{display:block;font-size:12px;opacity:.9;margin-top:2px}
-  .daybtn.on{background:#fff;color:#dc2626;border:2px solid #fecaca}
-  .daybtn.on small{color:var(--mut)}
   .chip.work{border:0;background:var(--ink);color:#fff;font-weight:700;cursor:pointer}
   .chip.work .ic{width:14px;height:14px}
   .chip.work.on{background:#dcfce7;color:#166534}
@@ -487,7 +482,6 @@
 
 <div class="panel glass" id="panel">
   <div class="who" id="who"></div>
-  <button class="daybtn" id="daybtn" hidden></button>
   <div class="trk" id="trackinfo" hidden></div>
   <details class="grp" id="filtgrp"><summary><span class="grp-t">Pokaż na mapie</span><small id="filtsum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="filters"></div></details>
   <details class="grp" id="cechygrp" hidden><summary><span class="grp-t">Cechy domu</span><small id="cechysum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="cechy"></div></details>
@@ -631,6 +625,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121301"></script>
-<script src="app.js?v=2026121323"></script>
+<script src="app.js?v=2026121324"></script>
 </body>
 </html>
