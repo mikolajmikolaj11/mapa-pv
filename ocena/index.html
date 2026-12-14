@@ -31,6 +31,11 @@
   .b small{display:block;font-weight:500;font-size:12px;opacity:.85;margin-top:2px}
   .pot{background:#15803d}.jest{background:#22c55e}.jukr{background:#4d7c0f}.nie{background:#6b7280}.nw{background:#d97706}
   .b.on{outline:4px solid #111827;outline-offset:2px}
+  /* partie arch_* (kalibracja „PV przed / po 04.2022”): pytanie i 5 odpowiedzi */
+  .pyt{display:none;font-size:15px;font-weight:700;margin:2px 2px 8px}
+  .arch .pyt{display:block}.arch #btnsO{display:none}#btnsA{display:none}.arch #btnsA{display:grid}
+  .aB{background:#1d4ed8}.aA{background:#7c3aed}.aT{background:#16a34a}.aN{background:#6b7280}.aX{background:#d97706}
+  .cap .c3{display:none}.arch .cap .c2{display:none}.arch .cap .c3{display:flex;justify-content:space-around;width:100%}
   .pow{display:none;margin-top:10px;padding:8px;border:2px dashed #4d7c0f;border-radius:12px;background:#f7fee7}
   .pow.vis{display:block}
   .pow .pt{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#3f6212;margin:0 2px 6px}
@@ -48,7 +53,7 @@
   #login button{width:100%;padding:12px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:700;margin-top:6px}
   #main{display:none}
   .small{font-size:13px;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer;padding:0}
-  @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}.pb{font-size:13px;padding:11px 2px}.pb small{display:none}}
+  @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw,.btns .aX{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}.pb{font-size:13px;padding:11px 2px}.pb small{display:none}}
 </style>
 </head>
 <body>
@@ -74,7 +79,7 @@
     <div class="bar"><div id="barfill"></div></div>
     <div class="card" id="card">
       <div class="imgs"><div id="img" role="img" aria-label="Zdjęcie lotnicze domu"></div></div>
-      <div class="cap"><span>Zbliżenie na dom</span><span>Okolica – dom na czerwono, jego budynki na żółto</span></div>
+      <div class="cap"><span class="c2">Zbliżenie na dom</span><span class="c2">Okolica – dom na czerwono, jego budynki na żółto</span><span class="c3"><span>B – przed 04.2022</span><span>A – od 04.2022</span><span>TERAZ</span></span></div>
       <div class="meta">
         <span class="now" id="nr"></span>
         <span class="tag" id="mapa"></span>
@@ -83,7 +88,15 @@
         <a id="gm" target="_blank" rel="noopener">Google Maps – satelita ↗</a>
         <span id="stan" style="color:var(--mut)"></span>
       </div>
-      <div class="btns">
+      <div class="pyt">Na którym najwcześniejszym zdjęciu widać panele na tej posesji?</div>
+      <div class="btns" id="btnsA">
+        <button class="b aB" data-a="B">Już na B<small>przed 04.2022 · klawisz 1</small></button>
+        <button class="b aA" data-a="A">Dopiero na A<small>klawisz 2</small></button>
+        <button class="b aT" data-a="teraz">Dopiero TERAZ<small>klawisz 3</small></button>
+        <button class="b aN" data-a="nie_widac">Nie widać paneli<small>na żadnym · klawisz 4</small></button>
+        <button class="b aX" data-a="nieczytelne">Nieczytelne<small>złe zdjęcie archiwalne · klawisz 5</small></button>
+      </div>
+      <div class="btns" id="btnsO">
         <button class="b pot" data-k="pot">⭐ Jest PV + potencjał<small>klawisz 1</small></button>
         <button class="b jest" data-k="jest">☀️ Jest PV<small>klawisz 2</small></button>
         <button class="b jukr" data-k="jukr">Jest PV, ukryj<small>klawisz 3</small></button>
@@ -105,8 +118,10 @@
         <button id="first">Pierwszy nieoceniony</button>
       </div>
     </div>
-    <p class="help">Oceniasz <b>posesję domu obrysowanego na czerwono</b>: sam dom, jego budynki (na żółto) i grunt przy nim. „Jest PV”, jeśli panele są na którymkolwiek z nich lub na ziemi tej posesji. Panele tylko u sąsiada albo kolektory słoneczne do wody to „Nie ma PV”. „Potencjał” i „ukryj” to Twój wybór sprzedażowy – działa tylko u Ciebie i nie wpływa na naukę modelu. Po „Jest PV, ukryj” możesz jednym kliknięciem podać powód (nowy / ładny dom, gospodarstwo rolne, duża instalacja, inne) – nie musisz, możesz od razu oceniać dalej. Gdy zdjęcie nie wystarcza, zajrzyj do Street View albo kliknij „Nie wiem”. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
-      <br><button class="small" id="logout">Wyloguj</button></p>
+    <p class="help" id="helpA" style="display:none">Trzy zdjęcia tej samej posesji, od najstarszego: <b>B</b> (ostatni nalot przed kwietniem 2022), <b>A</b> (pierwszy nalot od kwietnia 2022) i <b>TERAZ</b>. Daty nalotów są nad zdjęciami. Wskaż <b>najwcześniejsze</b> zdjęcie, na którym widać panele na domu obrysowanym na czerwono, jego budynkach (na żółto) albo na ziemi tej posesji. Panele tylko u sąsiada albo kolektory do wody to „Nie widać paneli”. „Nieczytelne”, gdy zdjęcie archiwalne jest zamazane, w chmurze lub cieniu albo przesunięte i nie da się rozstrzygnąć. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).</p>
+    <p class="help" id="helpO">Oceniasz <b>posesję domu obrysowanego na czerwono</b>: sam dom, jego budynki (na żółto) i grunt przy nim. „Jest PV”, jeśli panele są na którymkolwiek z nich lub na ziemi tej posesji. Panele tylko u sąsiada albo kolektory słoneczne do wody to „Nie ma PV”. „Potencjał” i „ukryj” to Twój wybór sprzedażowy – działa tylko u Ciebie i nie wpływa na naukę modelu. Po „Jest PV, ukryj” możesz jednym kliknięciem podać powód (nowy / ładny dom, gospodarstwo rolne, duża instalacja, inne) – nie musisz, możesz od razu oceniać dalej. Gdy zdjęcie nie wystarcza, zajrzyj do Street View albo kliknij „Nie wiem”. Oceny zapisują się same (bez internetu czekają w telefonie i wysyłają się później).
+      </p>
+    <p class="help"><button class="small" id="logout">Wyloguj</button></p>
   </div>
 </div>
 <div id="msg"></div>
@@ -122,6 +137,13 @@ const LBL = { pot: 'Jest PV + potencjał', jest: 'Jest PV', jukr: 'Jest PV, ukry
 const POW = { nowy_dom: 'nowy / ładny dom', gospodarstwo: 'gospodarstwo rolne', duza_instalacja: 'duża instalacja', inne: 'inne' };
 const POWK = { '6': 'nowy_dom', '7': 'gospodarstwo', '8': 'duza_instalacja', '9': 'inne' };
 let powId = null;   // dom, który właśnie dostał „Jest PV, ukryj” – pasek powodu dotyczy go, dopóki nie ocenisz następnego
+// Partie arch_* (kalibracja „PV przed / po 04.2022”, sql/18_ocena_archiwum.sql): odpowiedź w kolumnie archiwum,
+// o wypełniane zgodnie z nią (baza to sprawdza), bez wyboru sprzedażowego i powodu.
+const KA = { B: 'jest', A: 'jest', teraz: 'jest', nie_widac: 'nie', nieczytelne: 'nw' };
+const LBLA = { B: 'już na B (przed 04.2022)', A: 'dopiero na A', teraz: 'dopiero TERAZ', nie_widac: 'nie widać paneli', nieczytelne: 'nieczytelne' };
+const AK = ['B', 'A', 'teraz', 'nie_widac', 'nieczytelne'];
+const isArch = p => typeof p === 'string' && p.startsWith('arch_');
+const archOk = r => !isArch(r.partia) || (KA[r.archiwum] && KA[r.archiwum] === r.o && !r.s);   // zapis, który baza przyjmie
 const keyOf = v => v ? (v.o === 'jest' ? (v.s === 'potencjal' ? 'pot' : v.s === 'ukryj' ? 'jukr' : 'jest') : v.o) : null;
 let P = '', L = [], O = {}, URLS = {}, view = [], pos = 0;
 let PARTS = [], ILE = null, pokazZak = false;   // ILE: {partia: [domy, oceny]} – null = nie udało się policzyć (pokazujemy wszystkie)
@@ -145,23 +167,25 @@ function render() {
   $('img').style.backgroundImage = imgUrl(s) ? `url("${imgUrl(s)}")` : 'none';
   $('img').style.backgroundPosition = '0 ' + (s.si * 100 / 9) + '%';
   $('nr').textContent = `Dom ${pos + 1} / ${view.length}`;
+  const arch = isArch(P);
+  $('card').classList.toggle('arch', arch); $('helpA').style.display = arch ? '' : 'none'; $('helpO').style.display = arch ? 'none' : '';
   const egz = s.grupa === 'egzamin' || s.grupa === 'progowa';   // egzamin i partia progowa: bez podpowiedzi, czy dom jest na mapie (ocena „na ślepo”)
-  $('mapa').textContent = egz ? (s.grupa === 'progowa' ? 'partia progowa – losowy dom' : 'egzamin – losowy dom') : s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
-  $('mapa').classList.toggle('off', !egz && !s.na_mapie);
+  $('mapa').textContent = arch ? 'kalibracja – zdjęcia archiwalne' : egz ? (s.grupa === 'progowa' ? 'partia progowa – losowy dom' : 'egzamin – losowy dom') : s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
+  $('mapa').classList.toggle('off', !arch && !egz && !s.na_mapie);
   $('warstwa').textContent = s.miejscowosc || '–'; $('adr').textContent = s.adres || '(bez adresu)';
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}`;
   $('gm').href = `https://www.google.com/maps/@${s.lat},${s.lon},60m/data=!3m1!1e3`;
-  const kk = keyOf(O[s.id]);
-  $('stan').textContent = kk ? 'Twoja ocena: ' + LBL[kk] : 'jeszcze nieoceniony';
+  const kk = arch ? (O[s.id] && O[s.id].archiwum) || null : keyOf(O[s.id]);
+  $('stan').textContent = kk ? 'Twoja ocena: ' + (arch ? LBLA[kk] : LBL[kk]) : 'jeszcze nieoceniony';
   if (kk === 'jukr' && O[s.id].powod) $('stan').textContent += ' (' + POW[O[s.id].powod] + ')';
-  document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', b.dataset.k === kk));
+  document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', (arch ? b.dataset.a : b.dataset.k) === kk));
   renderPow(s);
   preload(pos);
 }
 
 // Pasek powodu: dla bieżącego domu, jeśli ma „Jest PV, ukryj”; inaczej dla domu ocenionego przed chwilą
 function powCel(s) {
-  if (P.startsWith('pot_wyb')) return null;   // partie pot_wyb*: bez pytania o powód (zgoda 3.12.2026)
+  if (P.startsWith('pot_wyb') || isArch(P)) return null;   // partie pot_wyb* (zgoda 3.12.2026) i arch_*: bez pytania o powód
   if (s && keyOf(O[s.id]) === 'jukr') return s;
   if (powId && keyOf(O[powId]) === 'jukr') return L.find(x => x.id === powId) || null;
   return null;
@@ -188,7 +212,9 @@ function setPowod(p) {
 
 async function send(r) {
   const powod = r.s === 'ukryj' ? (r.powod || null) : null;
-  const { error } = await sb.from('ocena_oceny').upsert({ partia: r.partia, id: r.id, o: r.o, s: r.s, powod, czas: r.czas }, { onConflict: 'partia,id' });
+  const row = { partia: r.partia, id: r.id, o: r.o, s: r.s, powod, czas: r.czas };
+  if (isArch(r.partia)) row.archiwum = r.archiwum;   // kolumna tylko w partiach arch_* – zwykłe zapisy bez zmian
+  const { error } = await sb.from('ocena_oceny').upsert(row, { onConflict: 'partia,id' });
   if (error) throw error;
 }
 // Wszystkie wysyłki po kolei (ocena, potem jej powód) – starszy zapis nie nadpisze nowszego
@@ -212,6 +238,9 @@ function flush() {
     let q = queue();
     while (q.length) {
       const r = q[0];
+      // ocena partii arch_* bez odpowiedzi archiwalnej (np. ze starej wersji strony) – baza jej nie przyjmie;
+      // usuwamy ją z kolejki, żeby nie blokowała wysyłki pozostałych ocen
+      if (!archOk(r)) { q = queue().filter(x => !sameRow(x, r)); setQueue(q); if (r.partia === P) delete O[r.id]; msg('Jedna ocena ze starej wersji strony pominięta – oceń ten dom jeszcze raz.', 5000); continue; }
       try { await send(r); } catch (e) { break; }
       q = queue().filter(x => !sameRow(x, r)); setQueue(q);
     }
@@ -222,7 +251,9 @@ setInterval(flush, 15000); window.addEventListener('online', flush);
 
 async function rate(k) {
   const s = view[pos]; if (!s) return;
-  const r = { partia: P, id: s.id, o: K[k].o, s: K[k].s, powod: null, czas: new Date().toISOString() };   // nowa ocena czyści powód
+  if (isArch(P) !== AK.includes(k)) return;   // w partii arch_* tylko 5 odpowiedzi archiwalnych, w zwykłej – zwykłe przyciski
+  const r = isArch(P) ? { partia: P, id: s.id, o: KA[k], s: null, powod: null, archiwum: k, czas: new Date().toISOString() }
+    : { partia: P, id: s.id, o: K[k].o, s: K[k].s, powod: null, czas: new Date().toISOString() };   // nowa ocena czyści powód
   O[s.id] = r;
   powId = k === 'jukr' ? s.id : null;
   const next = view.findIndex((x, i) => i > pos && !O[x.id]);
@@ -244,17 +275,17 @@ async function loadPartia(p) {
   L = rows; O = {}; powId = null;
   from = 0;
   for (;;) {
-    const { data, error } = await sb.from('ocena_oceny').select('id,o,s,powod').eq('partia', p).range(from, from + 999);
+    const { data, error } = await sb.from('ocena_oceny').select(isArch(p) ? 'id,o,s,powod,archiwum' : 'id,o,s,powod').eq('partia', p).range(from, from + 999);
     if (error) throw error; data.forEach(r => O[r.id] = r); if (data.length < 1000) break; from += 1000;
   }
-  queue().filter(r => r.partia === p).forEach(r => O[r.id] = r);   // oceny jeszcze niewysłane
+  queue().filter(r => r.partia === p && archOk(r)).forEach(r => O[r.id] = r);   // oceny jeszcze niewysłane
   const sps = [...new Set(L.map(s => s.sp))].map(sp => `${p}/s${String(sp).padStart(3, '0')}.jpg`);
   const { data: su, error: se } = await sb.storage.from('ocena').createSignedUrls(sps, 60 * 60 * 12);
   if (se) throw se;
   URLS = {}; su.forEach(x => { if (x.signedUrl) URLS[x.path.split('/').pop()] = x.signedUrl; });
   const f = $('filtr'); f.innerHTML = '<option value="">Wszystkie miejscowości</option>';
   const nm = L.filter(s => s.na_mapie).length;
-  if (!L.some(s => s.grupa === 'egzamin' || s.grupa === 'progowa')) f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
+  if (!isArch(p) && !L.some(s => s.grupa === 'egzamin' || s.grupa === 'progowa')) f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
   [...new Set(L.map(s => s.miejscowosc || ''))].sort((a, b) => a.localeCompare(b, 'pl')).forEach(w => {
     const o = document.createElement('option'); o.value = w; o.textContent = (w || '–') + ' (' + L.filter(s => (s.miejscowosc || '') === w).length + ')'; f.appendChild(o);
   });
@@ -320,7 +351,7 @@ $('loginbtn').onclick = async () => {
 };
 $('pass').addEventListener('keydown', e => { if (e.key === 'Enter') $('loginbtn').click(); });
 $('logout').onclick = async () => { await sb.auth.signOut(); location.reload(); };
-document.querySelectorAll('.b').forEach(b => b.onclick = () => rate(b.dataset.k));
+document.querySelectorAll('.b').forEach(b => b.onclick = () => rate(b.dataset.a || b.dataset.k));
 document.querySelectorAll('.pb').forEach(b => b.onclick = () => setPowod(b.dataset.p));
 $('powx').onclick = () => { powId = null; render(); };
 $('prev').onclick = () => { pos--; render(); };
@@ -332,7 +363,8 @@ $('zak').onclick = () => { pokazZak = !pokazZak; listaPartii(); };
 document.addEventListener('keydown', e => {
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
-  if (k === '1') rate('pot'); else if (k === '2') rate('jest'); else if (k === '3') rate('jukr');
+  if (isArch(P) && k >= '1' && k <= '5' && k.length === 1) rate(AK[+k - 1]);
+  else if (k === '1') rate('pot'); else if (k === '2') rate('jest'); else if (k === '3') rate('jukr');
   else if (k === '4') rate('nie'); else if (k === '5') rate('nw');
   else if (POWK[k]) setPowod(POWK[k]);
   else if (k === 'arrowleft') { pos--; render(); } else if (k === 'arrowright') { pos++; render(); }
