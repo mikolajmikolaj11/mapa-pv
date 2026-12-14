@@ -1234,10 +1234,10 @@ async function loadDay() {
   updDayUI();
 }
 async function startDay() {
-  if (new Date().getHours() >= 21) { msg('Po 21:00 śledzenie nie działa. Dzień zaczniesz jutro.', 4000); return; }
+  if (new Date().getHours() >= 21) { msg('Po 21:00 nie można rozpocząć dnia. Dzień zaczniesz jutro.', 4000); return; }
   const { data, error } = await sb.from('dni_pracy').insert({}).select().single();
   if (error) { msg(isNet(error) ? 'Do rozpoczęcia dnia potrzebny jest internet. Spróbuj za chwilę.' : 'Nie udało się rozpocząć dnia: ' + error.message, 4500); return; }
-  DAY = data; lastSent = null; updDayUI(); if (lastPos) trackPos(lastPos); msg('Dzień rozpoczęty – przełożony widzi Twoją trasę do „Kończę pracę” (najpóźniej 21:00).', 4500);
+  DAY = data; lastSent = null; updDayUI(); if (lastPos) trackPos(lastPos); msg('Dzień rozpoczęty.');
   startGps(false);
 }
 async function endDay(auto) {
@@ -1246,15 +1246,15 @@ async function endDay(auto) {
   const koniec = auto ? end21(d.start) : new Date();
   const { error } = await sb.from('dni_pracy').update({ koniec: koniec.toISOString(), auto: !!auto }).eq('id', d.id);
   if (error && !auto) { msg(isNet(error) ? 'Do zakończenia dnia potrzebny jest internet. Spróbuj za chwilę.' : 'Nie udało się zakończyć dnia: ' + error.message, 4500); return; }
-  DAY = null; updDayUI(); if (!auto) msg('Koniec pracy – śledzenie wyłączone.');
+  DAY = null; updDayUI(); if (!auto) msg('Koniec pracy.');
 }
 setInterval(() => { if (DAY && dayOver(DAY)) endDay(true); }, 60000);
 function updDayUI() {
   const b = $('daybtn'); b.hidden = !tracked();
   if (tracked()) {
     b.className = 'daybtn' + (DAY ? ' on' : '');
-    b.innerHTML = DAY ? `<b>Kończę pracę</b><small>W pracy od ${new Date(DAY.start).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}, śledzenie włączone</small>`
-                      : `<b>Zaczynam dzień</b><small>Włącza udostępnianie lokalizacji przełożonemu (do 21:00)</small>`;
+    b.innerHTML = DAY ? `<b>Kończę pracę</b><small>W pracy od ${new Date(DAY.start).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</small>`
+                      : `<b>Zaczynam dzień</b><small>Dzień pracy kończy się sam o 21:00</small>`;
   }
   updTrackInfo(); renderStats();
 }
@@ -1276,12 +1276,10 @@ async function flushTrack() {
 }
 setInterval(flushTrack, 60000);
 function updTrackInfo() {
-  const el = $('trackinfo'); el.hidden = !tracked(); if (!tracked()) return;
-  el.className = 'trk ' + (!DAY ? '' : gpsState === 'ok' ? 'on' : gpsState === 'off' ? 'off' : '');
-  el.textContent = !DAY ? 'Śledzenie wyłączone – włącza się po „Zaczynam dzień”.'
-    : gpsState === 'off' ? 'Lokalizacja wyłączona – przełożony nie widzi Twojej trasy. Włącz ją w ustawieniach przeglądarki.'
-    : gpsState === 'ok' ? 'Udostępniasz lokalizację przełożonemu, gdy aplikacja jest otwarta' + (tq.length ? ' (czeka na wysłanie: ' + tq.length + ')' : '')
-    : 'Czekam na sygnał GPS…';
+  // 14.12: bez komunikatów o udostępnianiu lokalizacji (zgoda pracowników jest w umowie). Zostaje tylko ostrzeżenie,
+  // gdy w czasie pracy telefon odmawia lokalizacji – bez niego pozycje się nie zapisują, a pracownik nie wie dlaczego.
+  const el = $('trackinfo'), off = tracked() && !!DAY && gpsState === 'off'; el.hidden = !off; if (!off) return;
+  el.className = 'trk off'; el.textContent = 'Lokalizacja w telefonie jest wyłączona. Włącz ją w ustawieniach przeglądarki.';
 }
 
 // ---------- GPS ----------
