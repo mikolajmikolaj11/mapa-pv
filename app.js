@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121329';
+const WERSJA_APP = '2026121601';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -521,29 +521,49 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 // Dane z osobnej tabeli pin_cechy (zapis tylko narzędziem administratora, odczyt jak pins – RLS), pobierane funkcją
 // pv_cechy(id[]) WYŁĄCZNIE gdy któryś filtr cech jest włączony i tylko dla domów już wczytanych do telefonu.
 // Przy wszystkich przełącznikach wyłączonych aplikacja nie wysyła żadnego zapytania i działa jak dotąd.
-// Każda cecha ma dwa przełączniki: włączony jeden – pokazujemy tylko tę klasę; oba albo żaden – cecha nie filtruje.
+// Każda cecha ma przełącznik na każdą klasę (2, a wielkość miejscowości 5): włączone niektóre – pokazujemy tylko te
+// klasy; wszystkie albo żaden – cecha nie filtruje.
+// Okolica (16.12.2026, sql/20): „Przy głównej drodze” (≤ 50 m od drogi klasy OSM motorway/trunk/primary/secondary)
+// i „Wielkość miejscowości” (GUS NSP 2021) – te same dane pv_cechy (kolumny w, m).
 // Domy bez danych przy działającym filtrze są ukryte (licznik „bez danych”), chyba że włączono „Pokazuj bez danych”.
 // Błąd pobrania (np. brak internetu) NIGDY nie ukrywa domów – filtr wtedy nie działa i mówi to wskaźnik na górze.
+// o – napisy przełączników, ko – krótko (wskaźnik na górze, trasa), kz – przedrostek, gdy wybrano kilka klas, h – podpowiedź.
 const CECHY = [
-  { k: 'rok', i: 0, t: 'Instalacja', a: 'przed 04.2022', b: 'po 04.2022', ka: 'przed 04.2022', kb: 'po 04.2022' },
-  { k: 'panele', i: 1, t: 'Wielkość instalacji', a: 'mała (≤10 pan.)', b: 'duża (>10 pan.)', ka: 'mała inst.', kb: 'duża inst.' },
-  { k: 'dom', i: 2, t: 'Dom (obrys budynku)', a: 'mały (≤120 m²)', b: 'duży (>120 m²)', ka: 'mały dom', kb: 'duży dom' }
+  { k: 'rok', i: 0, t: 'Instalacja', o: ['przed 04.2022', 'po 04.2022'], ko: ['przed 04.2022', 'po 04.2022'] },
+  { k: 'panele', i: 1, t: 'Wielkość instalacji', o: ['mała (≤10 pan.)', 'duża (>10 pan.)'], ko: ['mała inst.', 'duża inst.'] },
+  { k: 'dom', i: 2, t: 'Dom (obrys budynku)', o: ['mały (≤120 m²)', 'duży (>120 m²)'], ko: ['mały dom', 'duży dom'] },
+  { k: 'droga', i: 3, t: 'Przy głównej drodze (do 50 m)', o: ['tak', 'nie'], ko: ['przy drodze', 'z dala od drogi'] },
+  { k: 'miejscowosc', i: 4, t: 'Wielkość miejscowości (mieszkańców)', o: ['do 5 tys.', '5–10 tys.', '10–20 tys.', '20–50 tys.', 'ponad 50 tys.'],
+    ko: ['<5 tys.', '5–10 tys.', '10–20 tys.', '20–50 tys.', '>50 tys.'], kz: 'miejsc.',
+    h: 'Wg spisu GUS 2021. Duże wsie podmiejskie bywają w grupie 5–10 tys.' }
 ];
 const CFK = 'pv_cechy_f';
-let CF = { bez: false }; for (const f of CECHY) CF[f.k] = { a: false, b: false };
-try { const s = JSON.parse(localStorage.getItem(CFK) || 'null'); if (s) for (const k in CF) if (k in s) CF[k] = s[k]; } catch (e) {}
-const CD = new Map(), CASK = new Set();   // CD: id → [rok, panele, dom] (1 = pierwsza klasa, 2 = druga, 0 = brak); CASK – o te id już pytaliśmy
+const cfPuste = () => { const c = { bez: false }; for (const f of CECHY) c[f.k] = f.o.map(() => false); return c; };
+let CF = cfPuste();
+try {   // zapis z telefonu; dawny format {a, b} (do wersji 2026121329) zamieniany na listę [a, b]
+  const s = JSON.parse(localStorage.getItem(CFK) || 'null');
+  if (s) {
+    if (typeof s.bez === 'boolean') CF.bez = s.bez;
+    for (const f of CECHY) {
+      const v = s[f.k], a = Array.isArray(v) ? v : v && typeof v === 'object' ? [v.a, v.b] : null;
+      if (a && a.length === f.o.length) CF[f.k] = a.map(Boolean);
+    }
+  }
+} catch (e) {}
+const CD = new Map(), CASK = new Set();   // CD: id → [rok, panele, dom, droga, miejscowość] (1 = pierwsza klasa, 2 = druga…, 0 = brak); CASK – o te id już pytaliśmy
 let CERR = null, CBUSY = false;
 // config.js: cechy: ['dom'] – grupy, które mają już dane w bazie (tylko je pokazujemy; brak pola – sekcji nie ma).
+// 'droga' i 'miejscowosc' dopisujemy do config.js dopiero po wgraniu danych okolicy (inaczej wszystko „bez danych”).
 // Etap 1 (13.12.2026): tylko 'dom'; 'rok' i 'panele' dopisujemy po wgraniu ich danych.
 const cechyGr = () => CECHY.filter(f => Array.isArray(cfg.cechy) && cfg.cechy.includes(f.k));
 const cechyWidoczne = () => cechyGr().length > 0;
-const cfOn = f => CF[f.k].a !== CF[f.k].b;  // dokładnie jeden przełącznik włączony
+const cfIle = f => CF[f.k].filter(Boolean).length;
+const cfOn = f => { const n = cfIle(f); return n > 0 && n < f.o.length; };  // włączone niektóre klasy (nie żadna i nie wszystkie)
 const cechyAkt = () => cechyGr().filter(cfOn);
 function cechyOk(p) {   // true – dom przechodzi filtr cech
   const act = cechyAkt(); if (!act.length || !CASK.has(p.id)) return true;   // jeszcze nie wiemy – nie ukrywamy
   const d = CD.get(p.id);
-  for (const f of act) { const v = d ? d[f.i] : 0; if (!v) { if (!CF.bez) return false; } else if (v !== (CF[f.k].a ? 1 : 2)) return false; }
+  for (const f of act) { const v = d ? d[f.i] : 0; if (!v) { if (!CF.bez) return false; } else if (!CF[f.k][v - 1]) return false; }
   return true;
 }
 const bezDanych = p => { const d = CD.get(p.id); return CASK.has(p.id) && cechyAkt().some(f => !(d && d[f.i])); };
@@ -558,7 +578,7 @@ async function fetchCechy(ids) {   // ids – domy, o które jeszcze nie pytali�
       const part = parts[k++];
       const { data, error } = await sb.rpc('pv_cechy', { p_ids: part }); if (error) throw error;
       if (data.length > part.length) throw new Error('pv_cechy: więcej wierszy niż domów');
-      for (const r of data) CD.set(r.i, [r.r || 0, r.p || 0, r.d || 0]);
+      for (const r of data) CD.set(r.i, [r.r || 0, r.p || 0, r.d || 0, r.w || 0, r.m || 0]);
       for (const id of part) CASK.add(id);
     }
   }));
@@ -571,31 +591,44 @@ async function ensureCechy() {   // po wczytaniu pinezek i po włączeniu filtra
   catch (e) { CERR = e.message || String(e); }
   finally { CBUSY = false; render(); if (ensureCechy.again) { ensureCechy.again = false; ensureCechy(); } }
 }
-const cechyOpis = () => cechyAkt().map(f => CF[f.k].a ? f.ka : f.kb).join(' · ');
+const cechyOpis = () => cechyAkt().map(f => {
+  const sel = f.o.map((_, j) => j).filter(j => CF[f.k][j]);
+  return sel.length === 1 && !f.kz ? f.ko[sel[0]] : (f.kz ? f.kz + ' ' : '') + sel.map(j => f.ko[j]).join(', ');
+}).join(' · ');
+// Linijka w karcie domu: okolica, jeśli jej klasy są już w telefonie (pobrane przy działającym filtrze cech).
+// Nazwa miejscowości – z adresu pinezki (pins.miejscowosc), nie nazwa statystyczna GUS (uwaga kontrolera 15.12).
+function okolicaKarta(p) {
+  const d = CD.get(p.id); if (!d) return '';
+  const g = new Set(cechyGr().map(f => f.k)), out = [];
+  if (g.has('droga') && d[3]) out.push(d[3] === 1 ? 'przy głównej drodze' : '');
+  if (g.has('miejscowosc') && d[4]) out.push((p.miejscowosc ? p.miejscowosc + ': ' : 'miejscowość ') + CECHY[4].ko[d[4] - 1] + ' mieszk.');
+  return out.filter(Boolean).join(', ');
+}
 function renderCechy() {
   const g = $('cechygrp'); g.hidden = !cechyWidoczne(); if (g.hidden) return;
   const act = cechyAkt(); g.classList.toggle('on', !!act.length);
   $('cechysum').textContent = act.length ? `działa: ${act.length}` : 'wyłączone';
   const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on);
   const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = act.length ? vis.filter(bezDanych).length : 0;
-  const sw = (f, s) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${s}" ${CF[f.k][s] ? 'checked' : ''}>${f[s]}</label>`;
-  $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${sw(f, 'a')}${sw(f, 'b')}</div>`).join('') +
+  const sw = (f, j) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${j}" ${CF[f.k][j] ? 'checked' : ''}>${f.o[j]}</label>`;
+  $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${f.o.map((_, j) => sw(f, j)).join('')}</div>` +
+    (f.h ? `<div class="cf-info">${f.h}</div>` : '')).join('') +
     (act.length ? `<label class="tog"><input type="checkbox" class="sw" data-cf="bez" ${CF.bez ? 'checked' : ''}>Pokazuj też domy bez danych</label>` +
       (CERR ? `<div class="cf-info err">Nie udało się pobrać cech (${esc(CERR)}). Filtr nie działa – widać wszystkie domy.</div>`
         : CBUSY ? '<div class="cf-info">Wczytuję cechy domów…</div>'
         : `<div class="cf-info">Ukryte przez cechy: <b>${ukr}</b>${bez ? `, w tym bez danych: <b>${bez}</b>${CF.bez ? ' (pokazane)' : ''}` : ''}${viewMode() ? ' (we wczytanym obszarze)' : ''}.</div>`) +
       '<button class="cf-off" data-cf-off>Wyłącz filtry cech</button>'
-      : '<div class="cf-info">Włącz jeden przełącznik, żeby zostawić na mapie tylko takie domy. Oba wyłączone – wszystkie domy.</div>');
+      : '<div class="cf-info">Włącz przełącznik, żeby zostawić na mapie tylko takie domy. Wszystkie wyłączone (albo wszystkie włączone) – wszystkie domy.</div>');
 }
 $('cechy').addEventListener('change', e => {
   const k = e.target.dataset.cf; if (!k) return;
-  if (k === 'bez') CF.bez = e.target.checked; else CF[k][e.target.dataset.cs] = e.target.checked;
+  if (k === 'bez') CF.bez = e.target.checked; else CF[k][+e.target.dataset.cs] = e.target.checked;
   try { localStorage.setItem(CFK, JSON.stringify(CF)); } catch (_) {}
   render(); ensureCechy();
 });
 $('cechy').addEventListener('click', e => {
   if (!e.target.closest('[data-cf-off]')) return;
-  for (const f of CECHY) CF[f.k] = { a: false, b: false };
+  for (const f of CECHY) CF[f.k] = f.o.map(() => false);
   try { localStorage.setItem(CFK, JSON.stringify(CF)); } catch (_) {}
   render(); msg('Filtry cech wyłączone – widać wszystkie domy.');
 });
@@ -1046,7 +1079,7 @@ function open(p) {
   renderKlient(p);
   const adm = isAdmin() && ADM[p.id];
   const admTxt = adm && adm.status ? 'Twój status: ' + (adm.status === 'potencjal' ? 'Potencjał' : 'Ukryta') : '';
-  $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
+  $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', okolicaKarta(p), me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
   $('nav').href = navUrl(p);
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
