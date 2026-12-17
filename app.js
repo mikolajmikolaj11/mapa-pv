@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121703';
+const WERSJA_APP = '2026121705';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -70,10 +70,12 @@ const STAT = {
   umowa:    { label: 'Umowa',                 short: 'Umowy',     color: '#2563eb', on: true, icon: 'deal',  big: true },
   potencjal:{ label: 'Potencjał',             short: 'Potencjał', color: '#db2777', on: true, icon: 'star',  big: true, who: 'admin' },
   nie:      { label: 'Nie zainteresowany',    color: '#dc2626', on: false, icon: 'no' },
+  // BZK/BIK (17.12.2026): brak zdolności kredytowej albo wpis w BIK – z obowiązkową notatką; brązowy, ikona karty
+  bzk:      { label: 'BZK/BIK',               short: 'BZK/BIK',   color: '#92400e', on: true, icon: 'bzk' },
   usun:     { label: 'Usunięte (tylko u mnie)', color: '#374151', on: false, who: 'admin' }
 };
 const forMe = k => !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
-const TILES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie'];   // kolejność na karcie domu
+const TILES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];   // kolejność na karcie domu
 try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
@@ -90,12 +92,23 @@ L.control.zoom({ position: 'bottomleft' }).addTo(map);
 const ORTO = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:2180';
 const Orto = L.TileLayer.extend({ getTileUrl: c => `${ORTO}&TILEMATRIX=EPSG:2180:${c.z + 2}&TILEROW=${c.y}&TILECOL=${c.x}` });
 const orto = new Orto('', { tileSize: 512, maxNativeZoom: 14, maxZoom: 15, attribution: 'Ortofotomapa, adresy, granice © GUGiK' }).addTo(map);
-const addr = L.tileLayer.wms('https://mapy.geoportal.gov.pl/wss/ext/KrajowaIntegracjaNumeracjiAdresowej', {
-  layers: 'A08_Ulice_Linie,A07_Punkty_adresowe', format: 'image/png', transparent: true, version: '1.1.1',
-  tileSize: 512, minZoom: 11, maxZoom: 15, zIndex: 5 });
-try { $('addrLayer').checked = localStorage.getItem('pv_addr') !== '0'; } catch (e) {}
-if ($('addrLayer').checked) addr.addTo(map);
-$('addrLayer').onchange = e => { e.target.checked ? addr.addTo(map) : map.removeLayer(addr); try { localStorage.setItem('pv_addr', e.target.checked ? '1' : '0'); } catch (_) {} };
+// „Cechy mapy” (17.12.2026): warstwy WMS GUGiK rysowane przez przeglądarkę – zero zapytań do Supabase.
+// Numery domów i ulice osobno (dawniej jedna „Numery domów i ulice”, pv_addr), granice gmin i powiatów z PRG z nazwami.
+const KIN = 'https://mapy.geoportal.gov.pl/wss/ext/KrajowaIntegracjaNumeracjiAdresowej', PRG = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/PRG/WMS/AdministrativeBoundaries';
+const wms = (url, layers, minZoom, zIndex) => L.tileLayer.wms(url, { layers, format: 'image/png', transparent: true, version: '1.1.1', tileSize: 512, minZoom, maxZoom: 15, zIndex });
+const CMAP = [   // [id przełącznika, klucz w telefonie, warstwa, domyślnie]
+  ['addrLayer', 'pv_cm_nr', wms(KIN, 'A07_Punkty_adresowe', 11, 6), 1],
+  ['ulLayer', 'pv_cm_ul', wms(KIN, 'A08_Ulice_Linie', 11, 5), 1],
+  ['gmLayer', 'pv_cm_gm', wms(PRG, 'A03_Granice_gmin', 6, 4), 0],
+  ['pwLayer', 'pv_cm_pw', wms(PRG, 'A02_Granice_powiatow', 6, 3), 0]];
+function cmapSum() { const n = [...document.querySelectorAll('#cmapgrp input.sw')].filter(x => x.checked).length; $('cmapsum').textContent = n ? 'włączone: ' + n : ''; }
+for (const [id, key, lyr, def] of CMAP) {
+  let on = !!def;
+  try { const v = localStorage.getItem(key), old = localStorage.getItem('pv_addr');
+    on = v != null ? v === '1' : old != null && (id === 'addrLayer' || id === 'ulLayer') ? old !== '0' : !!def; } catch (e) {}
+  $(id).checked = on; if (on) lyr.addTo(map);
+  $(id).onchange = e => { e.target.checked ? lyr.addTo(map) : map.removeLayer(lyr); try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} cmapSum(); };
+}
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
 // ---------- Wygląd mapy: granice i pinezki (wariant C „kontrastowy na ortofoto”, decyzja użytkownika 13.12.2026) ----------
@@ -369,7 +382,7 @@ function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.se
 //  statusy sprzedażowe – status w pins (bez ukrytych); potencjal – status w pins albo prywatny 'potencjal';
 //  reczne / nowe_p / nowe_m – bez statusu i nieukryte (+ źródło/pewność).
 const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team');
-const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal'];
+const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal', 'bzk'];
 const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
 function areaFilter(cats) {
   if (ADMIN_CATS.every(k => cats.has(k))) return null;   // wszystko włączone – bez warunku
@@ -413,7 +426,7 @@ async function loadAllGen(gen, opts) {
     if (wantGlobal()) { glob = true; ld = onCats(); areaJob = fetchArea(null, ld); }
     else if (map.getZoom() >= MINZ) { vb = map.getBounds().pad(0.3); ld = onCats(); areaJob = fetchArea(vb, ld); }
     GLOBAL = glob; VIEWB = vb; LOADED = ld;
-    const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', DEALS)), areaJob]);
+    const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob]);   // bzk – lista w „Klienci”
     np = mergePins(area, deals);
   }
   if (admJob) await admJob;
@@ -542,6 +555,8 @@ function render() {
   for (const k of DEALS) $('cnt_' + k).textContent = P.filter(p => p.status === k).length || '';
   const today0 = new Date(); today0.setHours(0, 0, 0, 0);
   $('cnt_grafik').textContent = P.filter(p => p.status === 'spotkanie' && p.termin && new Date(p.termin) >= today0).length || '';
+  { const nl = $('cnt_lead').textContent, ns = $('cnt_spotkanie').textContent;   // podpis zwiniętej grupy w menu
+    $('sprzgrpsum').textContent = [nl && 'leady ' + nl, ns && 'spotkania ' + ns].filter(Boolean).join(' · '); }
   $('produkty').innerHTML = [...new Set(P.map(p => p.produkt).filter(Boolean))].sort().map(v => `<option value="${esc(v)}">`).join('');
   renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
@@ -688,7 +703,8 @@ function tcolor(t) {
   let h = 0; for (const c of String(t.user_id)) h = (h * 31 + c.charCodeAt(0)) | 0; return PAL[Math.abs(h) % PAL.length];
 }
 try { $('terLayer').checked = localStorage.getItem('pv_ter') !== '0'; } catch (e) {}
-$('terLayer').onchange = e => { try { localStorage.setItem('pv_ter', e.target.checked ? '1' : '0'); } catch (_) {} renderTer(); };
+$('terLayer').onchange = e => { try { localStorage.setItem('pv_ter', e.target.checked ? '1' : '0'); } catch (_) {} renderTer(); cmapSum(); };
+cmapSum();
 function renderTer() {
   terLayer.clearLayers(); if (!$('terLayer').checked) return;
   for (const t of TER) {
@@ -1033,6 +1049,7 @@ const DEALS = ['lead', 'spotkanie', 'umowa'];
 const FORM = {
   lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 1, 'area']],
   spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 1, 'area']],
+  bzk:       [['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],
   umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
 const CLIENT = ['klient_imie', 'klient_nazwisko', 'klient_telefon', 'produkt', 'termin'];
@@ -1192,7 +1209,7 @@ function doDomu(p, z) {   // wywoływać PO open(p) – mierzymy wysokość otwa
   if (!RUCH) { map.setView(c, z, { animate: false }); return; }
   // w czasie lotu bez kafelków z poziomów pośrednich (inaczej ok. 60 kafelków i 1,3 MB na jedno stuknięcie z daleka);
   // kafelki docelowego widoku pobierają się na końcu lotu
-  const kl = [orto, addr]; kl.forEach(l => { l.options.updateWhenZooming = false; });
+  const kl = [orto, ...CMAP.map(x => x[2])]; kl.forEach(l => { l.options.updateWhenZooming = false; });
   // na końcu lotu warstwa przechodzi na poziom docelowy (_resetView – Leaflet z lib/; gdy ostatnia klatka lotu trafi
   // dokładnie w poziom docelowy, Leaflet nie wysyła już zdarzenia „zoom” i kafelki zostałyby z poziomu startowego)
   map.once('moveend', () => kl.forEach(l => { l.options.updateWhenZooming = true; if (map.hasLayer(l)) l._resetView(); }));
@@ -1320,7 +1337,7 @@ async function save(p, patch) {
 }
 async function setStatus(s0, clear) {
   if (!cur) return; if (!forMe(s0)) return;
-  if (DEALS.includes(s0) && !clear) {   // formularz pokazuje zapisane dane klienta – najpierw pełny wiersz
+  if (FORM[s0] && !clear) {   // formularz (dane klienta, notatka BZK) – najpierw pełny wiersz
     const p = cur; if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
     if (cur === p) openForm(s0); return;
   }
@@ -1818,7 +1835,7 @@ document.addEventListener('change', e => {
   if ($('grafik').classList.contains('open')) fillGrafik();
 });
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
@@ -2151,6 +2168,40 @@ function mojeZapisz() {
 }
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
+
+// ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
+let kTab = 'klienci';
+const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
+const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
+const pelnyAdres = p => [p.adres, p.miejscowosc && !String(p.adres || '').includes(p.miejscowosc) ? p.miejscowosc : '', p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
+function fillKlienci() {
+  const q = ($('klq').value || '').trim().toLowerCase();
+  const kl = P.filter(p => maKlienta(p) && mojKlient(p)), bz = P.filter(p => p.status === 'bzk' && autor(p) === ME.id);
+  $('kltabs').innerHTML = [['klienci', 'Klienci', kl.length], ['bzk', 'BZK/BIK', bz.length]]
+    .map(([k, l, n]) => `<button data-kt="${k}" class="${k === kTab ? 'on' : ''}">${l} <b>${n}</b></button>`).join('');
+  let list = (kTab === 'bzk' ? bz : kl).sort((a, b) => String(b.zmieniono || '').localeCompare(String(a.zmieniono || '')));
+  if (q) list = list.filter(p => [clientName(p), title(p), pelnyAdres(p), p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
+  $('klsub').textContent = 'Tylko Twoi klienci · ' + list.length + (q ? ' znalezionych' : '');
+  $('klbody').innerHTML = list.length ? list.map(p => {
+    const st = STAT[p.status], tel = p.klient_telefon;
+    return `<div class="krow" data-kp="${esc(p.id)}"><span class="kdot" style="background:${st.color}"></span><div class="c">` +
+      `<b>${esc(clientName(p) || (kTab === 'bzk' ? title(p) : 'Klient bez nazwiska'))}</b>` +
+      `<small>${esc(pelnyAdres(p) || title(p))}</small>` +
+      (kTab === 'bzk' ? `<small class="kn2">${esc(p.notatka || 'bez notatki')}</small>`
+        : `<small>${esc(st.label)}${p.produkt ? ' · ' + esc(p.produkt) : ''}</small>`) + '</div>' +
+      (tel ? `<a class="ktel" href="tel:${esc(digits(tel))}" aria-label="Zadzwoń ${esc(tel)}">${ic('phone')}<span>${esc(tel)}</span></a>` : '') + '</div>';
+  }).join('') : `<div class="mempty">${q ? 'Nic nie znaleziono.' : kTab === 'bzk' ? 'Brak domów ze statusem BZK/BIK.' : 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.'}</div>`;
+}
+function openKlienci(tab) { closeSheets(); if (tab) kTab = tab; $('klq').value = ''; $('klienci').classList.add('open'); fillKlienci(); }
+$('klientbtn').onclick = () => openKlienci();
+$('klienciclose').onclick = () => $('klienci').classList.remove('open');
+$('klq').addEventListener('input', fillKlienci);
+$('kltabs').addEventListener('click', e => { const b = e.target.closest('[data-kt]'); if (b) { kTab = b.dataset.kt; fillKlienci(); } });
+$('klbody').addEventListener('click', e => {
+  if (e.target.closest('.ktel')) return;   // telefon – zwykły link tel:
+  const r = e.target.closest('[data-kp]'), p = r && byId[r.dataset.kp]; if (!p) return;
+  $('klienci').classList.remove('open'); zListy(p, 14);
+});
 $('mojeclose').onclick = () => { $('moje').classList.remove('open'); mojeForm = null; };
 $('mojebody').addEventListener('click', e => {
   const mm = e.target.closest('[data-mm]');

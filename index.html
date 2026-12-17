@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121703">
+<meta name="pv-wersja" content="2026121705">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -257,6 +257,22 @@
 
   /* grafik */
   /* Moja sprzedaż (17.12.2026) */
+  #klienci{top:8%;display:none;flex-direction:column;background:var(--mist)}
+  #klienci.open{display:flex}
+  #klienci header{background:var(--paper);border-radius:26px 26px 0 0}
+  #klienci .srch{margin-top:8px}
+  .tabs.t2{grid-template-columns:1fr 1fr}
+  #klbody{margin:0;padding:8px 10px calc(16px + var(--bot));overflow:auto;flex:1}
+  .krow{display:flex;gap:10px;align-items:flex-start;background:#fff;border-radius:16px;padding:12px;margin-bottom:6px;cursor:pointer}
+  .krow .kdot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px}
+  .krow .c{flex:1;min-width:0;font-size:14px}
+  .krow .c b{display:block;font-size:15px}
+  .krow .c small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
+  .krow .c small.kn2{color:var(--ink);white-space:pre-wrap}
+  .ktel{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:#15803d;font-size:11px;font-weight:700;text-decoration:none;max-width:96px;text-align:center}
+  .ktel .ic{width:26px;height:26px;padding:6px;border-radius:50%;background:#dcfce7;box-sizing:content-box}
+  .mwiecej{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:14px 10px 0}
+  .cmhint{font-size:12px;color:var(--mut);padding:4px 10px 8px}
   #moje{top:8%;display:none;flex-direction:column;background:var(--mist)}
   #moje.open{display:flex}
   #moje header{background:var(--paper);border-radius:26px 26px 0 0}
@@ -532,6 +548,7 @@
   <symbol id="i-lead" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 13l2 2 4-4"/></symbol>
   <symbol id="i-meet" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M9 15l2 2 4-4"/></symbol>
   <symbol id="i-deal" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/></symbol>
+  <symbol id="i-bzk" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M4 4l16 16"/></symbol>
   <symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></symbol>
@@ -556,33 +573,45 @@
 <div class="panel glass" id="panel">
   <div class="who" id="who"></div>
   <div class="trk" id="trackinfo" hidden></div>
-  <details class="grp" id="filtgrp"><summary><span class="grp-t">Pokaż na mapie</span><small id="filtsum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="filters"></div></details>
-  <details class="grp" id="cechygrp" hidden><summary><span class="grp-t">Cechy domu</span><small id="cechysum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="cechy"></div></details>
-  <div class="grp">
-    <label class="tog"><input type="checkbox" class="sw" id="addrLayer" checked>Numery domów i ulice</label>
-    <label class="tog"><input type="checkbox" class="sw" id="terLayer" checked>Granice terenów</label>
+  <div class="grp mtop">
+    <button class="act" data-deals="umowa"><svg class="ic"><use href="#i-deal"/></svg>Umowy<span class="cnt" id="cnt_umowa"></span></button>
+    <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Moja sprzedaż</button>
+    <button class="act" id="klientbtn"><svg class="ic"><use href="#i-user"/></svg>Klienci</button>
   </div>
-  <div class="grp">
+  <div class="mwiecej">Więcej</div>
+  <details class="grp" id="sprzgrp"><summary><span class="grp-t">Leady, spotkania, grafik</span><small id="sprzgrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
     <button class="act" data-deals="lead"><svg class="ic"><use href="#i-lead"/></svg>Leady zebrane<span class="cnt" id="cnt_lead"></span></button>
     <button class="act" data-deals="spotkanie"><svg class="ic"><use href="#i-meet"/></svg>Spotkania umówione<span class="cnt" id="cnt_spotkanie"></span></button>
-    <button class="act" data-deals="umowa"><svg class="ic"><use href="#i-deal"/></svg>Umowy<span class="cnt" id="cnt_umowa"></span></button>
     <button class="act" id="grafikbtn"><svg class="ic"><use href="#i-cal"/></svg>Grafik<span class="cnt" id="cnt_grafik"></span></button>
-    <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Moja sprzedaż</button>
     <button class="act only-team" data-deals="zespol"><svg class="ic"><use href="#i-users"/></svg>Wyniki zespołu</button>
-  </div>
-  <div class="grp">
+  </details>
+  <details class="grp" id="filtgrp"><summary><span class="grp-t">Pokaż na mapie</span><small id="filtsum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="filters"></div></details>
+  <details class="grp" id="cechygrp" hidden><summary><span class="grp-t">Cechy domu</span><small id="cechysum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="cechy"></div></details>
+  <details class="grp" id="cmapgrp"><summary><span class="grp-t">Cechy mapy</span><small id="cmapsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
+    <label class="tog"><input type="checkbox" class="sw" id="addrLayer" checked>Numery domów</label>
+    <label class="tog"><input type="checkbox" class="sw" id="ulLayer" checked>Nazwy ulic</label>
+    <label class="tog"><input type="checkbox" class="sw" id="terLayer" checked>Granice terenów (zespołu)</label>
+    <label class="tog"><input type="checkbox" class="sw" id="gmLayer">Granice gmin z nazwami</label>
+    <label class="tog"><input type="checkbox" class="sw" id="pwLayer">Granice powiatów (przy zbliżeniu)</label>
+    <div class="cmhint">Numery i ulice widać po przybliżeniu. Granice gmin i powiatów rysuje Geoportal.</div>
+  </details>
+  <details class="grp" id="zespgrp"><summary><span class="grp-t">Zespół i trasa</span><small id="zespgrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
     <button class="act only-team" id="teambtn"><svg class="ic"><use href="#i-users"/></svg><span>Zespół i tereny</span></button>
     <button class="act" id="trasabtn"><svg class="ic"><use href="#i-route"/></svg>Trasa</button>
     <button class="act only-team" id="trackbtn"><svg class="ic"><use href="#i-route"/></svg>Śledzenie zespołu</button>
     <button class="act only-field" id="myterbtn"><svg class="ic"><use href="#i-map"/></svg>Pokaż mój teren</button>
+  </details>
+  <details class="grp only-admin" id="admgrp"><summary><span class="grp-t">Administracja</span><small id="admgrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
     <button class="act only-admin" id="importbtn"><svg class="ic"><use href="#i-import"/></svg>Importuj pinezki z pliku</button>
     <button class="act only-admin" id="updbtn"><svg class="ic"><use href="#i-sync"/></svg>Aktualizuj powiat z pliku</button>
     <button class="act only-admin" id="statbtn"><svg class="ic"><use href="#i-star"/></svg>Wczytaj moje statusy z pliku</button>
     <button class="act only-admin" id="exportbtn"><svg class="ic"><use href="#i-export"/></svg>Eksportuj dane do douczenia modelu</button>
+  </details>
+  <details class="grp" id="kontogrp"><summary><span class="grp-t">Konto i dane</span><small id="kontogrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
     <button class="act" id="reloadbtn"><svg class="ic"><use href="#i-refresh"/></svg>Odśwież dane</button>
     <button class="act" id="logoutbtn"><svg class="ic"><use href="#i-logout"/></svg>Wyloguj</button>
     <button class="act" id="logoutallbtn"><svg class="ic"><use href="#i-logout"/></svg><span>Wyloguj ze wszystkich urządzeń</span></button>
-  </div>
+  </details>
   <input type="file" id="file" accept=".json,.csv" hidden>
   <input type="file" id="updfile" accept=".json" hidden>
   <input type="file" id="statfile" accept=".json" multiple hidden>
@@ -651,6 +680,15 @@
   <ul id="grafikul"></ul>
 </div>
 
+<div id="klienci" class="sheet">
+  <header><div class="grab"></div><b>Klienci</b><small id="klsub">Tylko Twoi klienci</small>
+    <button class="x" id="klienciclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <div class="tabs t2" id="kltabs"></div>
+    <input class="srch" id="klq" type="search" placeholder="Szukaj: nazwisko, adres, telefon, produkt">
+  </header>
+  <div id="klbody"></div>
+</div>
+
 <div id="moje" class="sheet">
   <header><div class="grab"></div><b>Moja sprzedaż</b><small id="mojesub">Widzisz ją tylko Ty</small>
     <button class="x" id="mojeclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
@@ -714,6 +752,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121703"></script>
+<script src="app.js?v=2026121705"></script>
 </body>
 </html>
