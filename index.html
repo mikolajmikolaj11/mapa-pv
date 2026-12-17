@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121711">
+<meta name="pv-wersja" content="2026121712">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -494,6 +494,18 @@
   #login button{width:100%;border:0;background:var(--ink);color:#fff;border-radius:16px;padding:15px;font-size:16px;font-weight:700;margin-top:4px}
   #login .err{color:#dc2626;font-size:14px;min-height:20px;margin-top:10px}
 
+  #map{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+  #qs{position:fixed;inset:0;z-index:2500;background:rgba(15,23,42,.25);touch-action:none}#qs[hidden]{display:none}
+  .qsc{position:absolute;width:0;height:0}
+  .qst{position:absolute;left:0;top:0;transform:translate(-50%,-50%);max-width:120px;text-align:center;font-size:11px;font-weight:700;color:#fff;background:rgba(15,23,42,.8);border-radius:10px;padding:4px 6px;pointer-events:none}
+  .qsb{position:absolute;left:-31px;top:-31px;width:62px;height:62px;border-radius:50%;border:3px solid #fff;background:var(--c);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 4px 14px rgba(0,0,0,.35);padding:0}
+  .qsb .ic{width:22px;height:22px}.qsb small{font-size:8.5px;font-weight:700;line-height:1.05;max-width:58px;text-align:center}
+  .qsb.pod{outline:4px solid #fff;outline-offset:2px;filter:brightness(1.15)}.qsb.akt{border-color:#0f172a}
+  #qundo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + var(--bot));z-index:2002;background:var(--ink);color:#fff;padding:8px 8px 8px 16px;border-radius:16px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  #qundo[hidden]{display:none}#qundo button{border:0;background:#fff;color:var(--ink);font-weight:700;border-radius:12px;padding:8px 12px}
+  .micw{position:relative}.micw textarea{padding-right:52px}
+  .mic{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:var(--ink);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
+  .mic.nagr{background:#dc2626;color:#fff;animation:micp 1s infinite}@keyframes micp{50%{box-shadow:0 0 0 8px rgba(220,38,38,.25)}}
   #msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + var(--bot));z-index:2001;background:var(--ink);color:#fff;padding:11px 16px;border-radius:16px;font-size:14px;font-weight:550;display:none;max-width:min(440px,calc(100% - 96px));text-align:center;box-shadow:var(--sh)}
   .medot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
 
@@ -583,6 +595,7 @@
   <symbol id="i-bzk" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 10h18M4 4l16 16"/></symbol>
   <symbol id="i-no" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
   <symbol id="i-phone" viewBox="0 0 24 24"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></symbol>
   <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
@@ -674,7 +687,7 @@
     <button class="pvb" data-v="nie"><svg class="ic"><use href="#i-sunoff"/></svg>Nie ma PV</button>
   </div>
   <div class="tiles" id="tiles"></div>
-  <textarea class="note" id="note" placeholder="Notatka, np. wrócić w sobotę po 16"></textarea>
+  <div class="micw"><textarea class="note" id="note" placeholder="Notatka, np. wrócić w sobotę po 16"></textarea><button type="button" class="mic" data-mic="note" aria-label="Dyktuj notatkę"><svg class="ic"><use href="#i-mic"/></svg></button></div>
   <div class="foot">
     <small id="saved"></small>
     <a class="lnk" id="gm" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>Google Maps</a>
@@ -803,12 +816,14 @@
 </div>
 
 <div id="msg" role="status"></div>
+<div id="qs" hidden></div>
+<div id="qundo" hidden><span></span><button type="button">Cofnij</button></div>
 
 <script src="lib/leaflet.js"></script>
 <script src="lib/proj4.js"></script>
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121711"></script>
+<script src="app.js?v=2026121712"></script>
 </body>
 </html>

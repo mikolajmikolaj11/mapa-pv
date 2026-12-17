@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121711';
+const WERSJA_APP = '2026121712';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -545,6 +545,7 @@ function render() {
     const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
       fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
       bubblingMouseEvents: false });
+    m._pvP = p;
     m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }); m.addTo(layer);
   }
   if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
@@ -1132,7 +1133,7 @@ function openForm(k) {
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     FORM[k].map(([f, label, req, type, list]) => {
       const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
-      const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<textarea name="${f}" id="f_${f}">${esc(v)}</textarea>`
+      const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}${list ? ` list="${list}"` : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
@@ -1169,6 +1170,7 @@ function renderTiles() {
   $('tiles').innerHTML = list.map((k, i) => `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${STAT[k].color}">${ic(STAT[k].icon)}${STAT[k].label}</button>`).join('');
 }
 function open(p) {
+  if (cur && cur !== p) notaDyk();
   if (cur !== p) closeForm();
   cur = p;
   $('t').textContent = title(p);
@@ -1193,7 +1195,7 @@ function open(p) {
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
-function close() { $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
+function close() { notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -2631,6 +2633,99 @@ $('mz').addEventListener('click', async e => {
   if (b.id === 'mzcof') { if (MZ.hist.length) { MZ.ks = JSON.parse(MZ.hist.pop()); MZ.sel = -1; } return mzRys(); }
   if (b.id === 'mzzap' && MZ.baza) return mzZapisz(b);
 });
+
+// ---------- Szybki status (17.12.2026 wieczór, prośba użytkownika) ----------
+// Przytrzymanie pinezki ~0,5 s (lekka wibracja) -> koło statusów wokół palca. Przesunięcie palca na status i puszczenie
+// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 5 s. Statusy z danymi
+// (spotkanie, BZK/BIK) otwierają kartę z formularzem jak dziś. Zapis tą samą drogą co przyciski karty (save: kolejka offline).
+// „Nikogo nie ma” = status „Odwiedzić ponownie” + dopisek w notatce (bez nowego statusu w bazie).
+// Ruch palca > 10 px albo drugi palec przed upływem 0,5 s = zwykłe przesuwanie / przybliżanie mapy (koło się nie pokazuje).
+const QS_MS = 500, QS_RUCH = 10, QS_R = 92;
+const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 'Nie zaint.', STAT.nie.color, 'no'], ['ponownie', 'Ponownie', STAT.ponownie.color, 'again'],
+  ['spotkanie', 'Spotkanie', STAT.spotkanie.color, 'meet'], ['potencjal', 'Potencjał', STAT.potencjal.color, 'star'], ['bzk', 'BZK/BIK', STAT.bzk.color, 'bzk']]
+  .filter(([k]) => k === 'nikogo' || forMe(k));
+const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null };
+const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
+  return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
+function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
+  let best = null, bd = Infinity;
+  layer.eachLayer(m => { if (!m._pvP) return; const c = map.latLngToContainerPoint(m.getLatLng()), d = Math.hypot(c.x - x, c.y - y);
+    if (d < (m.options.hitR || 19) + 6 && d < bd) { bd = d; best = m._pvP; } });
+  return best;
+}
+function qsAnuluj() { clearTimeout(QS.h); QS.h = null; }
+function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
+function qsOtworz(p) {
+  QS.otw = true; QS.p = p; QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
+  const L0 = QS_LISTA(), r = map.getContainer().getBoundingClientRect(), m = QS_R + 40;
+  const cx = Math.max(r.left + m, Math.min(r.right - m, QS.x)), cy = Math.max(r.top + m + 20, Math.min(r.bottom - m, QS.y));
+  $('qs').innerHTML = `<div class="qsc" style="left:${cx}px;top:${cy}px"><span class="qst">${esc(title(p))}</span>` + L0.map(([k, l, c, i], n) => {
+    const a = -Math.PI / 2 + n * 2 * Math.PI / L0.length, x = Math.round(QS_R * Math.cos(a)), y = Math.round(QS_R * Math.sin(a));
+    return `<button type="button" class="qsb${p.status === (k === 'nikogo' ? '' : k) ? ' akt' : ''}" data-qs="${k}" style="--c:${c};transform:translate(${x}px,${y}px)">${ic(i)}<small>${l}</small></button>`; }).join('') + '</div>';
+  $('qs').hidden = false;
+}
+function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el && el.closest('[data-qs]');
+  QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
+async function qsWybierz(k) {
+  const p = QS.p; qsZamknij(); if (!p) return;
+  if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
+  const s = k === 'nikogo' ? 'ponownie' : k, patch = k === 'nikogo' ? { status: s, notatka: qsNotatka(p) } : { status: s };
+  if (k !== 'nikogo' && p.status === s) { msg('Już jest: ' + STAT[s].label, 2000); return; }
+  const prev = { status: p.status ?? null, notatka: p.notatka ?? null };
+  if (!(await save(p, patch))) return;
+  tPo(p, s); qsCofnij(p, prev, k === 'nikogo' ? 'Nikogo nie ma (ponownie)' : STAT[s].label);
+}
+function qsCofnij(p, prev, napis) {
+  const t = $('qundo'); t.querySelector('span').textContent = 'Zapisano: ' + napis; t.hidden = false; clearTimeout(qsCofnij.h);
+  t.onclick = async e => { if (!e.target.closest('button')) return; t.hidden = true; clearTimeout(qsCofnij.h);
+    if (await save(p, prev)) { tPo(p, prev.status); msg('Cofnięto', 1800); } };
+  qsCofnij.h = setTimeout(() => { t.hidden = true; }, 5000);
+}
+(() => {
+  const el = map.getContainer();
+  el.addEventListener('pointerdown', e => {
+    QS.palce++; if (QS.otw) return; qsAnuluj(); if (QS.palce > 1 || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    if (editing() || pickStart) return;
+    const r = el.getBoundingClientRect(), p = qsPinezka(e.clientX - r.left, e.clientY - r.top); if (!p) return;
+    QS.x = e.clientX; QS.y = e.clientY; QS.id = e.pointerId;
+    QS.h = setTimeout(() => { QS.h = null; qsOtworz(p); }, QS_MS);
+  }, true);
+  el.addEventListener('pointermove', e => { if (QS.h && e.pointerId === QS.id && Math.hypot(e.clientX - QS.x, e.clientY - QS.y) > QS_RUCH) qsAnuluj(); }, true);
+  const koniec = e => { QS.palce = Math.max(0, QS.palce - 1); if (e.pointerId === QS.id) qsAnuluj(); };
+  document.addEventListener('pointerup', koniec, true); document.addEventListener('pointercancel', koniec, true);
+  // po otwarciu koła: przesuwanie palca podświetla status, puszczenie na statusie = wybór; puszczenie obok – koło czeka na stuknięcie
+  document.addEventListener('pointermove', e => { if (QS.otw && e.pointerId === QS.id) qsZaznacz(e.clientX, e.clientY); }, true);
+  document.addEventListener('pointerup', e => { if (!QS.otw || e.pointerId !== QS.id) return; QS.id = null; if (QS.sel) { e.preventDefault(); qsWybierz(QS.sel); } }, true);
+  // kliknięcie (i menu kontekstowe) zaraz po przytrzymaniu nie otwiera karty ani menu
+  el.addEventListener('click', e => { if (Date.now() - QS.blok < 900) { e.stopPropagation(); e.preventDefault(); } }, true);
+  el.addEventListener('contextmenu', e => { if (QS.otw || QS.h || Date.now() - QS.blok < 900) e.preventDefault(); }, true);
+  $('qs').addEventListener('click', e => { if (Date.now() - QS.blok < 350) return; const b = e.target.closest('[data-qs]'); if (b) qsWybierz(b.dataset.qs); else qsZamknij(); });
+})();
+
+// ---------- Notatka głosowa (17.12.2026 wieczór): mikrofon przy notatce – rozpoznawanie mowy przeglądarki (pl-PL) ----------
+// Rozpoznany tekst dopisuje się do pola; można go poprawić. W karcie domu notatka zapisuje się przy wyjściu z pola (jak dotąd).
+// Bez rozpoznawania mowy w przeglądarce – podpowiedź: mikrofon na klawiaturze telefonu.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+// podyktowana notatka karty zapisuje się przy wyjściu z pola, zamknięciu karty albo przejściu do innego domu
+function notaDyk() { const n = $('note'); if (n.dataset.dyk) { delete n.dataset.dyk; n.dispatchEvent(new Event('change')); } }
+const MIC = { r: null, pole: null };
+function micStop() { if (MIC.r) try { MIC.r.stop(); } catch (e) {} }
+function micStart(pole, btn) {
+  if (MIC.r) { micStop(); return; }
+  if (!SR) { pole.focus(); msg('Ta przeglądarka nie zamienia mowy na tekst – użyj mikrofonu na klawiaturze telefonu (ikonka nad literami).', 5000); return; }
+  const r = new SR(); r.lang = 'pl-PL'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  const baza = pole.value.replace(/\s+$/, ''); let gotowe = '';
+  const pokaz = t => { pole.value = [baza, (gotowe + ' ' + t).trim()].filter(Boolean).join(baza && /[.!?]$/.test(baza) ? ' ' : baza ? ' ' : ''); };
+  r.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) gotowe = (gotowe + ' ' + t).trim(); else tmp += t; } pokaz(tmp); };
+  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg('Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000);
+    else if (e.error === 'no-speech') msg('Nic nie usłyszałem – spróbuj jeszcze raz.', 2500); else if (e.error !== 'aborted') msg('Rozpoznawanie mowy: ' + e.error, 3000); };
+  r.onend = () => { MIC.r = null; btn.classList.remove('nagr'); pokaz(''); if (gotowe) { pole.dataset.dyk = '1'; pole.focus(); msg('Sprawdź tekst – możesz go poprawić.', 2500); } };
+  MIC.r = r; MIC.pole = pole; btn.classList.add('nagr');
+  try { r.start(); } catch (e) { MIC.r = null; btn.classList.remove('nagr'); msg('Nie udało się włączyć mikrofonu.', 3000); }
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-mic]'); if (!b) return; e.preventDefault(); const pole = $(b.dataset.mic); if (pole) micStart(pole, b); });
+// karta domu: podyktowana notatka zapisuje się przy wyjściu z pola (zmiana z programu nie wywołuje „change”)
+$('note').addEventListener('blur', notaDyk);
 
 // ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
 let kTab = 'klienci';
