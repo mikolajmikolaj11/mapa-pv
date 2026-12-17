@@ -2390,16 +2390,21 @@ function dokUdostepnij(p) {   // bez await przed share – inaczej przeglądarka
 const SKAN_L = 2600, SKAN_Q = 0.85, SKAN_CV = 'lib/opencv-4.10.0.js', SKAN_OSTR = 25;
 const SKAN = { p: null, strony: [], img: null, rogi: null, pewne: false, tryb: 'dok', krok: 'wyb', prost: null, wynik: null, k: 1, ostr: null };
 let skanCvP = null;
-function skanCv() {   // leniwe ładowanie OpenCV.js; obietnica cv albo null (brak sieci / błąd – zapasowe wykrywanie)
-  if (window.cv && window.cv.Mat) return Promise.resolve(window.cv);
+// Uwaga: moduł Emscriptena ma własne „then” – podany wprost do Promise zapętla przeglądarkę. Dlatego obietnica zwraca
+// true/false, a moduł trafia do window.cv bez „then”.
+const skanCvOk = () => !!(window.cv && window.cv.Mat && window.cv.getPerspectiveTransform);
+function skanCv() {   // leniwe ładowanie OpenCV.js; true albo false (brak sieci / błąd – zapasowe wykrywanie)
+  if (skanCvOk()) return Promise.resolve(true);
   if (!skanCvP) skanCvP = new Promise(ok => {
     const s = document.createElement('script'); s.src = SKAN_CV; s.async = true;
-    const gotowe = () => { const c = window.cv; if (c && c.Mat) return ok(c); if (c && typeof c.then === 'function') c.then(m => { window.cv = m; ok(m); }); else if (c) c.onRuntimeInitialized = () => ok(window.cv); else ok(null); };
-    s.onload = gotowe; s.onerror = () => { skanCvP = null; ok(null); }; document.head.appendChild(s);
+    const mam = m => { try { if (m && m.then) delete m.then; } catch (e) {} if (m) window.cv = m; ok(skanCvOk()); };
+    const gotowe = () => { const c = window.cv; if (!c) return ok(false); if (c.Mat) return mam(c);
+      if (typeof c.then === 'function') c.then(mam); else c.onRuntimeInitialized = () => mam(window.cv); };
+    s.onload = gotowe; s.onerror = () => { skanCvP = null; ok(false); }; document.head.appendChild(s);
   });
   return skanCvP;
 }
-const skanCvTeraz = ms => Promise.race([skanCv(), new Promise(r => setTimeout(() => r(null), ms))]);
+const skanCvTeraz = ms => Promise.race([skanCv(), new Promise(r => setTimeout(() => r(false), ms))]).then(t => t && skanCvOk() ? window.cv : null);
 function skanOtworz(p) { Object.assign(SKAN, { p, strony: [], img: null, krok: 'wyb', prost: null, wynik: null }); $('skan').hidden = false; skanRys(); skanCv(); $('skanplik').click(); }
 function skanZamknij() { $('skan').hidden = true; Object.assign(SKAN, { img: null, strony: [], prost: null, wynik: null, krok: 'wyb' }); }
 function skanSzary(c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, g = new Float32Array(c.width * c.height);
