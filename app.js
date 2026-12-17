@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121708';
+const WERSJA_APP = '2026121709';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -259,7 +259,10 @@ const Pin = L.CircleMarker.extend({
 function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500); }
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`;   // jazda autem (13.12)
-const title = p => p.adres ? p.adres + (p.miejscowosc && !p.adres.includes(p.miejscowosc) ? ', ' + p.miejscowosc : '') : 'Dom z PV (bez adresu)';
+// Kod pocztowy (pins.kod_pocztowy z PRG, sql/25, 17.12): „ul. X 5, 26-200 Końskie”; wieś „Niziny 159, 28-142”. Bez kodu – jak dawniej.
+// Kod jest w pełnym wierszu (handlowcy, umowy, karta domu po otwarciu); lekkie kolumny administratora (LITE) go nie mają – egress.
+const kodP = p => /^\d{2}-\d{3}$/.test(p.kod_pocztowy || '') ? p.kod_pocztowy : '';
+const title = p => p.adres ? p.adres + (p.miejscowosc && !p.adres.includes(p.miejscowosc) ? ', ' + (kodP(p) ? kodP(p) + ' ' : '') + p.miejscowosc : kodP(p) ? ', ' + kodP(p) : '') : 'Dom z PV (bez adresu)';
 function cat(p) {
   const a = isAdmin() ? ADM[p.id] : null;            // prywatny status administratora (tabela pin_admin)
   if (isAdmin() && (p.ukryta_admin || (a && a.status === 'ukryj'))) return 'usun';
@@ -1183,7 +1186,7 @@ function open(p) {
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
   $('saved').textContent = savedLine(p);
-  if (p._lite) ensureFull(p).then(() => { if (cur === p) { renderKlient(p); renderDok(p); $('saved').textContent = savedLine(p); } });
+  if (p._lite) ensureFull(p).then(() => { if (cur === p) { $('t').textContent = title(p); renderKlient(p); renderDok(p); $('saved').textContent = savedLine(p); } });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
@@ -1934,10 +1937,10 @@ $('dealscsv').onclick = () => {
   if (!rows.length) { msg('Nie ma czego eksportować przy obecnym filtrze.'); return; }
   const dt = t => { if (!t) return ''; const d = new Date(t); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
   const mgr = id => { const u = USERS[id]; return u && u.rola === 'handlowiec' && u.manager_id ? fullName(USERS[u.manager_id]) : u && u.rola === 'manager' ? fullName(u) : ''; };
-  const head = ['Status', 'Ostatnia zmiana', 'Imię', 'Nazwisko', 'Telefon', 'Produkt', 'Termin spotkania', 'Notatka', 'Adres', 'Miejscowość', 'Gmina', 'Powiat',
+  const head = ['Status', 'Ostatnia zmiana', 'Imię', 'Nazwisko', 'Telefon', 'Produkt', 'Termin spotkania', 'Notatka', 'Adres', 'Kod pocztowy', 'Miejscowość', 'Gmina', 'Powiat',
     'Zebrał(a)', 'Prowadzi', 'Menedżer', 'Szerokość', 'Długość', 'Mapa'];
   const data = rows.map(p => [STAT[p.status].label, dt(p.zmieniono), p.klient_imie, p.klient_nazwisko, p.klient_telefon, p.produkt, dt(p.termin), p.notatka,
-    p.adres, p.miejscowosc, p.gmina, p.obszar, uname(autor(p)), p.przypisany ? uname(p.przypisany) : uname(autor(p)), mgr(owner(p)), p.lat, p.lon,
+    p.adres, kodP(p), p.miejscowosc, p.gmina, p.obszar, uname(autor(p)), p.przypisany ? uname(p.przypisany) : uname(autor(p)), mgr(owner(p)), p.lat, p.lon,
     `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`]);
   const cell = v => { const t = String(v ?? '').replace(/\r?\n/g, ' '); return /[";]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
   const csv = '\ufeff' + [head, ...data].map(r => r.map(cell).join(';')).join('\r\n');
@@ -2544,7 +2547,7 @@ $('mz').addEventListener('click', async e => {
 let kTab = 'klienci';
 const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
 const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
-const pelnyAdres = p => [p.adres, p.miejscowosc && !String(p.adres || '').includes(p.miejscowosc) ? p.miejscowosc : '', p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
+const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' '), p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
 function fillKlienci() {
   const q = ($('klq').value || '').trim().toLowerCase();
   const kl = P.filter(p => maKlienta(p) && mojKlient(p)), bz = P.filter(p => p.status === 'bzk' && autor(p) === ME.id);
