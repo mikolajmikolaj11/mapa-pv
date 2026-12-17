@@ -2367,11 +2367,57 @@ function dokUdostepnij(p) {   // bez await przed share – inaczej przeglądarka
   }
   dokAwaryjnie('ten telefon nie udostępnia plików');
 }
-// --- skaner: kolejne strony -> kadrowanie 4 rogami (automatycznie tylko, gdy kartka wyraźna) -> filtr „skan” -> PDF
-const SKAN = { p: null, strony: [], img: null, rogi: null, tryb: 'skan' };
-function skanOtworz(p) { SKAN.p = p; SKAN.strony = []; SKAN.img = null; $('skan').hidden = false; skanRys(); $('skanplik').click(); }
-function skanZamknij() { $('skan').hidden = true; SKAN.img = null; SKAN.strony = []; }
-function skanWykryj(img) {   // jasna kartka na ciemniejszym tle: próg Otsu, największy jasny obszar, skrajne punkty
+// --- skaner v2 (17.12.2026 wieczór, ocena użytkownika: za niska jakość, kadrowanie łapało stół) ---
+// Kolejne strony: zdjęcie (pełna rozdzielczość aparatu) -> kontrola ostrości -> wykrycie kartki (OpenCV.js: krawędzie + kontury,
+// największy wypukły czworokąt; bez OpenCV – zapasowo jasny obszar) -> ręczna poprawa rogów z lupą -> prostowanie perspektywy
+// (OpenCV: interpolacja dwusześcienna; bez – dwuliniowa) do A4 ok. 220 dpi (dłuższy bok 2600 px) -> filtr z podglądem:
+// „Dokument” (usunięcie cienia: dzielenie przez tło z maksimów lokalnych, potem miękki próg Bradleya – gładkie litery),
+// „Kolor wzmocniony” (balans bieli przez tło każdego kanału, kontrast), „Oryginał” -> JPEG 0,85 -> PDF.
+// OpenCV.js (lib/opencv-4.10.0.js, ok. 3,4 MB przez sieć) ładuje się dopiero przy pierwszym otwarciu skanera; service worker
+// trzyma go w pamięci telefonu (sw.js, „pv-lib”).
+const SKAN_L = 2600, SKAN_Q = 0.85, SKAN_CV = 'lib/opencv-4.10.0.js', SKAN_OSTR = 25;
+const SKAN = { p: null, strony: [], img: null, rogi: null, pewne: false, tryb: 'dok', krok: 'wyb', prost: null, wynik: null, k: 1, ostr: null };
+let skanCvP = null;
+function skanCv() {   // leniwe ładowanie OpenCV.js; obietnica cv albo null (brak sieci / błąd – zapasowe wykrywanie)
+  if (window.cv && window.cv.Mat) return Promise.resolve(window.cv);
+  if (!skanCvP) skanCvP = new Promise(ok => {
+    const s = document.createElement('script'); s.src = SKAN_CV; s.async = true;
+    const gotowe = () => { const c = window.cv; if (c && c.Mat) return ok(c); if (c && typeof c.then === 'function') c.then(m => { window.cv = m; ok(m); }); else if (c) c.onRuntimeInitialized = () => ok(window.cv); else ok(null); };
+    s.onload = gotowe; s.onerror = () => { skanCvP = null; ok(null); }; document.head.appendChild(s);
+  });
+  return skanCvP;
+}
+const skanCvTeraz = ms => Promise.race([skanCv(), new Promise(r => setTimeout(() => r(null), ms))]);
+function skanOtworz(p) { Object.assign(SKAN, { p, strony: [], img: null, krok: 'wyb', prost: null, wynik: null }); $('skan').hidden = false; skanRys(); skanCv(); $('skanplik').click(); }
+function skanZamknij() { $('skan').hidden = true; Object.assign(SKAN, { img: null, strony: [], prost: null, wynik: null, krok: 'wyb' }); }
+function skanSzary(c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, g = new Float32Array(c.width * c.height);
+  for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114; return g; }
+function skanOstrosc(img) {   // wariancja Laplasjanu na środku zdjęcia (1000 px) – mała = rozmyte
+  const c = dokSkala(img, 1000), w = c.width, h = c.height, g = skanSzary(c); let s = 0, s2 = 0, n = 0;
+  for (let y = (h * 0.2) | 0; y < h * 0.8; y++) for (let x = (w * 0.2) | 0; x < w * 0.8; x++) { const i = y * w + x, l = 4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w]; s += l; s2 += l * l; n++; }
+  return s2 / n - (s / n) ** 2;
+}
+const skanPorzadek = pts => { const s = pts.map(([x, y]) => x + y), d = pts.map(([x, y]) => x - y), am = a => a.indexOf(Math.min(...a)), aM = a => a.indexOf(Math.max(...a));
+  return [pts[am(s)], pts[aM(d)], pts[aM(s)], pts[am(d)]]; };
+function skanCvWykryj(cv, img) {   // największy wypukły czworokąt z krawędzi (kilka progów Canny + próg Otsu)
+  const c = dokSkala(img, 900), W = c.width, H = c.height, src = cv.imread(c), g = new cv.Mat(), e = new cv.Mat(), k = cv.Mat.ones(3, 3, cv.CV_8U);
+  let naj = null; const sprawdz = m => { const cs = new cv.MatVector(), hi = new cv.Mat(); cv.findContours(m, cs, hi, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+    for (let i = 0; i < cs.size(); i++) { const ct = cs.get(i), a = cv.contourArea(ct);
+      if (a > 0.12 * W * H && a < 0.985 * W * H && (!naj || a > naj.a)) {
+        for (const eps of [0.02, 0.035, 0.05]) { const ap = new cv.Mat(), hl = new cv.Mat(); cv.convexHull(ct, hl); cv.approxPolyDP(hl, ap, eps * cv.arcLength(hl, true), true);
+          if (ap.rows === 4 && cv.isContourConvex(ap)) { const pts = []; for (let j = 0; j < 4; j++) pts.push([ap.data32S[j * 2], ap.data32S[j * 2 + 1]]);
+            const pa = Math.abs(cv.contourArea(ap)); if (pa > 0.12 * W * H && (!naj || pa > naj.a)) naj = { a: pa, pts }; ap.delete(); hl.delete(); break; }
+          ap.delete(); hl.delete(); } }
+      ct.delete(); }
+    cs.delete(); hi.delete(); };
+  try {
+    cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0);
+    for (const [lo, hi] of [[20, 60], [40, 120], [75, 200]]) { cv.Canny(g, e, lo, hi); cv.dilate(e, e, k, new cv.Point(-1, -1), 2); sprawdz(e); }
+    cv.threshold(g, e, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU); cv.morphologyEx(e, e, cv.MORPH_OPEN, k); sprawdz(e);
+  } finally { src.delete(); g.delete(); e.delete(); k.delete(); }
+  if (!naj) return null; const f = (img.naturalWidth || img.width) / W; return skanPorzadek(naj.pts).map(([x, y]) => [x * f, y * f]);
+}
+function skanWykryj(img) {   // zapasowo (bez OpenCV): jasna kartka na ciemniejszym tle: próg Otsu, największy jasny obszar, skrajne punkty
   const c = dokSkala(img, 240), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), hist = new Array(256).fill(0);
   for (let i = 0; i < w * h; i++) { g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; hist[g[i]]++; }
   let sum = 0, sb2 = 0, wb = 0, best = 0, t = 128; for (let i = 0; i < 256; i++) sum += i * hist[i];
@@ -2389,7 +2435,7 @@ function skanWykryj(img) {   // jasna kartka na ciemniejszym tle: próg Otsu, na
     for (const k of naj) { const x = k % w, y = (k / w) | 0;
       if (x + y < a) { a = x + y; tl = [x, y]; } if (x + y > b) { b = x + y; br = [x, y]; } if (x - y > cc) { cc = x - y; tr = [x, y]; } if (x - y < dd) { dd = x - y; bl = [x, y]; } }
     const pole = Math.abs((tl[0] * tr[1] - tr[0] * tl[1]) + (tr[0] * br[1] - br[0] * tr[1]) + (br[0] * bl[1] - bl[0] * br[1]) + (bl[0] * tl[1] - tl[0] * bl[1])) / 2;
-    if (pole > 0.8 * naj.length && pole < 1.25 * naj.length) { rogi = [tl, tr, br, bl]; pewne = true; }   // obszar ≈ czworokąt – kartka
+    if (pole > 0.8 * naj.length && pole < 1.25 * naj.length) { rogi = [tl, tr, br, bl]; pewne = true; }
   }
   const k = (img.naturalWidth || img.width) / w; return { rogi: rogi.map(([x, y]) => [x * k, y * k]), pewne };
 }
@@ -2402,60 +2448,128 @@ function skanH(src, dst) {   // homografia dst -> src (4 pary punktów), elimina
     for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; } }
   return B.map((b, i) => b / A[i][i]);
 }
-function skanProstuj(img, rogi, tryb) {
+function skanRozmiar(rogi) {   // wymiary wyniku: A4 (1 : 1,414), gdy kartka ma proporcje zbliżone do A4; dłuższy bok 2600 px
   const dl = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), [tl, tr, br, bl] = rogi;
-  let W = Math.max(dl(tl, tr), dl(bl, br)), H = Math.max(dl(tl, bl), dl(tr, br)); const k = Math.min(1, DOK_MAX / Math.max(W, H)); W = Math.round(W * k); H = Math.round(H * k);
-  const sc = dokSkala(img, 2400), f = sc.width / (img.naturalWidth || img.width), sd = sc.getContext('2d').getImageData(0, 0, sc.width, sc.height).data, sw = sc.width, sh = sc.height;
-  const h = skanH(rogi.map(([x, y]) => [x * f, y * f]), [[0, 0], [W, 0], [W, H], [0, H]]);
-  const o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d'), od = ox.createImageData(W, H), D = od.data;
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const z = h[6] * x + h[7] * y + 1, u = Math.min(sw - 1, Math.max(0, ((h[0] * x + h[1] * y + h[2]) / z) | 0)), v = Math.min(sh - 1, Math.max(0, ((h[3] * x + h[4] * y + h[5]) / z) | 0));
-    const s = (v * sw + u) * 4, t = (y * W + x) * 4; D[t] = sd[s]; D[t + 1] = sd[s + 1]; D[t + 2] = sd[s + 2]; D[t + 3] = 255; }
-  if (tryb === 'skan') {   // czarno-biały: jasność podzielona przez rozmyte tło (wyrównanie cienia) + mocny kontrast
-    ox.putImageData(od, 0, 0); const bg = document.createElement('canvas'); bg.width = Math.max(1, W >> 4); bg.height = Math.max(1, H >> 4);
-    const bx = bg.getContext('2d'); bx.filter = 'blur(2px)'; bx.drawImage(o, 0, 0, bg.width, bg.height);
-    const big = document.createElement('canvas'); big.width = W; big.height = H; big.getContext('2d').drawImage(bg, 0, 0, W, H);
-    const B = big.getContext('2d').getImageData(0, 0, W, H).data;
-    for (let i = 0; i < D.length; i += 4) { const gr = D[i] * 0.3 + D[i + 1] * 0.59 + D[i + 2] * 0.11, tb = Math.max(1, B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11);
-      const n = Math.max(0, Math.min(1, (gr / tb - 0.6) / 0.3)), v = 255 * n * n * (3 - 2 * n); D[i] = D[i + 1] = D[i + 2] = v; }
+  const w = Math.max(dl(tl, tr), dl(bl, br)), h = Math.max(dl(tl, bl), dl(tr, br)), r = Math.max(w, h) / Math.max(1, Math.min(w, h));
+  const L = Math.round(Math.min(SKAN_L, 1.5 * Math.max(w, h))), S = Math.round(L / (r > 1.28 && r < 1.58 ? Math.SQRT2 : r));
+  return w >= h ? [L, S] : [S, L];
+}
+async function skanProstuj(img, rogi) {   // prostowanie perspektywy z pełnej rozdzielczości zdjęcia
+  const [W, H] = skanRozmiar(rogi), cv = await skanCvTeraz(0), o = document.createElement('canvas'); o.width = W; o.height = H;
+  const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+  if (cv) {
+    const sc = document.createElement('canvas'); sc.width = iw; sc.height = ih; sc.getContext('2d').drawImage(img, 0, 0);
+    const src = cv.imread(sc), dst = new cv.Mat(), a = cv.matFromArray(4, 1, cv.CV_32FC2, rogi.flat()), b = cv.matFromArray(4, 1, cv.CV_32FC2, [0, 0, W, 0, W, H, 0, H]), M = cv.getPerspectiveTransform(a, b);
+    try { cv.warpPerspective(src, dst, M, new cv.Size(W, H), cv.INTER_CUBIC, cv.BORDER_REPLICATE); cv.imshow(o, dst); } finally { [src, dst, a, b, M].forEach(m => m.delete()); }
+    return o;
   }
+  const sc = document.createElement('canvas'); sc.width = iw; sc.height = ih; const sx = sc.getContext('2d'); sx.drawImage(img, 0, 0);
+  const sd = sx.getImageData(0, 0, iw, ih).data, h = skanH(rogi, [[0, 0], [W, 0], [W, H], [0, H]]), ox = o.getContext('2d'), od = ox.createImageData(W, H), D = od.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {   // interpolacja dwuliniowa
+    const z = h[6] * x + h[7] * y + 1, u = Math.min(iw - 1.001, Math.max(0, (h[0] * x + h[1] * y + h[2]) / z)), v = Math.min(ih - 1.001, Math.max(0, (h[3] * x + h[4] * y + h[5]) / z));
+    const u0 = u | 0, v0 = v | 0, fu = u - u0, fv = v - v0, s = (v0 * iw + u0) * 4, t = (y * W + x) * 4;
+    for (let c = 0; c < 3; c++) D[t + c] = (sd[s + c] * (1 - fu) + sd[s + 4 + c] * fu) * (1 - fv) + (sd[s + iw * 4 + c] * (1 - fu) + sd[s + iw * 4 + 4 + c] * fu) * fv;
+    D[t + 3] = 255; }
   ox.putImageData(od, 0, 0); return o;
 }
-function skanRys() {   // widok skanera: lista stron + edycja bieżącej (4 rogi do przesunięcia)
+function skanTlo(v, W, H, B) {   // tło kartki: maksimum w blokach B×B (litery znikają), wygładzone, potem wartość dwuliniowa w każdym pikselu
+  const w = Math.ceil(W / B), h = Math.ceil(H / B); let m = new Float32Array(w * h);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const j = ((y / B) | 0) * w + ((x / B) | 0); if (v[y * W + x] > m[j]) m[j] = v[y * W + x]; }
+  for (let it = 0; it < 2; it++) { const n = new Float32Array(w * h);   // 2× wygładzenie 3×3 (średnia z maksimum sąsiadów i siebie)
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let mx = 0, s = 0, c = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy < 0 || xx < 0 || yy >= h || xx >= w) continue; const q = m[yy * w + xx]; s += q; c++; if (q > mx) mx = q; }
+      n[y * w + x] = 0.5 * mx + 0.5 * s / c; }
+    m = n; }
+  const out = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) { const fy = Math.min(h - 1, Math.max(0, y / B - 0.5)), y0 = fy | 0, y1 = Math.min(h - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < W; x++) { const fx = Math.min(w - 1, Math.max(0, x / B - 0.5)), x0 = fx | 0, x1 = Math.min(w - 1, x0 + 1), tx = fx - x0;
+      out[y * W + x] = (m[y0 * w + x0] * (1 - tx) + m[y0 * w + x1] * tx) * (1 - ty) + (m[y1 * w + x0] * (1 - tx) + m[y1 * w + x1] * tx) * ty; } }
+  return out;
+}
+function skanFiltr(src, tryb) {   // src: wyprostowana kanwa; wynik: nowa kanwa
+  const W = src.width, H = src.height, o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d');
+  ox.drawImage(src, 0, 0); if (tryb === 'orig') return o;
+  const im = ox.getImageData(0, 0, W, H), D = im.data, B = Math.max(16, Math.round(Math.max(W, H) / 80)), n = W * H;
+  if (tryb === 'kolor') {   // balans bieli i cienie: każdy kanał dzielony przez własne tło; potem lekki kontrast
+    for (let c = 0; c < 3; c++) { const v = new Float32Array(n); for (let i = 0; i < n; i++) v[i] = D[i * 4 + c]; const t = skanTlo(v, W, H, B);
+      for (let i = 0; i < n; i++) { const x = Math.min(1, v[i] / Math.max(24, t[i]) * 1.04); D[i * 4 + c] = 255 * Math.pow(x, 1.35); } }
+  } else {   // „Dokument”: szarość / tło (bez cienia), potem miękki próg Bradleya (średnia w oknie) – gładkie krawędzie liter
+    const g = new Float32Array(n); for (let i = 0; i < n; i++) g[i] = D[i * 4] * 0.299 + D[i * 4 + 1] * 0.587 + D[i * 4 + 2] * 0.114;
+    const t = skanTlo(g, W, H, B); for (let i = 0; i < n; i++) g[i] = Math.min(255, 255 * g[i] / Math.max(24, t[i]));
+    const I = new Float64Array((W + 1) * (H + 1));
+    for (let y = 0; y < H; y++) { let r = 0; for (let x = 0; x < W; x++) { r += g[y * W + x]; I[(y + 1) * (W + 1) + x + 1] = I[y * (W + 1) + x + 1] + r; } }
+    const R = Math.max(8, Math.round(Math.max(W, H) / 50));
+    for (let y = 0; y < H; y++) { const y0 = Math.max(0, y - R), y1 = Math.min(H, y + R + 1);
+      for (let x = 0; x < W; x++) { const x0 = Math.max(0, x - R), x1 = Math.min(W, x + R + 1), s = I[y1 * (W + 1) + x1] - I[y0 * (W + 1) + x1] - I[y1 * (W + 1) + x0] + I[y0 * (W + 1) + x0];
+        const m = s / ((x1 - x0) * (y1 - y0)), T = Math.min(m * 0.86, 228), v = g[y * W + x], z = Math.max(0, Math.min(1, (v - (T - 26)) / 40)), q = 255 * z * z * (3 - 2 * z), i = (y * W + x) * 4;
+        D[i] = D[i + 1] = D[i + 2] = q; } }
+  }
+  ox.putImageData(im, 0, 0); return o;
+}
+function skanRys() {   // widok skanera: wyb (lista stron) / rogi (4 rogi z lupą) / podglad (filtr)
+  const k = SKAN.krok;
   $('skanile').textContent = SKAN.strony.length ? `Strony: ${SKAN.strony.length}` : 'Brak stron';
-  $('skanpdf').disabled = !SKAN.strony.length; $('skanpdf').textContent = `Zapisz PDF (${SKAN.strony.length})`;
-  $('skantryb').textContent = SKAN.tryb === 'skan' ? 'Filtr: czarno-biały' : 'Filtr: kolor';
-  const ed = !!SKAN.img; $('skanstage').hidden = !ed; $('skanokw').hidden = !ed; $('skanwyb').hidden = ed;
-  if (!ed) return;
+  $('skanpdf').disabled = !SKAN.strony.length; $('skanpdf').textContent = `Zapisz PDF (${SKAN.strony.length})`; $('skanpdf').hidden = k !== 'wyb';
+  $('skanwyb').hidden = k !== 'wyb'; $('skanokw').hidden = k !== 'rogi'; $('skanpodw').hidden = k !== 'podglad';
+  document.querySelectorAll('#skan [data-tryb]').forEach(b => b.classList.toggle('on', b.dataset.tryb === SKAN.tryb));
+  $('skanstage').hidden = k !== 'rogi'; $('skanpodg').hidden = k !== 'podglad';
+  if (k === 'podglad' && SKAN.wynik) { const c = $('skanpodgc'), w = SKAN.wynik; c.width = w.width; c.height = w.height; c.getContext('2d').drawImage(w, 0, 0); }
+  if (k !== 'rogi' || !SKAN.img) return;
   const c = $('skancan'), img = SKAN.img, maxW = $('skanstage').clientWidth || 360, maxH = Math.max(200, innerHeight * 0.58);
-  const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); SKAN.k = k;
+  const sk = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight); c.width = Math.round(img.naturalWidth * sk); c.height = Math.round(img.naturalHeight * sk); SKAN.k = sk;
   const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
-  const r = SKAN.rogi.map(([a, b]) => [a * k, b * k]); x.fillStyle = 'rgba(37,99,235,.18)'; x.strokeStyle = '#38bdf8'; x.lineWidth = 2;
+  const r = SKAN.rogi.map(([a, b]) => [a * sk, b * sk]); x.fillStyle = 'rgba(37,99,235,.18)'; x.strokeStyle = '#38bdf8'; x.lineWidth = 2;
   x.beginPath(); r.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); x.stroke();
   document.querySelectorAll('#skanstage .sr').forEach((el, i) => { el.style.left = (c.offsetLeft + r[i][0]) + 'px'; el.style.top = (c.offsetTop + r[i][1]) + 'px'; });
 }
+function skanLupa(i) {   // lupa nad palcem: wycinek zdjęcia w pełnej rozdzielczości wokół przeciąganego rogu, krzyżyk w środku
+  const L = $('skanlupa'); if (i < 0) { L.hidden = true; return; } const c = $('skancan'), [u, v] = SKAN.rogi[i], R = 60, z = 120 / (2 * R) * 1.0;
+  L.hidden = false; L.width = L.height = 120; const x = L.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 120, 120);
+  const s = Math.max(40, 120 / (3 * SKAN.k) / 2);   // promień wycinka w pikselach zdjęcia (ok. 3× powiększenia względem ekranu)
+  x.drawImage(SKAN.img, u - s, v - s, 2 * s, 2 * s, 0, 0, 120, 120);
+  x.strokeStyle = '#38bdf8'; x.lineWidth = 2; x.beginPath(); x.moveTo(60, 0); x.lineTo(60, 120); x.moveTo(0, 60); x.lineTo(120, 60); x.stroke();
+  const px = c.offsetLeft + u * SKAN.k, py = c.offsetTop + v * SKAN.k; L.style.left = Math.max(0, px - 60) + 'px'; L.style.top = Math.max(0, py - 190) + 'px'; void z;
+}
+async function skanWczytaj(img) {
+  SKAN.img = img; SKAN.ostr = skanOstrosc(img); SKAN.krok = 'rogi';
+  $('skaninfo').textContent = 'Szukam kartki…'; skanRys();
+  const cv = await skanCvTeraz(4000); let rogi = null;
+  if (cv) try { rogi = skanCvWykryj(cv, img); } catch (e) { zapiszBlad('skaner – OpenCV', e.message || String(e)); }
+  if (rogi) { SKAN.rogi = rogi; SKAN.pewne = true; } else { const w = skanWykryj(img); SKAN.rogi = w.rogi; SKAN.pewne = w.pewne; }
+  const nieostre = SKAN.ostr < SKAN_OSTR;
+  $('skaninfo').textContent = (nieostre ? 'Zdjęcie nieostre – zrób ponownie (albo popraw rogi i użyj mimo to). ' : '') +
+    (SKAN.pewne ? 'Kartka wykryta – popraw rogi, jeśli trzeba.' : 'Nie widać wyraźnie kartki – przesuń 4 rogi na róg kartki.');
+  $('skaninfo').classList.toggle('zle', nieostre); skanRys();
+}
+async function skanPodglad() {
+  $('skaninfo').textContent = 'Prostuję stronę…'; $('skaninfo').classList.remove('zle'); await new Promise(r => setTimeout(r, 30));
+  SKAN.prost = await skanProstuj(SKAN.img, SKAN.rogi); SKAN.wynik = skanFiltr(SKAN.prost, SKAN.tryb); SKAN.krok = 'podglad';
+  $('skaninfo').textContent = 'Wybierz wygląd strony i dodaj ją.'; skanRys();
+}
 $('skanplik').addEventListener('change', async e => {
   const inp = e.target, f = inp.files[0]; if (!f) return;
-  try { const img = await dokImg(f); inp.value = ''; const w = skanWykryj(img); SKAN.img = img; SKAN.rogi = w.rogi; SKAN.pewne = w.pewne;
-    $('skaninfo').textContent = w.pewne ? 'Kartka wykryta – popraw rogi, jeśli trzeba.' : 'Nie widać wyraźnie kartki – przesuń 4 rogi na róg kartki.'; skanRys(); }
+  try { const img = await dokImg(f); inp.value = ''; await skanWczytaj(img); }
   catch (er) { msg(er.message || String(er), 3000); }
 });
-(() => {   // przeciąganie rogów
+(() => {   // przeciąganie rogów + lupa
   let ak = -1; const st = $('skanstage');
-  st.addEventListener('pointerdown', e => { const r = e.target.closest('.sr'); if (!r) return; ak = +r.dataset.r; r.setPointerCapture(e.pointerId); e.preventDefault(); });
+  st.addEventListener('pointerdown', e => { const r = e.target.closest('.sr'); if (!r) return; ak = +r.dataset.r; r.setPointerCapture(e.pointerId); e.preventDefault(); skanLupa(ak); });
   st.addEventListener('pointermove', e => { if (ak < 0 || !SKAN.img) return; const c = $('skancan').getBoundingClientRect();
-    const x = Math.max(0, Math.min(c.width, e.clientX - c.left)), y = Math.max(0, Math.min(c.height, e.clientY - c.top)); SKAN.rogi[ak] = [x / SKAN.k, y / SKAN.k]; skanRys(); });
-  st.addEventListener('pointerup', () => { ak = -1; }); st.addEventListener('pointercancel', () => { ak = -1; });
+    const x = Math.max(0, Math.min(c.width, e.clientX - c.left)), y = Math.max(0, Math.min(c.height, e.clientY - c.top)); SKAN.rogi[ak] = [x / SKAN.k, y / SKAN.k]; skanRys(); skanLupa(ak); });
+  const kon = () => { ak = -1; skanLupa(-1); }; st.addEventListener('pointerup', kon); st.addEventListener('pointercancel', kon);
 })();
 $('skan').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'skanx') { if (!SKAN.strony.length || confirm('Zamknąć skaner bez zapisu?')) skanZamknij(); return; }
-  if (b.id === 'skandodaj') return $('skanplik').click();
-  if (b.id === 'skantryb') { SKAN.tryb = SKAN.tryb === 'skan' ? 'kolor' : 'skan'; return skanRys(); }
-  if (b.id === 'skanodrz') { SKAN.img = null; return skanRys(); }
-  if (b.id === 'skanok') { b.disabled = true; try { const c = skanProstuj(SKAN.img, SKAN.rogi, SKAN.tryb), bl = await dokJpeg(c, SKAN.tryb === 'skan' ? 0.6 : 0.7);
-      SKAN.strony.push({ b: bl, w: c.width, h: c.height }); SKAN.img = null; skanRys(); } finally { b.disabled = false; } return; }
+  if (b.id === 'skandodaj' || b.id === 'skanodrz') { SKAN.img = null; SKAN.krok = 'wyb'; skanRys(); return $('skanplik').click(); }
+  if (b.id === 'skanok') { b.disabled = true; try { await skanPodglad(); } catch (er) { zapiszBlad('skaner – prostowanie', er.message || String(er)); msg('Nie udało się wyprostować strony: ' + (er.message || er), 4000); } finally { b.disabled = false; } return; }
+  if (b.dataset.tryb) { SKAN.tryb = b.dataset.tryb; if (SKAN.prost) { SKAN.wynik = skanFiltr(SKAN.prost, SKAN.tryb); } return skanRys(); }
+  if (b.id === 'skanwroc') { SKAN.krok = 'rogi'; SKAN.wynik = null; return skanRys(); }
+  if (b.id === 'skanstr') { b.disabled = true; try { const c = SKAN.wynik; let bl = await dokBlob(c, SKAN_Q); if (bl.size > 1100 * 1024) bl = await dokBlob(c, 0.75);
+      SKAN.strony.push({ b: bl, w: c.width, h: c.height }); Object.assign(SKAN, { img: null, prost: null, wynik: null, krok: 'wyb' });
+      $('skaninfo').textContent = `Dodano stronę ${SKAN.strony.length} (${Math.round(bl.size / 1024)} kB). Zrób zdjęcie kolejnej albo zapisz PDF.`; skanRys(); } finally { b.disabled = false; } return; }
   if (b.id === 'skanpdf') { b.disabled = true; try { const pdf = await skanPdf(SKAN.strony), p = SKAN.p, n = SKAN.strony.length; skanZamknij();
+      if (pdf.size > 10 * 1048576) return msg('PDF ma ponad 10 MB – zapisz mniej stron naraz.', 5000);
       if (p) await dokDodaj(p, 'pdf', pdf, null, n); msg(`Zapisano PDF (${n} str., ${Math.round(pdf.size / 1024)} kB)`, 3000); } finally { b.disabled = false; } }
 });
 function jpegInfo(u8) { for (let i = 2; i < u8.length - 9;) { if (u8[i] !== 0xFF) { i++; continue; } const m = u8[i + 1];

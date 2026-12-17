@@ -281,6 +281,11 @@
   #skanstage[hidden]{display:none}
   .sr{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(56,189,248,.35);border:3px solid #38bdf8;touch-action:none}
   .skinfo{color:#cbd5e1;font-size:13px;text-align:center;margin:8px 0}
+  .skinfo.zle{color:#fca5a5;font-weight:700}
+  #skanlupa{position:absolute;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;z-index:2}#skanlupa[hidden]{display:none}
+  #skanpodg{flex:1;display:flex;align-items:center;justify-content:center;margin:10px 0;min-height:0;overflow:auto}#skanpodg[hidden]{display:none}
+  #skanpodgc{max-width:100%;max-height:100%;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5)}
+  .sk2 button.on{background:#2563eb}
   .sk2{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
   .sk2 button{border:0;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px;background:#1e293b;color:#fff}
   .sk2 button.pri{background:#2563eb}.sk2 button:disabled{opacity:.4}.sk2 span{display:contents}.sk2 span[hidden]{display:none}
@@ -734,12 +739,14 @@
 <input type="file" id="skanplik" accept="image/*" capture="environment" hidden>
 <div id="skan" class="skan" hidden>
   <div class="sk1"><b>Skaner dokumentu</b><span id="skanile"></span><button type="button" id="skanx" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></div>
-  <div id="skanstage" hidden><canvas id="skancan"></canvas><i class="sr" data-r="0"></i><i class="sr" data-r="1"></i><i class="sr" data-r="2"></i><i class="sr" data-r="3"></i></div>
-  <div class="skinfo" id="skaninfo">Zrób zdjęcie kolejnej strony dokumentu, najlepiej na ciemnym tle.</div>
+  <div id="skanstage" hidden><canvas id="skancan"></canvas><i class="sr" data-r="0"></i><i class="sr" data-r="1"></i><i class="sr" data-r="2"></i><i class="sr" data-r="3"></i><canvas id="skanlupa" hidden></canvas></div>
+  <div id="skanpodg" hidden><canvas id="skanpodgc"></canvas></div>
+  <div class="skinfo" id="skaninfo">Zrób zdjęcie kolejnej strony dokumentu – najlepiej na ciemnym tle, przy dobrym świetle.</div>
   <div class="sk2">
-    <button type="button" id="skantryb"></button>
     <span id="skanwyb"><button type="button" id="skandodaj">Zrób zdjęcie strony</button></span>
-    <span id="skanokw" hidden><button type="button" id="skanodrz">Powtórz</button><button type="button" class="pri" id="skanok">Zatwierdź stronę</button></span>
+    <span id="skanokw" hidden><button type="button" id="skanodrz">Powtórz zdjęcie</button><button type="button" class="pri" id="skanok">Dalej – podgląd</button></span>
+    <span id="skanpodw" hidden><button type="button" data-tryb="dok">Dokument</button><button type="button" data-tryb="kolor">Kolor wzmocniony</button><button type="button" data-tryb="orig">Oryginał</button>
+      <button type="button" id="skanwroc">Popraw rogi</button><button type="button" class="pri" id="skanstr">Dodaj stronę</button></span>
     <button type="button" class="pri" id="skanpdf" disabled></button>
   </div>
 </div>
