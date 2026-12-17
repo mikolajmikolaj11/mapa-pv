@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121702';
+const WERSJA_APP = '2026121703';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1033,13 +1033,47 @@ const DEALS = ['lead', 'spotkanie', 'umowa'];
 const FORM = {
   lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 1, 'area']],
   spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 1, 'area']],
-  umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'text', 'produkty'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
+  umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
 const CLIENT = ['klient_imie', 'klient_nazwisko', 'klient_telefon', 'produkt', 'termin'];
 const digits = t => String(t || '').replace(/\D/g, '');
 const clientName = p => [p.klient_imie, p.klient_nazwisko].filter(Boolean).join(' ');
 const fmtWhen = t => t ? new Date(t).toLocaleString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
 const toLocalInput = t => { if (!t) return ''; const d = new Date(t); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+// Produkt umowy (od 17.12): wybór rodzaju + moc, zapis w pins.produkt w stałym formacie,
+// np. „Instalacja PV 3,6 kWp”, „Magazyn energii 10 kWh”, „Inne: pompa ciepła 8 kW”. Stare wpisy („Me 10kwh”) czyta produktParse.
+const PRF = { pv: ['Instalacja PV', 'kWp'], magazyn: ['Magazyn energii', 'kWh'], inne: ['Inne', 'kW'] };
+const liczba = t => { const m = String(t || '').trim().replace(',', '.').match(/^\d+(\.\d+)?$/); return m ? Number(m[0]) : NaN; };
+const fmtMoc = v => Number(v).toLocaleString('pl-PL', { maximumFractionDigits: 2 });
+function produktParse(t) {   // { r: pv|magazyn|pv_me|pompa|inne|brak, kwp, kwh, opis, moc }
+  const s = String(t || ''), l = s.toLowerCase(), num = re => { const m = l.match(re); return m ? Number(m[1].replace(',', '.')) : null; };
+  const kwp = num(/(\d+(?:[.,]\d+)?)\s*kwp/), kwh = num(/(\d+(?:[.,]\d+)?)\s*kwh(?!p)/);
+  if (/^\s*inne\b/.test(l)) { const m = s.replace(/^\s*inne\s*:?\s*/i, '').match(/^(.*?)(?:\s+(\d+(?:[.,]\d+)?)\s*kW)?\s*$/);
+    return { r: 'inne', kwp: null, kwh: null, opis: m ? m[1] : '', moc: m && m[2] ? Number(m[2].replace(',', '.')) : null }; }
+  const r = produktKlasa(s);
+  return { r, kwp: r === 'pv' || r === 'pv_me' ? kwp : null, kwh: r === 'magazyn' || r === 'pv_me' ? kwh : null, opis: r === 'inne' || r === 'pompa' ? s : '', moc: null };
+}
+function produktPola(v) {   // pola formularza umowy wypełnione zapisaną wartością (edycja)
+  const q = produktParse(v), r = q.r === 'pv' || q.r === 'magazyn' ? q.r : v ? 'inne' : '';
+  const moc = q.r === 'pv' ? q.kwp : q.r === 'magazyn' ? q.kwh : q.r === 'inne' ? q.moc : null;
+  const opis = r === 'inne' ? (q.r === 'inne' ? q.opis : v) : '';
+  return `<div class="seg seg3" id="f_prod_r">${Object.entries(PRF).map(([k, [l]]) => `<button type="button" data-pr="${k}" class="${r === k ? 'on' : ''}">${l}</button>`).join('')}</div>` +
+    `<div class="pmoc"${r ? '' : ' hidden'}><input id="f_prod_opis" placeholder="Co sprzedano, np. pompa ciepła" value="${esc(opis)}"${r === 'inne' ? '' : ' hidden'}>` +
+    `<div class="pmw"><input id="f_prod_moc" inputmode="decimal" placeholder="Moc" value="${moc != null ? fmtMoc(moc) : ''}"><span id="f_prod_j">${r ? PRF[r][1] : ''}</span></div></div>` +
+    `<input type="hidden" id="f_produkt" value="${esc(v || '')}">`;
+}
+function produktZbierz() {   // [wartość do zapisu, błąd]
+  const b = document.querySelector('#f_prod_r button.on'); if (!b) return ['', 'Wybierz sprzedany produkt'];
+  const r = b.dataset.pr, [l, j] = PRF[r], mt = $('f_prod_moc').value, m = liczba(mt), opis = $('f_prod_opis').value.trim();
+  if (r === 'inne') {
+    if (!opis) return ['', 'Wpisz, co sprzedano'];
+    if (mt.trim() && !(m > 0 && m < 10000)) return ['', 'Moc wpisz liczbą, np. 8 albo 3,6'];
+    return [`Inne: ${opis}${mt.trim() ? ' ' + fmtMoc(m) + ' kW' : ''}`, ''];
+  }
+  if (!mt.trim()) return ['', `Wpisz moc w ${j}`];
+  if (!(m > 0 && m < 10000)) return ['', `Moc wpisz liczbą w ${j}, np. ${r === 'pv' ? '3,6' : '10'}`];
+  return [`${l} ${fmtMoc(m)} ${j}`, ''];
+}
 function fieldError(k, v, req) {
   const t = String(v || '').trim();
   if (req && !t) return k === 'notatka' ? 'Wpisz notatkę' : k === 'produkt' ? 'Wpisz sprzedany produkt' : k === 'termin' ? 'Wybierz dzień i godzinę spotkania' : 'To pole jest wymagane';
@@ -1078,17 +1112,21 @@ function openForm(k) {
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     FORM[k].map(([f, label, req, type, list]) => {
       const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
-      const inp = type === 'area' ? `<textarea name="${f}" id="f_${f}">${esc(v)}</textarea>`
+      const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<textarea name="${f}" id="f_${f}">${esc(v)}</textarea>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}${list ? ` list="${list}"` : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
     (p.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
-  const first = FORM[k].find(([f, , req]) => req && !String(p[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
+  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(p[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
 function closeForm() { $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
+  const pr = e.target.closest('[data-pr]');
+  if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
+    document.querySelector('.pmoc').hidden = false; $('f_prod_opis').hidden = r !== 'inne'; $('f_prod_j').textContent = PRF[r][1];
+    $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); return; }
   const a = e.target.closest('[data-a]'); if (!a) return;
   if (a.dataset.a === 'cancel') closeForm();
   if (a.dataset.a === 'clear') { const k = $('formview').dataset.k; closeForm(); setStatus(k, true); }
@@ -1097,11 +1135,12 @@ $('formview').addEventListener('submit', async e => {
   e.preventDefault(); if (!cur) return; const k = $('formview').dataset.k, p = cur, patch = { status: k };
   let bad = null;
   for (const [f, , req] of FORM[k]) {
-    const el = $('f_' + f), err = fieldError(f, el.value, req), box = el.closest('.fld');
+    const el = $('f_' + f), pz = f === 'produkt' ? produktZbierz() : null; if (pz) el.value = pz[0];
+    const err = pz ? pz[1] : fieldError(f, el.value, req), box = el.closest('.fld');
     box.classList.toggle('bad', !!err); box.querySelector('.fe').textContent = err; if (err && !bad) bad = el;
     patch[f] = f === 'termin' ? (el.value ? new Date(el.value).toISOString() : null) : (el.value.trim() || null);
   }
-  if (bad) { bad.focus(); return; }
+  if (bad) { if (bad.type !== 'hidden') bad.focus(); else bad.closest('.fld').scrollIntoView({ block: 'center' }); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
   if (await save(p, patch)) { closeForm(); msg('Zapisano: ' + STAT[k].label); tPo(p, k); }
 });
@@ -1895,7 +1934,7 @@ $('dealscsv').onclick = () => {
 // otwarciu zakładki (12 ostatnich miesięcy, kilka kB), nie przy starcie i nie przy przesuwaniu mapy. Bez internetu:
 // ostatni stan z pamięci telefonu, nowe/zmienione/usunięte wpisy czekają w kolejce i wysyłają się same (id nadaje telefon,
 // więc ponowne wysłanie nie tworzy duplikatu). Pamięć podręczna kasowana przy wylogowaniu; kolejka zostaje (niewysłane umowy).
-const PROD = { magazyn: 'Magazyn energii', pv_me: 'Fotowoltaika + magazyn', pv: 'Fotowoltaika', pompa: 'Pompa ciepła', inne: 'Inne', brak: 'Bez wpisanego produktu' };
+const PROD = { pv: 'Instalacja PV', magazyn: 'Magazyn energii', pv_me: 'Instalacja PV + magazyn', pompa: 'Pompa ciepła', inne: 'Inne', brak: 'Bez wpisanego produktu' };
 // Od 17.12 (życzenie użytkownika): umowy liczą się SAME z domów oznaczonych statusem „Umowa” przez to konto (pins.autor_statusu),
 // data i godzina z historii (chwila nadania statusu), produkt z pola „Sprzedany produkt” (tekst – rozpoznawany po słowach).
 // Ręczne dopisywanie (tabela moje_umowy) wyłączone flagą – kod zostaje.
@@ -2005,11 +2044,16 @@ function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybran
   });
   return s + '</svg>';
 }
+function mMoc(u) {   // „3,6 kWp · 20 kWh” – suma mocy PV i magazynów z listy umów
+  const kwp = u.reduce((a, x) => a + (x.kwp || 0), 0), kwh = u.reduce((a, x) => a + (x.kwh || 0), 0);
+  return [kwp ? fmtMoc(kwp) + ' kWp' : '', kwh ? fmtMoc(kwh) + ' kWh' : ''].filter(Boolean).join(' · ');
+}
 function mojeAuto() {   // moje umowy z mapy: domy ze statusem „Umowa”, które oznaczyło to konto
   if (!ME) return [];
   return P.filter(p => p.status === 'umowa' && autor(p) === ME.id).map(p => {
     const t = MOJE.hist[p.id] || p.zmieniono, d = new Date(t);
-    return { id: 'pin:' + p.id, pin: p.id, data: ymd(d), czas: t, produkt: produktKlasa(p.produkt), opis: p.produkt || '',
+    const q = produktParse(p.produkt);
+    return { id: 'pin:' + p.id, pin: p.id, data: ymd(d), czas: t, produkt: q.r, kwp: q.kwp, kwh: q.kwh, opis: p.produkt || '',
       adres: [clientName(p), title(p)].filter(Boolean).join(', '), wartosc: null, auto: 1 };
   });
 }
@@ -2048,8 +2092,9 @@ function fillMoje(info) {
   if (cur.n) {
     h += '<div class="mk"><h3>Produkty</h3>';
     for (const k of Object.keys(PROD)) { const u = cur.u.filter(x => x.produkt === k); if (!u.length) continue;
-      const s = u.reduce((a, x) => a + (Number(x.wartosc) || 0), 0);
-      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b>${RECZNE_UMOWY ? `<small>${s ? zl(s) : '–'}</small>` : ''}</div>`; }
+      const s = u.reduce((a, x) => a + (Number(x.wartosc) || 0), 0), mc = mMoc(u);
+      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b>${RECZNE_UMOWY ? `<small>${s ? zl(s) : '–'}</small>` : `<small>${mc}</small>`}</div>`; }
+    const mcAll = mMoc(cur.u); if (mcAll) h += `<div class="mprod msum"><span>Moc razem</span><small>${mcAll}</small></div>`;
     h += '</div>';
   }
   const akt = MOJE.akt[cur.k];
