@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121712">
+<meta name="pv-wersja" content="2026121713">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -503,6 +503,10 @@
   .qsb.pod{outline:4px solid #fff;outline-offset:2px;filter:brightness(1.15)}.qsb.akt{border-color:#0f172a}
   #qundo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + var(--bot));z-index:2002;background:var(--ink);color:#fff;padding:8px 8px 8px 16px;border-radius:16px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
   #qundo[hidden]{display:none}#qundo button{border:0;background:#fff;color:var(--ink);font-weight:700;border-radius:12px;padding:8px 12px}
+  #micbar{position:fixed;left:12px;right:12px;bottom:calc(14px + var(--bot));z-index:2600;background:#7f1d1d;color:#fff;border-radius:18px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}#micbar[hidden]{display:none}
+  #micbar b{flex:1;font-size:15px}#micczas{font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
+  .micdot{width:12px;height:12px;border-radius:50%;background:#f87171;animation:micp 1s infinite}
+  #micstop{border:0;background:#dc2626;color:#fff;font-weight:800;font-size:18px;border-radius:14px;padding:14px 26px;box-shadow:0 0 0 3px #fff inset}
   .micw{position:relative}.micw textarea{padding-right:52px}
   .mic{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:var(--ink);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
   .mic.nagr{background:#dc2626;color:#fff;animation:micp 1s infinite}@keyframes micp{50%{box-shadow:0 0 0 8px rgba(220,38,38,.25)}}
@@ -817,6 +821,7 @@
 
 <div id="msg" role="status"></div>
 <div id="qs" hidden></div>
+<div id="micbar" hidden><span class="micdot"></span><b>Nagrywam notatkę</b><span id="micczas">0:00</span><button type="button" id="micstop">Stop</button></div>
 <div id="qundo" hidden><span></span><button type="button">Cofnij</button></div>
 
 <script src="lib/leaflet.js"></script>
@@ -824,6 +829,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121712"></script>
+<script src="app.js?v=2026121713"></script>
 </body>
 </html>

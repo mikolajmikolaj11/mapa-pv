@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121712';
+const WERSJA_APP = '2026121713';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1142,7 +1142,7 @@ function openForm(k) {
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
   const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(p[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
-function closeForm() { $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
+function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
   const pr = e.target.closest('[data-pr]');
   if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
@@ -1170,7 +1170,7 @@ function renderTiles() {
   $('tiles').innerHTML = list.map((k, i) => `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${STAT[k].color}">${ic(STAT[k].icon)}${STAT[k].label}</button>`).join('');
 }
 function open(p) {
-  if (cur && cur !== p) notaDyk();
+  if (cur && cur !== p) { micStop(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
   $('t').textContent = title(p);
@@ -1195,7 +1195,7 @@ function open(p) {
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
-function close() { notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
+function close() { micStop(); notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; open.lastHist = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -2708,22 +2708,46 @@ function qsCofnij(p, prev, napis) {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 // podyktowana notatka karty zapisuje się przy wyjściu z pola, zamknięciu karty albo przejściu do innego domu
 function notaDyk() { const n = $('note'); if (n.dataset.dyk) { delete n.dataset.dyk; n.dispatchEvent(new Event('change')); } }
-const MIC = { r: null, pole: null };
-function micStop() { if (MIC.r) try { MIC.r.stop(); } catch (e) {} }
+// Nagrywanie kończy WYŁĄCZNIE „Stop” (prośba użytkownika 17.12): Chrome na Androidzie sam kończy rozpoznawanie po ciszy
+// albo po ok. minucie – wtedy od razu startujemy je ponownie (przy błędach no-speech/network też, najwyżej 15 razy z rzędu
+// bez żadnego tekstu). Tekst dopisuje się na bieżąco; zatwierdzony fragment jednej sesji trafia do „gotowe” dopiero przy jej końcu,
+// więc po ponownym starcie nic się nie dubluje. Nagrywanie kończy się też przy zamknięciu karty/formularza i zgaszeniu ekranu.
+const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0 };
+const micLacz = (...a) => a.map(t => String(t || '').trim()).filter(Boolean).join(' ');
+function micPokaz() { const p = MIC.pole; if (!p) return; p.value = micLacz(MIC.baza, MIC.gotowe, MIC.fin, MIC.tmp); }
+function micSesja() {   // jedna sesja rozpoznawania; po jej końcu – nowa, dopóki nie ma „Stop”
+  const r = new SR(); r.lang = 'pl-PL'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  r.onresult = e => {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
+    const fin = []; let tmp = '';
+    for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (!e.results[i].isFinal) { tmp += ' ' + t; continue; }
+      if (fin.length && t.toLowerCase().startsWith(fin[fin.length - 1].toLowerCase())) fin[fin.length - 1] = t; else if (t) fin.push(t); }
+    MIC.fin = fin.join(' '); MIC.tmp = tmp.trim(); if (MIC.fin || MIC.tmp) MIC.bledy = 0; micPokaz(); };
+  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
+      MIC.stop = true; msg(e.error === 'audio-capture' ? 'Mikrofon zajęty albo niedostępny.' : 'Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000); }
+    else MIC.bledy++; };
+  r.onend = () => { MIC.gotowe = micLacz(MIC.gotowe, MIC.fin || MIC.tmp); MIC.fin = MIC.tmp = ''; MIC.r = null; micPokaz();
+    if (!MIC.stop && MIC.bledy < 15 && document.visibilityState === 'visible') { setTimeout(() => { if (!MIC.stop && !MIC.r) micSesja(); }, 120); return; }
+    if (!MIC.stop) msg('Rozpoznawanie mowy przerwane – naciśnij mikrofon, żeby mówić dalej.', 3500);
+    micKoniec(); };
+  MIC.r = r; try { r.start(); } catch (e) { MIC.r = null; MIC.stop = true; msg('Nie udało się włączyć mikrofonu.', 3000); micKoniec(); }
+}
+function micKoniec() {   // po Stop (albo awarii): pasek znika, tekst do poprawki
+  MIC.stop = true; clearInterval(MIC.h); $('micbar').hidden = true; if (MIC.btn) MIC.btn.classList.remove('nagr');
+  const p = MIC.pole; MIC.pole = MIC.btn = null; if (!p) return;
+  if (p.value !== MIC.baza) { p.dataset.dyk = '1'; p.focus(); msg('Sprawdź tekst – możesz go poprawić.', 2500); }
+}
+function micStop() { if (MIC.stop && !MIC.r) return micKoniec(); MIC.stop = true; if (MIC.r) try { MIC.r.stop(); } catch (e) { micKoniec(); } else micKoniec(); }
 function micStart(pole, btn) {
-  if (MIC.r) { micStop(); return; }
+  if (!MIC.stop || MIC.r) { micStop(); return; }
   if (!SR) { pole.focus(); msg('Ta przeglądarka nie zamienia mowy na tekst – użyj mikrofonu na klawiaturze telefonu (ikonka nad literami).', 5000); return; }
-  const r = new SR(); r.lang = 'pl-PL'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  const baza = pole.value.replace(/\s+$/, ''); let gotowe = '';
-  const pokaz = t => { pole.value = [baza, (gotowe + ' ' + t).trim()].filter(Boolean).join(baza && /[.!?]$/.test(baza) ? ' ' : baza ? ' ' : ''); };
-  r.onresult = e => { let tmp = ''; for (let i = e.resultIndex; i < e.results.length; i++) { const t = e.results[i][0].transcript; if (e.results[i].isFinal) gotowe = (gotowe + ' ' + t).trim(); else tmp += t; } pokaz(tmp); };
-  r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') msg('Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000);
-    else if (e.error === 'no-speech') msg('Nic nie usłyszałem – spróbuj jeszcze raz.', 2500); else if (e.error !== 'aborted') msg('Rozpoznawanie mowy: ' + e.error, 3000); };
-  r.onend = () => { MIC.r = null; btn.classList.remove('nagr'); pokaz(''); if (gotowe) { pole.dataset.dyk = '1'; pole.focus(); msg('Sprawdź tekst – możesz go poprawić.', 2500); } };
-  MIC.r = r; MIC.pole = pole; btn.classList.add('nagr');
-  try { r.start(); } catch (e) { MIC.r = null; btn.classList.remove('nagr'); msg('Nie udało się włączyć mikrofonu.', 3000); }
+  Object.assign(MIC, { pole, btn, stop: false, t0: Date.now(), baza: pole.value.replace(/\s+$/, ''), gotowe: '', fin: '', tmp: '', bledy: 0 });
+  btn.classList.add('nagr'); $('micbar').hidden = false;
+  const zeg = () => { const s = Math.floor((Date.now() - MIC.t0) / 1000); $('micczas').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  zeg(); clearInterval(MIC.h); MIC.h = setInterval(zeg, 500); micSesja();
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-mic]'); if (!b) return; e.preventDefault(); const pole = $(b.dataset.mic); if (pole) micStart(pole, b); });
+$('micstop').addEventListener('click', () => micStop());
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') micStop(); });
 // karta domu: podyktowana notatka zapisuje się przy wyjściu z pola (zmiana z programu nie wywołuje „change”)
 $('note').addEventListener('blur', notaDyk);
 
