@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121713';
+const WERSJA_APP = '2026121714';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1053,7 +1053,7 @@ const DEALS = ['lead', 'spotkanie', 'umowa'];
 const FORM = {
   lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 1, 'area']],
   spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 1, 'area']],
-  bzk:       [['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],
+  bzk:       [['klient_imie', 'Imię', 0], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],   // dane osoby – niewymagane (17.12 wieczór)
   umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
 const CLIENT = ['klient_imie', 'klient_nazwisko', 'klient_telefon', 'produkt', 'termin'];
@@ -1104,7 +1104,7 @@ function fieldError(k, v, req) {
 function renderKlient(p) {
   const box = $('klient'), name = clientName(p);
   if (!name && !p.klient_telefon && !p.produkt) { box.className = 'klient'; box.innerHTML = ''; return; }
-  const k = DEALS.includes(p.status) ? p.status : null, col = k ? STAT[k].color : '#6b7280';
+  const k = DEALS.includes(p.status) || p.status === 'bzk' ? p.status : null, col = k ? STAT[k].color : '#6b7280';   // bzk: dane osoby + „Edytuj dane”
   const det = [k === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', k === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon || ''].filter(Boolean);
   box.className = 'klient on'; box.style.setProperty('--c', col);
   box.innerHTML = `<div class="kn">${ic(k ? STAT[k].icon : 'user')}${esc(name || 'Klient')}</div>` +
