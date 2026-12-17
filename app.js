@@ -1899,6 +1899,9 @@ const PROD = { magazyn: 'Magazyn energii', pv: 'Fotowoltaika', pompa: 'Pompa cie
 const MIES = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 const MIES_D = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
 const MIES_K = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+// Skuteczność (umowy na 100 domów ze statusem) – ukryta na start (decyzja użytkownika 17.12, przekazana przez selekcjonera);
+// kod zostaje, włączenie = true. Przy false funkcja pv_moja_aktywnosc nie jest wołana.
+const POKAZ_SKUTECZNOSC = false;
 let MOJE = { umowy: [], cel: null, akt: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;
 const mKey = () => 'pv_moje_' + (ME && ME.id), mQKey = () => 'pv_moje_q_' + (ME && ME.id);
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -1947,7 +1950,7 @@ async function mojeFetch() {
     const [u, c, a] = await Promise.all([
       sb.from('moje_umowy').select('id,data,produkt,wartosc,pin_id,adres,notatka,utworzono').gte('data', od).order('data', { ascending: false }).limit(2000),
       sb.from('moj_cel').select('umowy,wartosc').maybeSingle(),
-      sb.rpc('pv_moja_aktywnosc', { p_od: od })]);
+      POKAZ_SKUTECZNOSC ? sb.rpc('pv_moja_aktywnosc', { p_od: od }) : Promise.resolve({ data: [] })]);
     if (u.error) throw u.error;
     MOJE.umowy = u.data || []; MOJE.cel = c.error ? MOJE.cel : c.data; MOJE.ok = true;
     if (!a.error) { MOJE.akt = {}; for (const r of a.data || []) MOJE.akt[String(r.miesiac).slice(0, 7)] = Number(r.domy); }
@@ -2024,7 +2027,7 @@ function fillMoje(info) {
     h += '</div>';
   }
   const akt = MOJE.akt[cur.k];
-  if (akt) h += `<div class="mk"><h3>Skuteczność</h3><div class="mprod"><span>Domy z Twoim statusem (z wizyt)</span><b>${akt}</b></div>` +
+  if (POKAZ_SKUTECZNOSC && akt) h += `<div class="mk"><h3>Skuteczność</h3><div class="mprod"><span>Domy z Twoim statusem (z wizyt)</span><b>${akt}</b></div>` +
     `<div class="mprod"><span>Umowy na 100 takich domów</span><b>${(100 * cur.n / akt).toLocaleString('pl-PL', { maximumFractionDigits: 1 })}</b></div></div>`;
   h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
