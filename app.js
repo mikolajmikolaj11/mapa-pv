@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121705';
+const WERSJA_APP = '2026121706';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1172,7 +1172,7 @@ function open(p) {
   const src = p.zrodlo === 'reczne' ? 'Dodany ręcznie'
     : !isAdmin() ? 'Dom z fotowoltaiką'
     : p.zrodlo === 'stare' ? 'Twoja wcześniejsza pinezka' : 'Wykryty automatycznie' + (p.pewnosc ? ', ' + p.pewnosc : '');
-  renderKlient(p);
+  renderKlient(p); renderDok(p);
   const adm = isAdmin() && ADM[p.id];
   const admTxt = adm && adm.status ? 'Twój status: ' + (adm.status === 'potencjal' ? 'Potencjał' : 'Ukryta') : '';
   $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', okolicaKarta(p), me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
@@ -1183,7 +1183,7 @@ function open(p) {
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
   $('saved').textContent = savedLine(p);
-  if (p._lite) ensureFull(p).then(() => { if (cur === p) { renderKlient(p); $('saved').textContent = savedLine(p); } });
+  if (p._lite) ensureFull(p).then(() => { if (cur === p) { renderKlient(p); renderDok(p); $('saved').textContent = savedLine(p); } });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
@@ -2169,6 +2169,275 @@ function mojeZapisz() {
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
 
+// ---------- Dokumentacja umowy (17.12.2026; baza: sql/24_dokumentacja.sql, prywatny kosz 'umowy') ----------
+// Zdjęcia (jedna galeria) i skany PDF przy domu z umową. Kompresja i składanie PDF w telefonie, bez bibliotek.
+// Pliki: umowy/{konto}/{pin}/{uuid}.jpg|pdf (+ miniatura {uuid}_m.jpg). Gdy brak internetu – kolejka w IndexedDB telefonu.
+// „Wyślij do biura”: przeglądarka nie umie otworzyć poczty z załącznikami i adresami naraz (mailto bez załączników,
+// udostępnianie plików bez adresów), więc: 1) „Przygotuj pliki” (pobranie), 2) „Wyślij” – adres Do trafia do schowka,
+// a pliki z tematem i treścią do wybranej aplikacji poczty przez systemowe „Udostępnij”.
+const DOK_MAX = 1600, DOK_MIN = 320, DOK_KB = 400;
+const DOK = { pin: null, list: [], urls: {}, gen: 0, pliki: null, biuro: null };
+const dokPath = (pin, id, ext) => `${ME.id}/${pin}/${id}${ext}`;
+const dokMoje = p => !!p && p.status === 'umowa';
+const plikow = n => n + ' ' + (n === 1 ? 'plik' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? 'pliki' : 'plików');
+function dokImg(file) { return new Promise((ok, no) => { const u = URL.createObjectURL(file), i = new Image();
+  i.onload = () => { ok(i); setTimeout(() => URL.revokeObjectURL(u), 1000); }; i.onerror = () => { URL.revokeObjectURL(u); no(new Error('Nie da się odczytać zdjęcia')); }; i.src = u; }); }
+function dokSkala(src, max, w0, h0) {   // kanwa z obrazem zmniejszonym do „max” na dłuższym boku
+  const w = w0 || src.naturalWidth || src.width, h = h0 || src.naturalHeight || src.height, k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, c.width, c.height); return c;
+}
+const dokBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
+async function dokJpeg(c, q0) { let q = q0, b = await dokBlob(c, q); while (b.size > DOK_KB * 1024 && q > 0.45) { q -= 0.1; b = await dokBlob(c, q); } return b; }
+// --- kolejka w telefonie (IndexedDB): wpis {id, u: konto, pin, typ, b: plik, m: miniatura, strony}
+function dokDb() { return new Promise((ok, no) => { const r = indexedDB.open('pv_dok', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('q', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+async function dokQ(mode, fn) { const db = await dokDb(); return new Promise((ok, no) => {
+  const t = db.transaction('q', mode), r = fn(t.objectStore('q')); t.oncomplete = () => { ok(r && r.result); db.close(); }; t.onerror = () => { no(t.error); db.close(); }; }); }
+const dokQAll = () => dokQ('readonly', s => s.getAll()).then(a => (a || []).filter(x => ME && x.u === ME.id)).catch(() => []);
+let dokSyncing = null;
+function dokSync() { if (!dokSyncing) dokSyncing = dokSyncRaz().finally(() => { dokSyncing = null; }); return dokSyncing; }
+async function dokSyncRaz() {
+  if (!ME) return; const q = await dokQAll(); let zm = false;
+  for (const x of q) {
+    const ext = x.typ === 'pdf' ? '.pdf' : '.jpg', path = dokPath(x.pin, x.id, ext), mp = x.m ? dokPath(x.pin, x.id, '_m.jpg') : null;
+    try {
+      const up = async (p, b, t) => { const r = await sb.storage.from('umowy').upload(p, b, { contentType: t, upsert: false });
+        if (r.error && !/exist|duplicate/i.test(r.error.message || '')) throw r.error; };
+      await up(path, x.b, x.typ === 'pdf' ? 'application/pdf' : 'image/jpeg'); if (mp) await up(mp, x.m, 'image/jpeg');
+      const r = await sb.from('dokumenty').insert({ id: x.id, pin_id: x.pin, typ: x.typ, sciezka: path, miniatura: mp, rozmiar: x.b.size, strony: x.strony || null });
+      if (r.error && r.error.code !== '23505') throw r.error;
+      await dokQ('readwrite', s => s.delete(x.id)); zm = true;
+    } catch (e) {
+      if (isNet(e) || /fetch|network|Failed/i.test(e.message || '')) break;   // bez internetu – spróbujemy później
+      zapiszBlad('dokumentacja – odrzucony zapis', e.message || String(e)); msg('Nie udało się zapisać pliku: ' + (e.message || e), 5000); break;
+    }
+  }
+  if (zm && cur && DOK.pin === cur.id) dokLoad(cur, true);
+}
+addEventListener('online', () => dokSync());
+async function dokDodaj(p, typ, b, m, strony) {
+  const x = { id: uuid(), u: ME.id, pin: p.id, typ, b, m, strony };
+  await dokQ('readwrite', s => s.put(x)); renderDok(p, true); await dokSync(); renderDok(p, true);
+}
+// --- lista przy domu
+async function dokLoad(p, sila) {
+  if (!sila && DOK.pin === p.id) return; const g = ++DOK.gen; DOK.pin = p.id; if (!sila) { DOK.list = []; DOK.pliki = null; }
+  const r = await sb.from('dokumenty').select('id,pin_id,user_id,typ,sciezka,miniatura,rozmiar,strony,utworzono').eq('pin_id', p.id).order('utworzono');
+  if (g !== DOK.gen) return;
+  if (r.error) { if (!/PGRST205|42P01/.test(r.error.code || '')) msg('Nie udało się pobrać dokumentacji: ' + r.error.message, 4000); DOK.list = []; }
+  else DOK.list = r.data || [];
+  const brak = DOK.list.map(d => d.miniatura).filter(m => m && !DOK.urls[m]);
+  if (brak.length) { const s = await sb.storage.from('umowy').createSignedUrls(brak, 3600);
+    if (!s.error) for (const x of s.data || []) if (x.signedUrl) DOK.urls[x.path] = x.signedUrl; }
+  if (g === DOK.gen && cur === p) renderDok(p, true);
+}
+async function renderDok(p, bezPobierania) {
+  const box = $('dok'); if (!dokMoje(p)) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false; if (!bezPobierania) dokLoad(p);
+  const q = (await dokQAll()).filter(x => x.pin === p.id); if (cur !== p) return;
+  const tile = (d, src, czeka) => `<div class="dt${czeka ? ' wait' : ''}" data-dok="${esc(d.id)}">` +
+    (d.typ === 'pdf' ? `<div class="dpdf">PDF<small>${d.strony ? d.strony + ' str.' : ''}</small></div>` : src ? `<img src="${esc(src)}" alt="">` : '<div class="dpdf">…</div>') +
+    (czeka ? '<span class="dq">czeka</span>' : d.user_id && d.user_id !== ME.id ? '' : `<button class="dx" data-dokx="${esc(d.id)}" aria-label="Usuń">${ic('close')}</button>`) + '</div>';
+  q.forEach(x => { if (x.m && !x._u) x._u = URL.createObjectURL(x.m); });
+  const all = DOK.list.map(d => tile(d, d.miniatura && DOK.urls[d.miniatura])).concat(q.map(x => tile(x, x._u, 1)));
+  box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}</small></div>` +
+    (all.length ? `<div class="dg">${all.join('')}</div>` : '') +
+    `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button></div>` +
+    `<button type="button" class="dsend" id="doksendbtn">${ic('ext')}Wyślij do biura</button><div id="dokwys"></div>`;
+}
+$('dokfoto').addEventListener('change', async e => {
+  const p = cur, inp = e.target, fs = [...inp.files]; if (!p || !fs.length) return;
+  msg(`Przygotowuję ${fs.length} ${fs.length === 1 ? 'zdjęcie' : 'zdjęć'}…`, 2000);
+  for (const f of fs) {
+    try { const i = await dokImg(f), b = await dokJpeg(dokSkala(i, DOK_MAX), 0.7), m = await dokBlob(dokSkala(i, DOK_MIN), 0.6);
+      await dokDodaj(p, 'zdjecie', b, m); }
+    catch (er) { zapiszBlad('dokumentacja – zdjęcie', er.message || String(er)); msg('Nie udało się dodać zdjęcia: ' + (er.message || er), 4000); inp.value = ''; return; }
+  }
+  inp.value = ''; msg('Zdjęcia zapisane', 1500);
+});
+$('dok').addEventListener('click', async e => {
+  const p = cur; if (!p) return;
+  if (e.target.closest('#dokfotobtn')) return $('dokfoto').click();
+  if (e.target.closest('#dokskanbtn')) return skanOtworz(p);
+  if (e.target.closest('#doksendbtn')) return dokWysForm(p);
+  if (e.target.closest('#dokprep')) return dokPrzygotuj(p);
+  if (e.target.closest('#dokshare')) return dokUdostepnij(p);
+  const k = e.target.closest('[data-kop]'); if (k) { const v = $(k.dataset.kop).value; navigator.clipboard && navigator.clipboard.writeText(v).then(() => msg('Skopiowano: ' + v, 2500), () => msg('Nie udało się skopiować', 2000)); return; }
+  const x = e.target.closest('[data-dokx]');
+  if (x) {
+    const id = x.dataset.dokx, d = DOK.list.find(z => z.id === id); if (!confirm('Usunąć ten plik z dokumentacji?')) return;
+    if (!d) { await dokQ('readwrite', s => s.delete(id)); return renderDok(p, true); }
+    const r = await sb.storage.from('umowy').remove([d.sciezka, d.miniatura].filter(Boolean));
+    if (r.error) return msg('Nie udało się usunąć: ' + r.error.message, 4000);
+    const r2 = await sb.from('dokumenty').delete().eq('id', id); if (r2.error) return msg('Nie udało się usunąć: ' + r2.error.message, 4000);
+    DOK.list = DOK.list.filter(z => z.id !== id); DOK.pliki = null; return renderDok(p, true);
+  }
+  const t = e.target.closest('[data-dok]');
+  if (t) { const d = DOK.list.find(z => z.id === t.dataset.dok); if (!d) return;
+    const w = window.open('', '_blank'); const s = await sb.storage.from('umowy').createSignedUrl(d.sciezka, 600);
+    if (s.error) { if (w) w.close(); return msg('Nie udało się otworzyć pliku', 3000); } if (w) w.location = s.data.signedUrl; else location.href = s.data.signedUrl; }
+});
+// --- wysyłka do biura
+async function dokBiuro() {
+  if (DOK.biuro) return DOK.biuro;
+  let b = null; try { b = JSON.parse(localStorage.getItem('pv_biuro') || 'null'); } catch (e) {}
+  const r = await sb.from('pv_ustawienia').select('wartosc').eq('klucz', 'biuro').maybeSingle();
+  if (!r.error && r.data) { b = r.data.wartosc; try { localStorage.setItem('pv_biuro', JSON.stringify(b)); } catch (e) {} }
+  let moje = null; try { moje = JSON.parse(localStorage.getItem('pv_biuro_moje_' + ME.id) || 'null'); } catch (e) {}
+  return (DOK.biuro = Object.assign({ do: '', dw: '', temat: '{imie} {nazwisko} – umowa' }, b || {}, moje || {}));
+}
+async function dokWysForm(p) {
+  const b = await dokBiuro(), tem = String(b.temat || '').replace('{imie}', p.klient_imie || '').replace('{nazwisko}', p.klient_nazwisko || '').trim();
+  const f = (id, l, v, t) => `<div class="fld"><label for="${id}">${l}</label><div class="dkp"><input id="${id}" type="${t || 'text'}" value="${esc(v || '')}">` +
+    `<button type="button" data-kop="${id}" aria-label="Kopiuj">Kopiuj</button></div></div>`;
+  $('dokwys').innerHTML = `<div class="dwf">${f('dokdo', 'Do', b.do, 'email')}${f('dokdw', 'DW', b.dw)}${f('doktem', 'Temat', tem)}` +
+    `<div class="fld"><label for="doktxt">Wiadomość</label><textarea id="doktxt">${esc('Dzień dobry,\nw załączniku dokumentacja umowy: ' + [clientName(p), title(p)].filter(Boolean).join(', ') + '.\n')}</textarea></div>` +
+    `<button type="button" class="pri" id="dokprep">1. Przygotuj pliki</button><button type="button" class="pri" id="dokshare" disabled>2. Wyślij – wybierz pocztę</button>` +
+    `<div class="dinfo">Po „Wyślij” wybierz aplikację poczty. Pliki, temat i treść będą już w wiadomości. Adres „Do” jest w schowku – przytrzymaj pole „Do” i wklej. DW skopiujesz przyciskiem „Kopiuj”. Na niektórych telefonach temat trzeba wkleić tak samo.</div></div>`;
+  $('dokwys').scrollIntoView({ block: 'nearest' });
+}
+async function dokPrzygotuj(p) {
+  const zap = () => { try { localStorage.setItem('pv_biuro_moje_' + ME.id, JSON.stringify({ do: $('dokdo').value.trim(), dw: $('dokdw').value.trim() })); } catch (e) {} DOK.biuro = null; };
+  zap(); const btn = $('dokprep'); btn.disabled = true; btn.textContent = 'Pobieram pliki…';
+  try {
+    const q = (await dokQAll()).filter(x => x.pin === p.id), out = []; let nz = 0, np = 0;
+    const nazwa = d => d.typ === 'pdf' ? `skan_${++np}.pdf` : `zdjecie_${++nz}.jpg`;
+    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error;
+      out.push(new File([r.data], nazwa(d), { type: d.typ === 'pdf' ? 'application/pdf' : 'image/jpeg' })); }
+    for (const x of q) out.push(new File([x.b], nazwa(x), { type: x.typ === 'pdf' ? 'application/pdf' : 'image/jpeg' }));
+    if (!out.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
+    DOK.pliki = out; const mb = out.reduce((s, f) => s + f.size, 0) / 1048576;
+    btn.textContent = `Gotowe: ${plikow(out.length)}, ${mb.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`; $('dokshare').disabled = false;
+  } catch (e) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; msg('Nie udało się pobrać plików: ' + (e.message || e), 4000); }
+}
+function dokUdostepnij(p) {
+  const fs = DOK.pliki || [], dane = { files: fs, title: $('doktem').value.trim(), text: $('doktxt').value };
+  const doAdr = $('dokdo').value.trim();
+  if (navigator.clipboard && doAdr) navigator.clipboard.writeText(doAdr).catch(() => {});
+  if (navigator.canShare && navigator.canShare({ files: fs })) {
+    navigator.share(dane).then(() => msg('Przekazano do poczty', 2500)).catch(e => { if (e && e.name !== 'AbortError') msg('Nie udało się udostępnić: ' + e.message, 4000); });
+    return;
+  }
+  // brak udostępniania plików (np. komputer): pobranie plików + poczta z adresami bez załączników
+  fs.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+  location.href = `mailto:${encodeURIComponent(doAdr)}?cc=${encodeURIComponent($('dokdw').value.trim())}&subject=${encodeURIComponent(dane.title)}&body=${encodeURIComponent(dane.text)}`;
+  msg('Pliki pobrane – dołącz je do wiadomości ręcznie.', 5000);
+}
+// --- skaner: kolejne strony -> kadrowanie 4 rogami (automatycznie tylko, gdy kartka wyraźna) -> filtr „skan” -> PDF
+const SKAN = { p: null, strony: [], img: null, rogi: null, tryb: 'skan' };
+function skanOtworz(p) { SKAN.p = p; SKAN.strony = []; SKAN.img = null; $('skan').hidden = false; skanRys(); $('skanplik').click(); }
+function skanZamknij() { $('skan').hidden = true; SKAN.img = null; SKAN.strony = []; }
+function skanWykryj(img) {   // jasna kartka na ciemniejszym tle: próg Otsu, największy jasny obszar, skrajne punkty
+  const c = dokSkala(img, 240), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), hist = new Array(256).fill(0);
+  for (let i = 0; i < w * h; i++) { g[i] = (d[i * 4] * 3 + d[i * 4 + 1] * 6 + d[i * 4 + 2]) / 10; hist[g[i]]++; }
+  let sum = 0, sb2 = 0, wb = 0, best = 0, t = 128; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  for (let i = 0; i < 256; i++) { wb += hist[i]; if (!wb) continue; const wf = w * h - wb; if (!wf) break; sb2 += i * hist[i];
+    const mb = sb2 / wb, mf = (sum - sb2) / wf, v = wb * wf * (mb - mf) ** 2; if (v > best) { best = v; t = i; } }
+  const lab = new Int32Array(w * h).fill(-1); let naj = null;
+  for (let s = 0; s < w * h; s++) { if (g[s] <= t || lab[s] >= 0) continue; const st = [s], pts = []; lab[s] = s;
+    while (st.length) { const k = st.pop(), x = k % w, y = (k / w) | 0; pts.push(k);
+      for (const n of [x > 0 && k - 1, x < w - 1 && k + 1, y > 0 && k - w, y < h - 1 && k + w]) if (n !== false && lab[n] < 0 && g[n] > t) { lab[n] = s; st.push(n); } }
+    if (!naj || pts.length > naj.length) naj = pts; }
+  const ul = 0.05, dom = [[w * ul, h * ul], [w * (1 - ul), h * ul], [w * (1 - ul), h * (1 - ul)], [w * ul, h * (1 - ul)]];
+  let rogi = dom, pewne = false;
+  if (naj && naj.length > 0.15 * w * h && naj.length < 0.97 * w * h) {
+    let tl, tr, br, bl, a = Infinity, b = -Infinity, cc = -Infinity, dd = Infinity;
+    for (const k of naj) { const x = k % w, y = (k / w) | 0;
+      if (x + y < a) { a = x + y; tl = [x, y]; } if (x + y > b) { b = x + y; br = [x, y]; } if (x - y > cc) { cc = x - y; tr = [x, y]; } if (x - y < dd) { dd = x - y; bl = [x, y]; } }
+    const pole = Math.abs((tl[0] * tr[1] - tr[0] * tl[1]) + (tr[0] * br[1] - br[0] * tr[1]) + (br[0] * bl[1] - bl[0] * br[1]) + (bl[0] * tl[1] - tl[0] * bl[1])) / 2;
+    if (pole > 0.8 * naj.length && pole < 1.25 * naj.length) { rogi = [tl, tr, br, bl]; pewne = true; }   // obszar ≈ czworokąt – kartka
+  }
+  const k = (img.naturalWidth || img.width) / w; return { rogi: rogi.map(([x, y]) => [x * k, y * k]), pewne };
+}
+function skanH(src, dst) {   // homografia dst -> src (4 pary punktów), eliminacja Gaussa 8x8
+  const A = [], B = [];
+  for (let i = 0; i < 4; i++) { const [x, y] = dst[i], [u, v] = src[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); B.push(u); A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); B.push(v); }
+  for (let c = 0; c < 8; c++) { let m = c; for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[m][c])) m = r;
+    [A[c], A[m]] = [A[m], A[c]]; [B[c], B[m]] = [B[m], B[c]];
+    for (let r = 0; r < 8; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let k = c; k < 8; k++) A[r][k] -= f * A[c][k]; B[r] -= f * B[c]; } }
+  return B.map((b, i) => b / A[i][i]);
+}
+function skanProstuj(img, rogi, tryb) {
+  const dl = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), [tl, tr, br, bl] = rogi;
+  let W = Math.max(dl(tl, tr), dl(bl, br)), H = Math.max(dl(tl, bl), dl(tr, br)); const k = Math.min(1, DOK_MAX / Math.max(W, H)); W = Math.round(W * k); H = Math.round(H * k);
+  const sc = dokSkala(img, 2400), f = sc.width / (img.naturalWidth || img.width), sd = sc.getContext('2d').getImageData(0, 0, sc.width, sc.height).data, sw = sc.width, sh = sc.height;
+  const h = skanH(rogi.map(([x, y]) => [x * f, y * f]), [[0, 0], [W, 0], [W, H], [0, H]]);
+  const o = document.createElement('canvas'); o.width = W; o.height = H; const ox = o.getContext('2d'), od = ox.createImageData(W, H), D = od.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const z = h[6] * x + h[7] * y + 1, u = Math.min(sw - 1, Math.max(0, ((h[0] * x + h[1] * y + h[2]) / z) | 0)), v = Math.min(sh - 1, Math.max(0, ((h[3] * x + h[4] * y + h[5]) / z) | 0));
+    const s = (v * sw + u) * 4, t = (y * W + x) * 4; D[t] = sd[s]; D[t + 1] = sd[s + 1]; D[t + 2] = sd[s + 2]; D[t + 3] = 255; }
+  if (tryb === 'skan') {   // czarno-biały: jasność podzielona przez rozmyte tło (wyrównanie cienia) + mocny kontrast
+    ox.putImageData(od, 0, 0); const bg = document.createElement('canvas'); bg.width = Math.max(1, W >> 4); bg.height = Math.max(1, H >> 4);
+    const bx = bg.getContext('2d'); bx.filter = 'blur(2px)'; bx.drawImage(o, 0, 0, bg.width, bg.height);
+    const big = document.createElement('canvas'); big.width = W; big.height = H; big.getContext('2d').drawImage(bg, 0, 0, W, H);
+    const B = big.getContext('2d').getImageData(0, 0, W, H).data;
+    for (let i = 0; i < D.length; i += 4) { const gr = D[i] * 0.3 + D[i + 1] * 0.59 + D[i + 2] * 0.11, tb = Math.max(1, B[i] * 0.3 + B[i + 1] * 0.59 + B[i + 2] * 0.11);
+      const n = Math.max(0, Math.min(1, (gr / tb - 0.6) / 0.3)), v = 255 * n * n * (3 - 2 * n); D[i] = D[i + 1] = D[i + 2] = v; }
+  }
+  ox.putImageData(od, 0, 0); return o;
+}
+function skanRys() {   // widok skanera: lista stron + edycja bieżącej (4 rogi do przesunięcia)
+  $('skanile').textContent = SKAN.strony.length ? `Strony: ${SKAN.strony.length}` : 'Brak stron';
+  $('skanpdf').disabled = !SKAN.strony.length; $('skanpdf').textContent = `Zapisz PDF (${SKAN.strony.length})`;
+  $('skantryb').textContent = SKAN.tryb === 'skan' ? 'Filtr: czarno-biały' : 'Filtr: kolor';
+  const ed = !!SKAN.img; $('skanstage').hidden = !ed; $('skanokw').hidden = !ed; $('skanwyb').hidden = ed;
+  if (!ed) return;
+  const c = $('skancan'), img = SKAN.img, maxW = $('skanstage').clientWidth || 360, maxH = Math.max(200, innerHeight * 0.58);
+  const k = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); SKAN.k = k;
+  const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+  const r = SKAN.rogi.map(([a, b]) => [a * k, b * k]); x.fillStyle = 'rgba(37,99,235,.18)'; x.strokeStyle = '#38bdf8'; x.lineWidth = 2;
+  x.beginPath(); r.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); x.stroke();
+  document.querySelectorAll('#skanstage .sr').forEach((el, i) => { el.style.left = (c.offsetLeft + r[i][0]) + 'px'; el.style.top = (c.offsetTop + r[i][1]) + 'px'; });
+}
+$('skanplik').addEventListener('change', async e => {
+  const inp = e.target, f = inp.files[0]; if (!f) return;
+  try { const img = await dokImg(f); inp.value = ''; const w = skanWykryj(img); SKAN.img = img; SKAN.rogi = w.rogi; SKAN.pewne = w.pewne;
+    $('skaninfo').textContent = w.pewne ? 'Kartka wykryta – popraw rogi, jeśli trzeba.' : 'Nie widać wyraźnie kartki – przesuń 4 rogi na róg kartki.'; skanRys(); }
+  catch (er) { msg(er.message || String(er), 3000); }
+});
+(() => {   // przeciąganie rogów
+  let ak = -1; const st = $('skanstage');
+  st.addEventListener('pointerdown', e => { const r = e.target.closest('.sr'); if (!r) return; ak = +r.dataset.r; r.setPointerCapture(e.pointerId); e.preventDefault(); });
+  st.addEventListener('pointermove', e => { if (ak < 0 || !SKAN.img) return; const c = $('skancan').getBoundingClientRect();
+    const x = Math.max(0, Math.min(c.width, e.clientX - c.left)), y = Math.max(0, Math.min(c.height, e.clientY - c.top)); SKAN.rogi[ak] = [x / SKAN.k, y / SKAN.k]; skanRys(); });
+  st.addEventListener('pointerup', () => { ak = -1; }); st.addEventListener('pointercancel', () => { ak = -1; });
+})();
+$('skan').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'skanx') { if (!SKAN.strony.length || confirm('Zamknąć skaner bez zapisu?')) skanZamknij(); return; }
+  if (b.id === 'skandodaj') return $('skanplik').click();
+  if (b.id === 'skantryb') { SKAN.tryb = SKAN.tryb === 'skan' ? 'kolor' : 'skan'; return skanRys(); }
+  if (b.id === 'skanodrz') { SKAN.img = null; return skanRys(); }
+  if (b.id === 'skanok') { b.disabled = true; try { const c = skanProstuj(SKAN.img, SKAN.rogi, SKAN.tryb), bl = await dokJpeg(c, SKAN.tryb === 'skan' ? 0.6 : 0.7);
+      SKAN.strony.push({ b: bl, w: c.width, h: c.height }); SKAN.img = null; skanRys(); } finally { b.disabled = false; } return; }
+  if (b.id === 'skanpdf') { b.disabled = true; try { const pdf = await skanPdf(SKAN.strony), p = SKAN.p, n = SKAN.strony.length; skanZamknij();
+      if (p) await dokDodaj(p, 'pdf', pdf, null, n); msg(`Zapisano PDF (${n} str., ${Math.round(pdf.size / 1024)} kB)`, 3000); } finally { b.disabled = false; } }
+});
+function jpegInfo(u8) { for (let i = 2; i < u8.length - 9;) { if (u8[i] !== 0xFF) { i++; continue; } const m = u8[i + 1];
+  if (m >= 0xC0 && m <= 0xC3) return { h: (u8[i + 5] << 8) | u8[i + 6], w: (u8[i + 7] << 8) | u8[i + 8], nc: u8[i + 9] };
+  i += 2 + ((u8[i + 2] << 8) | u8[i + 3]); } return null; }
+async function skanPdf(strony) {   // PDF 1.4 z obrazami JPEG (DCTDecode) – strona w proporcjach zdjęcia, szerokość 595 pt (A4)
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const add = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const obj = (n, f) => { offs[n] = len; add(`${n} 0 obj\n`); f(); add('\nendobj\n'); };
+  add('%PDF-1.4\n'); add(new Uint8Array([37, 226, 227, 207, 211, 10]));
+  const N = strony.length; obj(1, () => add('<< /Type /Catalog /Pages 2 0 R >>'));
+  obj(2, () => add(`<< /Type /Pages /Count ${N} /Kids [${strony.map((_, i) => `${3 + 3 * i} 0 R`).join(' ')}] >>`));
+  for (let i = 0; i < N; i++) {
+    const u8 = new Uint8Array(await strony[i].b.arrayBuffer()), j = jpegInfo(u8) || { w: strony[i].w, h: strony[i].h, nc: 3 };
+    const W = 595, H = Math.round(595 * j.h / j.w), cs = `q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`;
+    obj(3 + 3 * i, () => add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${5 + 3 * i} 0 R >> >> /Contents ${4 + 3 * i} 0 R >>`));
+    obj(4 + 3 * i, () => add(`<< /Length ${cs.length} >>\nstream\n${cs}\nendstream`));
+    obj(5 + 3 * i, () => { add(`<< /Type /XObject /Subtype /Image /Width ${j.w} /Height ${j.h} /ColorSpace /${j.nc === 1 ? 'DeviceGray' : 'DeviceRGB'} /BitsPerComponent 8 /Filter /DCTDecode /Length ${u8.length} >>\nstream\n`); add(u8); add('\nendstream'); });
+  }
+  const n = 3 + 3 * N, xref = len;
+  add(`xref\n0 ${n}\n0000000000 65535 f \n` + offs.slice(1).map(o => String(o).padStart(10, '0') + ' 00000 n \n').join(''));
+  add(`trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
 // ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
 let kTab = 'klienci';
 const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
@@ -2517,7 +2786,7 @@ async function start(fresh) {
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   loadGranice();
-  if (ME) { mojeLoadLocal(); if (MQ.length) mojeWyslij(); }   // umowy dopisane bez internetu – wyślij
+  if (ME) { mojeLoadLocal(); if (MQ.length) mojeWyslij(); dokSync(); }   // umowy dopisane bez internetu – wyślij
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
   else if (!isAdmin()) {
     const mine = TER.filter(t => t.user_id === ME.id);

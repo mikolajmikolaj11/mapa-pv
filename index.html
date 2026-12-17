@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121705">
+<meta name="pv-wersja" content="2026121706">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -257,6 +257,33 @@
 
   /* grafik */
   /* Moja sprzedaż (17.12.2026) */
+  .dok{margin:10px 0;background:var(--mist);border-radius:16px;padding:10px}
+  .dok .dh{display:flex;align-items:baseline;gap:8px;margin-bottom:8px}.dok .dh small{color:var(--mut);font-size:12px}
+  .dg{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+  .dt{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:#fff}
+  .dt img{width:100%;height:100%;object-fit:cover;display:block}
+  .dt.wait{opacity:.6}.dt .dq{position:absolute;left:4px;bottom:4px;background:#f59e0b;color:#fff;font-size:10px;font-weight:700;border-radius:6px;padding:1px 5px}
+  .dpdf{display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;font-weight:800;color:#b91c1c}.dpdf small{font-weight:600;color:var(--mut);font-size:11px}
+  .dx{position:absolute;right:3px;top:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(15,23,42,.65);color:#fff;display:flex;align-items:center;justify-content:center;padding:0}
+  .dx .ic{width:14px;height:14px}
+  .db{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+  .db button,.dsend{display:flex;align-items:center;justify-content:center;gap:6px;border:0;background:#fff;border-radius:12px;padding:11px 6px;font-size:14px;font-weight:650;color:var(--ink)}
+  .dsend{width:100%;margin-top:6px;background:#172033;color:#fff}
+  .dwf{margin-top:10px}.dkp{display:flex;gap:6px}.dkp input{flex:1;min-width:0}.dkp button{border:0;background:#fff;border-radius:12px;padding:0 10px;font-weight:650;font-size:13px}
+  .dwf textarea{width:100%;height:84px;border:1.5px solid var(--line);border-radius:14px;padding:10px;font:inherit;font-size:15px}
+  .dwf .pri{width:100%;margin-top:8px;border:0;border-radius:14px;padding:12px;font-weight:700;background:#172033;color:#fff}.dwf .pri:disabled{opacity:.45}
+  .dinfo{font-size:12px;color:var(--mut);margin-top:8px;line-height:1.4}
+  .skan{position:fixed;inset:0;z-index:3000;background:#0b1220;color:#fff;display:flex;flex-direction:column;padding:12px 12px calc(12px + var(--bot))}
+  .skan[hidden]{display:none}
+  .sk1{display:flex;align-items:center;gap:10px}.sk1 b{font-size:17px}.sk1 span{flex:1;color:#94a3b8;font-size:13px}
+  .sk1 button{border:0;background:#1e293b;color:#fff;border-radius:50%;width:40px;height:40px;display:flex;align-items:center;justify-content:center}
+  #skanstage{position:relative;flex:1;display:flex;align-items:center;justify-content:center;margin:10px 0;touch-action:none}
+  #skanstage[hidden]{display:none}
+  .sr{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:rgba(56,189,248,.35);border:3px solid #38bdf8;touch-action:none}
+  .skinfo{color:#cbd5e1;font-size:13px;text-align:center;margin:8px 0}
+  .sk2{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+  .sk2 button{border:0;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px;background:#1e293b;color:#fff}
+  .sk2 button.pri{background:#2563eb}.sk2 button:disabled{opacity:.4}.sk2 span{display:contents}.sk2 span[hidden]{display:none}
   #klienci{top:8%;display:none;flex-direction:column;background:var(--mist)}
   #klienci.open{display:flex}
   #klienci header{background:var(--paper);border-radius:26px 26px 0 0}
@@ -636,6 +663,7 @@
   <a class="nav" id="nav" target="_blank" rel="noopener"><svg class="ic"><use href="#i-nav"/></svg>Nawiguj</a>
   <div class="tcard" id="tcard" hidden></div>
   <div class="klient" id="klient"></div>
+  <div class="dok" id="dok" hidden></div>
   <div class="seg" id="pvseg">
     <button class="pvb" data-v="jest"><svg class="ic"><use href="#i-sun"/></svg>Jest PV</button>
     <button class="pvb" data-v="nie"><svg class="ic"><use href="#i-sunoff"/></svg>Nie ma PV</button>
@@ -678,6 +706,20 @@
     <div class="whorow only-team" id="grafikwho"></div>
   </header>
   <ul id="grafikul"></ul>
+</div>
+
+<input type="file" id="dokfoto" accept="image/*" multiple hidden>
+<input type="file" id="skanplik" accept="image/*" capture="environment" hidden>
+<div id="skan" class="skan" hidden>
+  <div class="sk1"><b>Skaner dokumentu</b><span id="skanile"></span><button type="button" id="skanx" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div id="skanstage" hidden><canvas id="skancan"></canvas><i class="sr" data-r="0"></i><i class="sr" data-r="1"></i><i class="sr" data-r="2"></i><i class="sr" data-r="3"></i></div>
+  <div class="skinfo" id="skaninfo">Zrób zdjęcie kolejnej strony dokumentu, najlepiej na ciemnym tle.</div>
+  <div class="sk2">
+    <button type="button" id="skantryb"></button>
+    <span id="skanwyb"><button type="button" id="skandodaj">Zrób zdjęcie strony</button></span>
+    <span id="skanokw" hidden><button type="button" id="skanodrz">Powtórz</button><button type="button" class="pri" id="skanok">Zatwierdź stronę</button></span>
+    <button type="button" class="pri" id="skanpdf" disabled></button>
+  </div>
 </div>
 
 <div id="klienci" class="sheet">
@@ -752,6 +794,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121705"></script>
+<script src="app.js?v=2026121706"></script>
 </body>
 </html>
