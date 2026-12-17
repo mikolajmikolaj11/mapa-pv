@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121706';
+const WERSJA_APP = '2026121707';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -2263,6 +2263,7 @@ $('dok').addEventListener('click', async e => {
   if (e.target.closest('#doksendbtn')) return dokWysForm(p);
   if (e.target.closest('#dokprep')) return dokPrzygotuj(p);
   if (e.target.closest('#dokshare')) return dokUdostepnij(p);
+  if (e.target.closest('#dokpobierz')) return dokPobierzMail();
   const k = e.target.closest('[data-kop]'); if (k) { const v = $(k.dataset.kop).value; navigator.clipboard && navigator.clipboard.writeText(v).then(() => msg('Skopiowano: ' + v, 2500), () => msg('Nie udało się skopiować', 2000)); return; }
   const x = e.target.closest('[data-dokx]');
   if (x) {
@@ -2293,36 +2294,65 @@ async function dokWysForm(p) {
     `<button type="button" data-kop="${id}" aria-label="Kopiuj">Kopiuj</button></div></div>`;
   $('dokwys').innerHTML = `<div class="dwf">${f('dokdo', 'Do', b.do, 'email')}${f('dokdw', 'DW', b.dw)}${f('doktem', 'Temat', tem)}` +
     `<div class="fld"><label for="doktxt">Wiadomość</label><textarea id="doktxt">${esc('Dzień dobry,\nw załączniku dokumentacja umowy: ' + [clientName(p), title(p)].filter(Boolean).join(', ') + '.\n')}</textarea></div>` +
-    `<button type="button" class="pri" id="dokprep">1. Przygotuj pliki</button><button type="button" class="pri" id="dokshare" disabled>2. Wyślij – wybierz pocztę</button>` +
+    `<button type="button" class="pri" id="dokprep">1. Przygotuj pliki</button><button type="button" class="pri" id="dokshare" disabled>2. Wyślij – wybierz pocztę</button><div id="dokawar"></div>` +
     `<div class="dinfo">Po „Wyślij” wybierz aplikację poczty. Pliki, temat i treść będą już w wiadomości. Adres „Do” jest w schowku – przytrzymaj pole „Do” i wklej. DW skopiujesz przyciskiem „Kopiuj”. Na niektórych telefonach temat trzeba wkleić tak samo.</div></div>`;
   $('dokwys').scrollIntoView({ block: 'nearest' });
 }
+// Chrome na Androidzie przyjmuje w „Udostępnij” najwyżej 10 plików (więcej = „Permission denied”, 17.12 – 21 plików).
+// Dlatego wysyłamy zawsze 1–2 pliki PDF: „Zdjęcia <Nazwisko>.pdf” (każde zdjęcie = strona) i „Dokumenty <Nazwisko>.pdf”
+// (wszystkie strony skanów); przy bardzo dużej dokumentacji – części po ≤ 20 MB.
+const DOK_PDF_MAX = 20 * 1048576, DOK_SHARE_MAX = 10;
+const asciiNazwa = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l').replace(/Ł/g, 'L').replace(/[^A-Za-z0-9 _-]+/g, '').trim();
+function pdfStrony(u8) {   // strony JPEG z PDF-a zrobionego przez aplikację (obrazy DCTDecode, kolejność stron)
+  const t = new TextDecoder('latin1').decode(u8), out = [], re = /\/Subtype \/Image \/Width (\d+) \/Height (\d+)[^>]*?\/Filter \/DCTDecode \/Length (\d+) >>\nstream\n/g; let m;
+  while ((m = re.exec(t))) { const a = m.index + m[0].length, L = +m[3]; out.push({ b: new Blob([u8.slice(a, a + L)], { type: 'image/jpeg' }), w: +m[1], h: +m[2] }); re.lastIndex = a + L; }
+  return out;
+}
+async function dokPdfCzesci(strony, nazwa) {   // [{b,w,h}] -> pliki PDF ≤ 20 MB
+  const out = []; let cz = [], sz = 0;
+  const zamknij = async () => { if (!cz.length) return; out.push(await skanPdf(cz)); cz = []; sz = 0; };
+  for (const s of strony) { if (sz + s.b.size > DOK_PDF_MAX) await zamknij(); cz.push(s); sz += s.b.size; }
+  await zamknij();
+  return out.map((b, i) => new File([b], `${nazwa}${out.length > 1 ? ' cz' + (i + 1) : ''}.pdf`, { type: 'application/pdf' }));
+}
 async function dokPrzygotuj(p) {
   const zap = () => { try { localStorage.setItem('pv_biuro_moje_' + ME.id, JSON.stringify({ do: $('dokdo').value.trim(), dw: $('dokdw').value.trim() })); } catch (e) {} DOK.biuro = null; };
-  zap(); const btn = $('dokprep'); btn.disabled = true; btn.textContent = 'Pobieram pliki…';
+  zap(); const btn = $('dokprep'); btn.disabled = true; btn.textContent = 'Pobieram pliki…'; $('dokawar').innerHTML = '';
   try {
-    const q = (await dokQAll()).filter(x => x.pin === p.id), out = []; let nz = 0, np = 0;
-    const nazwa = d => d.typ === 'pdf' ? `skan_${++np}.pdf` : `zdjecie_${++nz}.jpg`;
-    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error;
-      out.push(new File([r.data], nazwa(d), { type: d.typ === 'pdf' ? 'application/pdf' : 'image/jpeg' })); }
-    for (const x of q) out.push(new File([x.b], nazwa(x), { type: x.typ === 'pdf' ? 'application/pdf' : 'image/jpeg' }));
-    if (!out.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
+    const q = (await dokQAll()).filter(x => x.pin === p.id), zdj = [], dok = [];
+    const dodaj = async (typ, blob) => { if (typ === 'pdf') dok.push(...pdfStrony(new Uint8Array(await blob.arrayBuffer())));
+      else { const u8 = new Uint8Array(await blob.arrayBuffer()), j = jpegInfo(u8); if (j) zdj.push({ b: blob, w: j.w, h: j.h }); } };
+    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error; await dodaj(d.typ, r.data); }
+    for (const x of q) await dodaj(x.typ, x.b);
+    if (!zdj.length && !dok.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
+    btn.textContent = 'Składam PDF…';
+    const kto = asciiNazwa(p.klient_nazwisko || clientName(p) || 'klient');
+    const out = (await dokPdfCzesci(zdj, `Zdjecia ${kto}`)).concat(await dokPdfCzesci(dok, `Dokumenty ${kto}`));
     DOK.pliki = out; const mb = out.reduce((s, f) => s + f.size, 0) / 1048576;
-    btn.textContent = `Gotowe: ${plikow(out.length)}, ${mb.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`; $('dokshare').disabled = false;
-  } catch (e) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; msg('Nie udało się pobrać plików: ' + (e.message || e), 4000); }
+    btn.textContent = `Gotowe: ${plikow(out.length)} PDF (${zdj.length} zdj., ${dok.length} str. dok.), ${mb.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`; $('dokshare').disabled = false;
+  } catch (e) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; msg('Nie udało się przygotować plików: ' + (e.message || e), 4000); }
 }
-function dokUdostepnij(p) {
+function dokAwaryjnie(powod) {   // wyjście awaryjne: osobny przycisk (nowe stuknięcie = pozwolenie na pobieranie)
+  $('dokawar').innerHTML = `<div class="dinfo"><b>Udostępnianie nie zadziałało${powod ? ' (' + esc(powod) + ')' : ''}.</b> Pobierz pliki do telefonu – otworzy się e-mail z adresami i tematem; ` +
+    `pliki dołączysz z „Pobranych” (spinacz).</div><button type="button" class="pri" id="dokpobierz">Pobierz pliki i otwórz e-mail</button>`;
+}
+function dokPobierzMail() {
+  const fs = DOK.pliki || [];
+  fs.forEach((f, i) => setTimeout(() => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); }, i * 400));
+  setTimeout(() => { location.href = `mailto:${encodeURIComponent($('dokdo').value.trim())}?cc=${encodeURIComponent($('dokdw').value.trim())}&subject=${encodeURIComponent($('doktem').value.trim())}&body=${encodeURIComponent($('doktxt').value)}`; }, fs.length * 400 + 600);
+  msg('Pliki pobrane – w wiadomości dołącz je z „Pobranych”.', 6000);
+}
+function dokUdostepnij(p) {   // bez await przed share – inaczej przeglądarka uznaje, że to nie był gest użytkownika
   const fs = DOK.pliki || [], dane = { files: fs, title: $('doktem').value.trim(), text: $('doktxt').value };
   const doAdr = $('dokdo').value.trim();
   if (navigator.clipboard && doAdr) navigator.clipboard.writeText(doAdr).catch(() => {});
-  if (navigator.canShare && navigator.canShare({ files: fs })) {
-    navigator.share(dane).then(() => msg('Przekazano do poczty', 2500)).catch(e => { if (e && e.name !== 'AbortError') msg('Nie udało się udostępnić: ' + e.message, 4000); });
+  if (navigator.share && navigator.canShare && fs.length <= DOK_SHARE_MAX && navigator.canShare({ files: fs })) {
+    navigator.share(dane).then(() => msg('Przekazano do poczty', 2500)).catch(e => {
+      if (e && e.name === 'AbortError') return;
+      zapiszBlad('dokumentacja – udostępnianie', (e && (e.name + ': ' + e.message)) || String(e)); dokAwaryjnie(e && e.message); });
     return;
   }
-  // brak udostępniania plików (np. komputer): pobranie plików + poczta z adresami bez załączników
-  fs.forEach(f => { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
-  location.href = `mailto:${encodeURIComponent(doAdr)}?cc=${encodeURIComponent($('dokdw').value.trim())}&subject=${encodeURIComponent(dane.title)}&body=${encodeURIComponent(dane.text)}`;
-  msg('Pliki pobrane – dołącz je do wiadomości ręcznie.', 5000);
+  dokAwaryjnie('ten telefon nie udostępnia plików');
 }
 // --- skaner: kolejne strony -> kadrowanie 4 rogami (automatycznie tylko, gdy kartka wyraźna) -> filtr „skan” -> PDF
 const SKAN = { p: null, strony: [], img: null, rogi: null, tryb: 'skan' };
