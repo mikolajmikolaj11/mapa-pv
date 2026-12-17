@@ -2535,6 +2535,7 @@ function skanRys() {   // widok skanera: wyb (lista stron) / rogi (4 rogi z lup�
   const c = $('skancan'), img = SKAN.img, maxW = $('skanstage').clientWidth || 360, maxH = Math.max(200, innerHeight * 0.58);
   const sk = Math.min(maxW / img.naturalWidth, maxH / img.naturalHeight); c.width = Math.round(img.naturalWidth * sk); c.height = Math.round(img.naturalHeight * sk); SKAN.k = sk;
   const x = c.getContext('2d'); x.drawImage(img, 0, 0, c.width, c.height);
+  document.querySelectorAll('#skanstage .sr').forEach(el => { el.hidden = !SKAN.rogi; }); $('skanok').disabled = !SKAN.rogi; if (!SKAN.rogi) return;
   const r = SKAN.rogi.map(([a, b]) => [a * sk, b * sk]); x.fillStyle = 'rgba(37,99,235,.18)'; x.strokeStyle = '#38bdf8'; x.lineWidth = 2;
   x.beginPath(); r.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); x.stroke();
   document.querySelectorAll('#skanstage .sr').forEach((el, i) => { el.style.left = (c.offsetLeft + r[i][0]) + 'px'; el.style.top = (c.offsetTop + r[i][1]) + 'px'; });
@@ -2548,7 +2549,7 @@ function skanLupa(i) {   // lupa nad palcem: wycinek zdjęcia w pełnej rozdziel
   const px = c.offsetLeft + u * SKAN.k, py = c.offsetTop + v * SKAN.k; L.style.left = Math.max(0, px - 60) + 'px'; L.style.top = Math.max(0, py - 190) + 'px'; void z;
 }
 async function skanWczytaj(img) {
-  SKAN.img = img; SKAN.ostr = skanOstrosc(img); SKAN.krok = 'rogi';
+  SKAN.img = img; SKAN.rogi = null; SKAN.ostr = skanOstrosc(img); SKAN.krok = 'rogi';
   $('skaninfo').textContent = 'Szukam kartki…'; skanRys();
   const cv = await skanCvTeraz(4000); let rogi = null;
   if (cv) try { rogi = skanCvWykryj(cv, img); } catch (e) { zapiszBlad('skaner – OpenCV', e.message || String(e)); }
