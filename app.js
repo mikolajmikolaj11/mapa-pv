@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121701';
+const WERSJA_APP = '2026121702';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1059,8 +1059,8 @@ function renderKlient(p) {
     (k ? `<div class="kown"><span>Zebrał(a): <b>${esc(uname(autor(p)) || '–')}</b></span>` +
       (canAssign() ? `<label>Prowadzi <select id="kassign">${assignOptions(p)}</select></label>`
                    : p.przypisany ? `<span>Prowadzi: <b>${esc(uname(p.przypisany))}</b></span>` : '') + '</div>' : '');
-  const b = $('kedit'); if (b) b.onclick = () => openForm(k);
-  const a = $('kassign'); if (a) a.onchange = async () => {
+  const b = document.getElementById('kedit'); if (b) b.onclick = () => openForm(k);
+  const a = document.getElementById('kassign'); if (a) a.onchange = async () => {
     const v = a.value || null; if (await save(p, { przypisany: v })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie');
   };
 }
@@ -1895,14 +1895,24 @@ $('dealscsv').onclick = () => {
 // otwarciu zakładki (12 ostatnich miesięcy, kilka kB), nie przy starcie i nie przy przesuwaniu mapy. Bez internetu:
 // ostatni stan z pamięci telefonu, nowe/zmienione/usunięte wpisy czekają w kolejce i wysyłają się same (id nadaje telefon,
 // więc ponowne wysłanie nie tworzy duplikatu). Pamięć podręczna kasowana przy wylogowaniu; kolejka zostaje (niewysłane umowy).
-const PROD = { magazyn: 'Magazyn energii', pv: 'Fotowoltaika', pompa: 'Pompa ciepła', inne: 'Inne' };
+const PROD = { magazyn: 'Magazyn energii', pv_me: 'Fotowoltaika + magazyn', pv: 'Fotowoltaika', pompa: 'Pompa ciepła', inne: 'Inne', brak: 'Bez wpisanego produktu' };
+// Od 17.12 (życzenie użytkownika): umowy liczą się SAME z domów oznaczonych statusem „Umowa” przez to konto (pins.autor_statusu),
+// data i godzina z historii (chwila nadania statusu), produkt z pola „Sprzedany produkt” (tekst – rozpoznawany po słowach).
+// Ręczne dopisywanie (tabela moje_umowy) wyłączone flagą – kod zostaje.
+const RECZNE_UMOWY = false;
+function produktKlasa(t) {
+  const s = ' ' + String(t || '').toLowerCase().replace(/[^a-ząćęłńóśźż0-9.]+/g, ' ') + ' ';
+  if (!s.trim()) return 'brak';
+  const me = /magazyn|bater|akumul| me |kwh(?!p)/.test(s), pv = / pv |fotowolt|kwp|panel/.test(s), pc = /pomp| pc /.test(s);
+  return me && pv ? 'pv_me' : me ? 'magazyn' : pv ? 'pv' : pc ? 'pompa' : 'inne';
+}
 const MIES = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 const MIES_D = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
 const MIES_K = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 // Skuteczność (umowy na 100 domów ze statusem) – ukryta na start (decyzja użytkownika 17.12, przekazana przez selekcjonera);
 // kod zostaje, włączenie = true. Przy false funkcja pv_moja_aktywnosc nie jest wołana.
 const POKAZ_SKUTECZNOSC = false;
-let MOJE = { umowy: [], cel: null, akt: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;
+let MOJE = { umowy: [], cel: null, akt: {}, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;
 const mKey = () => 'pv_moje_' + (ME && ME.id), mQKey = () => 'pv_moje_q_' + (ME && ME.id);
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const mOd = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - 11, 1); };   // początek okna 12 miesięcy
@@ -1915,7 +1925,7 @@ function mojeLoadLocal() {
   try { MQ = JSON.parse(localStorage.getItem(mQKey()) || '[]'); } catch (e) { MQ = []; }
 }
 function mojeSaveLocal() {
-  try { localStorage.setItem(mKey(), JSON.stringify({ umowy: MOJE.umowy, cel: MOJE.cel, akt: MOJE.akt })); } catch (e) {}
+  try { localStorage.setItem(mKey(), JSON.stringify({ umowy: MOJE.umowy, cel: MOJE.cel, akt: MOJE.akt, hist: MOJE.hist })); } catch (e) {}
   try { if (MQ.length) localStorage.setItem(mQKey(), JSON.stringify(MQ)); else localStorage.removeItem(mQKey()); } catch (e) {}
 }
 function mojeApplyQ(list) {   // wpisy z kolejki nałożone na dane z bazy (żeby nie „znikały” do czasu wysłania)
@@ -1947,12 +1957,18 @@ async function mojeFetch() {
   if (!(await mojeSync())) return 'siec';
   const od = ymd(mOd());
   try {
-    const [u, c, a] = await Promise.all([
-      sb.from('moje_umowy').select('id,data,produkt,wartosc,pin_id,adres,notatka,utworzono').gte('data', od).order('data', { ascending: false }).limit(2000),
+    const [u, c, a, hi] = await Promise.all([
+      RECZNE_UMOWY ? sb.from('moje_umowy').select('id,data,produkt,wartosc,pin_id,adres,notatka,utworzono').gte('data', od).order('data', { ascending: false }).limit(2000)
+                   : Promise.resolve({ data: [] }),
       sb.from('moj_cel').select('umowy,wartosc').maybeSingle(),
-      POKAZ_SKUTECZNOSC ? sb.rpc('pv_moja_aktywnosc', { p_od: od }) : Promise.resolve({ data: [] })]);
+      POKAZ_SKUTECZNOSC ? sb.rpc('pv_moja_aktywnosc', { p_od: od }) : Promise.resolve({ data: [] }),
+      // chwila nadania statusu „Umowa” przez to konto (tylko własne wpisy; kilkadziesiąt bajtów na umowę)
+      sb.from('historia').select('pin_id,czas').eq('rodzaj', 'status').eq('status_po', 'umowa').eq('user_id', ME.id)
+        .order('czas', { ascending: false }).limit(5000)]);
     if (u.error) throw u.error;
+    if (c.error && (c.error.code === 'PGRST205' || c.error.code === '42P01')) throw c.error;
     MOJE.umowy = u.data || []; MOJE.cel = c.error ? MOJE.cel : c.data; MOJE.ok = true;
+    if (!hi.error) { MOJE.hist = {}; for (const r of hi.data || []) if (!MOJE.hist[r.pin_id]) MOJE.hist[r.pin_id] = r.czas; }
     if (!a.error) { MOJE.akt = {}; for (const r of a.data || []) MOJE.akt[String(r.miesiac).slice(0, 7)] = Number(r.domy); }
     mojeSaveLocal(); return 'ok';
   } catch (e) {
@@ -1989,11 +2005,20 @@ function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybran
   });
   return s + '</svg>';
 }
+function mojeAuto() {   // moje umowy z mapy: domy ze statusem „Umowa”, które oznaczyło to konto
+  if (!ME) return [];
+  return P.filter(p => p.status === 'umowa' && autor(p) === ME.id).map(p => {
+    const t = MOJE.hist[p.id] || p.zmieniono, d = new Date(t);
+    return { id: 'pin:' + p.id, pin: p.id, data: ymd(d), czas: t, produkt: produktKlasa(p.produkt), opis: p.produkt || '',
+      adres: [clientName(p), title(p)].filter(Boolean).join(', '), wartosc: null, auto: 1 };
+  });
+}
 function fillMoje(info) {
-  const list = mojeApplyQ(MOJE.umowy), [y, m] = mojeMies, now = new Date(), biez = y === now.getFullYear() && m === now.getMonth();
+  const list = mojeAuto().concat(RECZNE_UMOWY ? mojeApplyQ(MOJE.umowy) : [])
+    .sort((a, b) => b.data.localeCompare(a.data) || String(b.czas || b.utworzono || '').localeCompare(String(a.czas || a.utworzono || ''))), [y, m] = mojeMies, now = new Date(), biez = y === now.getFullYear() && m === now.getMonth();
   const cur = mStat(y, m, list), pd = new Date(y, m - 1, 1), prev = mStat(pd.getFullYear(), pd.getMonth(), list);
   const od = mOd(), pierwszy = y === od.getFullYear() && m === od.getMonth();
-  $('mojesub').textContent = info || 'Widzisz ją tylko Ty' + (MQ.length ? ' · ' + MQ.length + ' czeka na wysłanie' : '');
+  $('mojesub').textContent = info || (RECZNE_UMOWY ? 'Widzisz ją tylko Ty' : 'Liczona sama z Twoich umów na mapie · widzisz ją tylko Ty') + (MQ.length ? ' · ' + MQ.length + ' czeka na wysłanie' : '');
   if (mojeForm) { mFormHtml(); return; }
   let h = `<div class="mk mhero"><div class="mm"><button data-mm="-1" ${pierwszy ? 'disabled' : ''} aria-label="Poprzedni miesiąc">${ic('back')}</button>` +
     `<span>${MIES[m].charAt(0).toUpperCase() + MIES[m].slice(1)} ${y}${biez ? ' (ten miesiąc)' : ''}</span>` +
@@ -2007,9 +2032,10 @@ function fillMoje(info) {
   const bar = (v, c, lbl, f) => { const p = Math.min(100, Math.round(100 * v / c));
     return `<div class="mbar ${v >= c ? 'ok' : ''}"><div class="l"><span>${lbl}: ${f(v)} z ${f(c)}</span><small>${p}%</small></div><div class="t"><i style="width:${p}%"></i></div></div>`; };
   if (cel.umowy) h += bar(cur.n, cel.umowy, 'Cel umów', v => v);
-  if (cel.wartosc) h += bar(cur.zl, Number(cel.wartosc), 'Cel wartości', zl);
-  if (biez && (cel.umowy || cel.wartosc)) {
-    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel.umowy ? cel.umowy - cur.n : 0, brakZl = cel.wartosc ? Number(cel.wartosc) - cur.zl : 0;
+  const celZl = RECZNE_UMOWY && cel.wartosc;
+  if (celZl) h += bar(cur.zl, Number(cel.wartosc), 'Cel wartości', zl);
+  if (biez && (cel.umowy || celZl)) {
+    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel.umowy ? cel.umowy - cur.n : 0, brakZl = celZl ? Number(cel.wartosc) - cur.zl : 0;
     h += brak <= 0 && brakZl <= 0 ? '<div class="mmot ok">Cel na ten miesiąc osiągnięty. Brawo!</div>'
       : `<div class="mmot">Do celu brakuje ${[brak > 0 ? brak + ' ' + (brak === 1 ? 'umowy' : 'umów') : '', brakZl > 0 ? zl(brakZl) : ''].filter(Boolean).join(' i ')}` +
         ` – ${dni === 0 ? 'to ostatni dzień miesiąca' : 'zostało ' + dni + (dni === 1 ? ' dzień' : ' dni')}.</div>`;
@@ -2017,13 +2043,13 @@ function fillMoje(info) {
   const best = (() => { let b = null; for (let i = 0; i < 12; i++) { const q = new Date(od.getFullYear(), od.getMonth() + i, 1), s = mStat(q.getFullYear(), q.getMonth(), list);
     if (s.n && (!b || s.n > b.n)) b = { ...s, m: q.getMonth(), y: q.getFullYear() }; } return b; })();
   if (best && best.n > 1) h += `<div class="vs">Najlepszy miesiąc w ostatnim roku: ${MIES[best.m]} ${best.y} – ${best.n} ${umowWord(best.n)}.</div>`;
-  h += `<button class="mlink" id="mcelbtn">${cel.umowy || cel.wartosc ? 'Zmień cel miesięczny' : 'Ustaw cel miesięczny'}</button></div>`;
-  h += `<button class="madd" id="maddbtn">${ic('plus')}Dopisz umowę</button>`;
+  h += `<button class="mlink" id="mcelbtn">${cel.umowy || celZl ? 'Zmień cel miesięczny' : 'Ustaw cel miesięczny'}</button></div>`;
+  if (RECZNE_UMOWY) h += `<button class="madd" id="maddbtn">${ic('plus')}Dopisz umowę</button>`;
   if (cur.n) {
     h += '<div class="mk"><h3>Produkty</h3>';
     for (const k of Object.keys(PROD)) { const u = cur.u.filter(x => x.produkt === k); if (!u.length) continue;
       const s = u.reduce((a, x) => a + (Number(x.wartosc) || 0), 0);
-      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b><small>${s ? zl(s) : '–'}</small></div>`; }
+      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b>${RECZNE_UMOWY ? `<small>${s ? zl(s) : '–'}</small>` : ''}</div>`; }
     h += '</div>';
   }
   const akt = MOJE.akt[cur.k];
@@ -2032,10 +2058,13 @@ function fillMoje(info) {
   h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
     const dd = new Date(u.data + 'T12:00:00');
+    if (u.auto) { const g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+      return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}<br>${g}</div>` +
+        `<div class="c">${PROD[u.produkt]}<small>${esc([u.opis, u.adres].filter(Boolean).join(' · '))}</small></div><div class="v">${ic('next')}</div></div>`; }
     return `<div class="mrow ${u._wait ? 'wait' : ''}" data-mid="${esc(u.id)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}</div>` +
       `<div class="c">${PROD[u.produkt] || esc(u.produkt)}${u.adres || u.notatka ? `<small>${esc([u.adres, u.notatka].filter(Boolean).join(' · '))}</small>` : ''}</div>` +
       `<div class="v">${u.wartosc != null ? zl(Number(u.wartosc)) : ''}</div></div>`; }).join('')
-    : '<div class="mempty">Brak umów w tym miesiącu. Stuknij „Dopisz umowę”, gdy podpiszesz następną.</div>') + '</div>';
+    : `<div class="mempty">Brak umów w tym miesiącu. ${RECZNE_UMOWY ? 'Stuknij „Dopisz umowę”, gdy podpiszesz następną.' : 'Umowa policzy się sama, gdy oznaczysz dom statusem „Umowa”.'}</div>`) + '</div>';
   $('mojebody').innerHTML = h;
 }
 function mojePins() {   // moje domy ze statusem „Umowa” do powiązania wpisu z pinezką
@@ -2047,7 +2076,7 @@ function mFormHtml() {
   if (f.cel) {
     $('mojebody').innerHTML = `<div class="mk mform"><h3>Cel miesięczny (ten sam co miesiąc)</h3><div class="mcel">` +
       `<div class="fld"><label for="mcu">Liczba umów</label><input id="mcu" type="number" inputmode="numeric" min="0" max="1000" value="${f.umowy ?? ''}"></div>` +
-      `<div class="fld"><label for="mcw">Wartość w zł <em>(opcjonalnie)</em></label><input id="mcw" type="number" inputmode="numeric" min="0" value="${f.wartosc ?? ''}"></div></div>` +
+      (RECZNE_UMOWY ? `<div class="fld"><label for="mcw">Wartość w zł <em>(opcjonalnie)</em></label><input id="mcw" type="number" inputmode="numeric" min="0" value="${f.wartosc ?? ''}"></div>` : '') + '</div>' +
       `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cel</button></div></div>`;
     return;
   }
@@ -2084,6 +2113,8 @@ $('mojebody').addEventListener('click', e => {
   const ym = e.target.closest('[data-ym]'); if (ym) { const [a, b] = ym.dataset.ym.split('-').map(Number); mojeMies = [a, b]; fillMoje(); return; }
   if (e.target.closest('#maddbtn')) { mojeForm = { data: ymd(new Date()), produkt: 'magazyn' }; fillMoje(); $('mojebody').scrollTop = 0; return; }
   if (e.target.closest('#mcelbtn')) { const c = MOJE.cel || {}; mojeForm = { cel: 1, umowy: c.umowy, wartosc: c.wartosc }; fillMoje(); return; }
+  const pr = e.target.closest('[data-pin]');
+  if (pr) { const p = byId[pr.dataset.pin]; if (p) { $('moje').classList.remove('open'); zListy(p, 14); } return; }
   const row = e.target.closest('[data-mid]');
   if (row) { const u = mojeApplyQ(MOJE.umowy).find(x => x.id === row.dataset.mid); if (u) { mojeForm = { ...u }; fillMoje(); $('mojebody').scrollTop = 0; } return; }
   const pb = e.target.closest('[data-p]'); if (pb && mojeForm) { mojeForm.produkt = pb.dataset.p; document.querySelectorAll('#mprodseg button').forEach(b => b.classList.toggle('on', b === pb)); return; }
@@ -2098,7 +2129,7 @@ $('mojebody').addEventListener('click', e => {
     MOJE.umowy = MOJE.umowy.filter(u => u.id !== id); mojeForm = null; mojeSaveLocal(); msg('Usunięto wpis.'); fillMoje(); mojeWyslij(); return;
   }
   if (a === 'cel') {
-    const u = $('mcu').value.trim(), w = $('mcw').value.trim().replace(',', '.');
+    const u = $('mcu').value.trim(), w = RECZNE_UMOWY ? $('mcw').value.trim().replace(',', '.') : String((MOJE.cel || {}).wartosc ?? '');
     if ((u && !(Number(u) >= 0 && Number(u) <= 1000 && Number.isInteger(Number(u)))) || (w && !(Number(w) >= 0 && Number(w) <= 1e8))) { msg('Cel: liczba umów 0–1000, wartość w zł.'); return; }
     MOJE.cel = { umowy: u ? Number(u) : null, wartosc: w ? Number(w) : null };
     MQ = MQ.filter(o => o.op !== 'cel'); MQ.push({ op: 'cel', cel: MOJE.cel }); mojeForm = null; mojeSaveLocal(); msg('Zapisano cel.'); fillMoje(); mojeWyslij();
