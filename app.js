@@ -2205,7 +2205,7 @@ function dokSync() { if (!dokSyncing) dokSyncing = dokSyncRaz().finally(() => { 
 async function dokSyncRaz() {
   if (!ME) return; const q = await dokQAll(); let zm = false;
   for (const x of q) {
-    const ext = x.typ === 'pdf' ? '.pdf' : x.mapa ? '_mapa.jpg' : '.jpg', path = dokPath(x.pin, x.id, ext), mp = x.m ? dokPath(x.pin, x.id, '_m.jpg') : null;
+    const ext = x.typ === 'pdf' ? (x.obcy ? '_plik.pdf' : '.pdf') : x.mapa ? '_mapa.jpg' : '.jpg', path = dokPath(x.pin, x.id, ext), mp = x.m ? dokPath(x.pin, x.id, '_m.jpg') : null;
     try {
       const up = async (p, b, t) => { const r = await sb.storage.from('umowy').upload(p, b, { contentType: t, upsert: false });
         if (r.error && !/exist|duplicate/i.test(r.error.message || '')) throw r.error; };
@@ -2221,8 +2221,8 @@ async function dokSyncRaz() {
   if (zm && cur && DOK.pin === cur.id) dokLoad(cur, true);
 }
 addEventListener('online', () => dokSync());
-async function dokDodaj(p, typ, b, m, strony, mapa) {
-  const x = { id: uuid(), u: ME.id, pin: p.id, typ, b, m, strony, mapa: !!mapa };
+async function dokDodaj(p, typ, b, m, strony, mapa, obcy) {
+  const x = { id: uuid(), u: ME.id, pin: p.id, typ, b, m, strony, mapa: !!mapa, obcy: !!obcy };
   await dokQ('readwrite', s => s.put(x)); renderDok(p, true); await dokSync(); renderDok(p, true);
 }
 // --- lista przy domu
@@ -2242,7 +2242,7 @@ async function renderDok(p, bezPobierania) {
   box.hidden = false; if (!bezPobierania) dokLoad(p);
   const q = (await dokQAll()).filter(x => x.pin === p.id); if (cur !== p) return;
   const tile = (d, src, czeka) => `<div class="dt${czeka ? ' wait' : ''}" data-dok="${esc(d.id)}">` +
-    (d.typ === 'pdf' ? `<div class="dpdf">PDF<small>${d.strony ? d.strony + ' str.' : ''}</small></div>` : src ? `<img src="${esc(src)}" alt="">` : '<div class="dpdf">…</div>') +
+    (d.typ === 'pdf' ? `<div class="dpdf">PDF<small>${d.obcy || /_plik\.pdf$/.test(d.sciezka || '') ? 'z telefonu' : ''}${d.strony ? ' ' + d.strony + ' str.' : ''}</small></div>` : src ? `<img src="${esc(src)}" alt="">` : '<div class="dpdf">…</div>') +
     (d.mapa || /_mapa\.jpg$/.test(d.sciezka || '') ? '<span class="dmz">z góry</span>' : '') +
     (czeka ? '<span class="dq">czeka</span>' : d.user_id && d.user_id !== ME.id ? '' : `<button class="dx" data-dokx="${esc(d.id)}" aria-label="Usuń">${ic('close')}</button>`) + '</div>';
   q.forEach(x => { if (x.m && !x._u) x._u = URL.createObjectURL(x.m); });
@@ -2250,9 +2250,18 @@ async function renderDok(p, bezPobierania) {
   box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}</small></div>` +
     (all.length ? `<div class="dg">${all.join('')}</div>` : '') +
     `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button>` +
-    `<button type="button" id="dokmzbtn" class="dmzb">${ic('map')}Zdjęcie z góry</button></div>` +
+    `<button type="button" id="dokmzbtn">${ic('map')}Zdjęcie z góry</button><button type="button" id="dokpdfbtn">${ic('import')}Dodaj PDF</button></div>` +
     `<button type="button" class="dsend" id="doksendbtn">${ic('ext')}Wyślij do biura</button><div id="dokwys"></div>`;
 }
+$('dokpdf').addEventListener('change', async e => {   // gotowy PDF z telefonu (skaner Google Drive, aparat Samsunga…)
+  const p = cur, inp = e.target, f = inp.files[0]; inp.value = ''; if (!p || !f) return;
+  if (f.size > 10 * 1048576) return msg('Plik ma ponad 10 MB – zmniejsz go albo podziel.', 4500);
+  const u8 = new Uint8Array(await f.arrayBuffer());
+  if (new TextDecoder('latin1').decode(u8.slice(0, 5)) !== '%PDF-') return msg('To nie jest plik PDF.', 3500);
+  const n = (new TextDecoder('latin1').decode(u8).match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
+  try { await dokDodaj(p, 'pdf', new Blob([u8], { type: 'application/pdf' }), null, n >= 1 && n <= 100 ? n : null, false, true); msg(`Dodano PDF${n ? ' (' + n + ' str.)' : ''}`, 2500); }
+  catch (er) { zapiszBlad('dokumentacja – PDF z telefonu', er.message || String(er)); msg('Nie udało się dodać PDF: ' + (er.message || er), 4000); }
+});
 $('dokfoto').addEventListener('change', async e => {
   const p = cur, inp = e.target, fs = [...inp.files]; if (!p || !fs.length) return;
   msg(`Przygotowuję ${fs.length} ${fs.length === 1 ? 'zdjęcie' : 'zdjęć'}…`, 2000);
@@ -2268,6 +2277,7 @@ $('dok').addEventListener('click', async e => {
   if (e.target.closest('#dokfotobtn')) return $('dokfoto').click();
   if (e.target.closest('#dokskanbtn')) return skanOtworz(p);
   if (e.target.closest('#dokmzbtn')) return mzOtworz(p);
+  if (e.target.closest('#dokpdfbtn')) return $('dokpdf').click();
   if (e.target.closest('#doksendbtn')) return dokWysForm(p);
   if (e.target.closest('#dokprep')) return dokPrzygotuj(p);
   if (e.target.closest('#dokshare')) return dokUdostepnij(p);
@@ -2331,18 +2341,20 @@ async function dokPrzygotuj(p) {
   const zap = () => { try { localStorage.setItem('pv_biuro_moje_' + ME.id, JSON.stringify({ do: $('dokdo').value.trim(), dw: $('dokdw').value.trim() })); } catch (e) {} DOK.biuro = null; };
   zap(); const btn = $('dokprep'); btn.disabled = true; btn.textContent = 'Pobieram pliki…'; $('dokawar').innerHTML = '';
   try {
-    const q = (await dokQAll()).filter(x => x.pin === p.id), zdj = [], dok = [];
-    const dodaj = async (typ, blob, mapa) => { if (typ === 'pdf') dok.push(...pdfStrony(new Uint8Array(await blob.arrayBuffer())));
+    const q = (await dokQAll()).filter(x => x.pin === p.id), zdj = [], dok = [], obce = [];
+    const dodaj = async (typ, blob, mapa, obcy) => { if (typ === 'pdf' && obcy) obce.push(blob); else if (typ === 'pdf') dok.push(...pdfStrony(new Uint8Array(await blob.arrayBuffer())));
       else { const u8 = new Uint8Array(await blob.arrayBuffer()), j = jpegInfo(u8); if (j) zdj.push({ b: blob, w: j.w, h: j.h, mapa }); } };
-    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error; await dodaj(d.typ, r.data, /_mapa\.jpg$/.test(d.sciezka)); }
-    for (const x of q) await dodaj(x.typ, x.b, x.mapa);
+    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error; await dodaj(d.typ, r.data, /_mapa\.jpg$/.test(d.sciezka), /_plik\.pdf$/.test(d.sciezka)); }
+    for (const x of q) await dodaj(x.typ, x.b, x.mapa, x.obcy);
     zdj.sort((a, b) => (b.mapa ? 1 : 0) - (a.mapa ? 1 : 0));   // zdjęcie z góry = pierwsza strona „Zdjecia …pdf” (stabilne sortowanie)
-    if (!zdj.length && !dok.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
+    if (!zdj.length && !dok.length && !obce.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
     btn.textContent = 'Składam PDF…';
     const kto = asciiNazwa(p.klient_nazwisko || clientName(p) || 'klient');
-    const out = (await dokPdfCzesci(zdj, `Zdjecia ${kto}`)).concat(await dokPdfCzesci(dok, `Dokumenty ${kto}`));
+    // PDF-y z telefonu (np. skaner Google Drive) idą jako osobne pliki – bez biblioteki PDF nie da się ich bezpiecznie połączyć
+    const out = (await dokPdfCzesci(zdj, `Zdjecia ${kto}`)).concat(await dokPdfCzesci(dok, `Dokumenty ${kto}`),
+      obce.map((b, i) => new File([b], `Dokument ${kto}${obce.length > 1 ? ' ' + (i + 1) : ''}.pdf`, { type: 'application/pdf' })));
     DOK.pliki = out; const mb = out.reduce((s, f) => s + f.size, 0) / 1048576;
-    btn.textContent = `Gotowe: ${plikow(out.length)} PDF (${zdj.length} zdj., ${dok.length} str. dok.), ${mb.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`; $('dokshare').disabled = false;
+    btn.textContent = `Gotowe: ${plikow(out.length)} PDF (${zdj.length} zdj., ${dok.length} str. dok.${obce.length ? ', ' + obce.length + ' PDF z telefonu' : ''}), ${mb.toLocaleString('pl-PL', { maximumFractionDigits: 1 })} MB`; $('dokshare').disabled = false;
   } catch (e) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; msg('Nie udało się przygotować plików: ' + (e.message || e), 4000); }
 }
 function dokAwaryjnie(powod) {   // wyjście awaryjne: osobny przycisk (nowe stuknięcie = pozwolenie na pobieranie)
@@ -3238,5 +3250,5 @@ document.addEventListener('visibilitychange', async () => {
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121310').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121713').catch(() => {});
 })();
