@@ -2416,23 +2416,36 @@ function skanOstrosc(img) {   // wariancja Laplasjanu na środku zdjęcia (1000 
 }
 const skanPorzadek = pts => { const s = pts.map(([x, y]) => x + y), d = pts.map(([x, y]) => x - y), am = a => a.indexOf(Math.min(...a)), aM = a => a.indexOf(Math.max(...a));
   return [pts[am(s)], pts[aM(d)], pts[aM(s)], pts[am(d)]]; };
-function skanCvWykryj(cv, img) {   // największy wypukły czworokąt z krawędzi (kilka progów Canny + próg Otsu)
+function skanWsparcie(G, W, H, q) {   // jaka część obwodu czworokąta leży na krawędzi (różnica jasności po obu stronach >= 8)
+  let n = 0, t = 0;
+  for (let i = 0; i < 4; i++) { const [ax, ay] = q[i], [bx, by] = q[(i + 1) % 4], L = Math.hypot(bx - ax, by - ay) || 1, nx = -(by - ay) / L, ny = (bx - ax) / L;
+    for (let k = 0; k < 40; k++) { const s = 0.05 + 0.9 * k / 39, x = ax + (bx - ax) * s, y = ay + (by - ay) * s; t++;
+      const x1 = Math.round(x + nx * 5), y1 = Math.round(y + ny * 5), x2 = Math.round(x - nx * 5), y2 = Math.round(y - ny * 5);
+      if (x1 >= 0 && x2 >= 0 && y1 >= 0 && y2 >= 0 && x1 < W && x2 < W && y1 < H && y2 < H && Math.abs(G[y1 * W + x1] - G[y2 * W + x2]) >= 8) n++; } }
+  return n / t;
+}
+function skanCvWykryj(cv, img) {   // czworokąty z krawędzi (kilka progów Canny + próg Otsu); wygrywa największy z obwodem na krawędzi (≥ 80%),
+  // a nie po prostu największy – ramka zdjęcia na jasnym stole i szachownica obrusu dawały „kartkę” na całe zdjęcie
   const c = dokSkala(img, 900), W = c.width, H = c.height, src = cv.imread(c), g = new cv.Mat(), e = new cv.Mat(), k = cv.Mat.ones(3, 3, cv.CV_8U);
-  let naj = null; const sprawdz = m => { const cs = new cv.MatVector(), hi = new cv.Mat(); cv.findContours(m, cs, hi, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
+  const kand = []; let G = null;
+  const sprawdz = m => { const cs = new cv.MatVector(), hi = new cv.Mat(); cv.findContours(m, cs, hi, cv.RETR_LIST, cv.CHAIN_APPROX_SIMPLE);
     for (let i = 0; i < cs.size(); i++) { const ct = cs.get(i), a = cv.contourArea(ct);
-      if (a > 0.12 * W * H && a < 0.985 * W * H && (!naj || a > naj.a)) {
+      if (a > 0.12 * W * H && a < 0.985 * W * H) {
         for (const eps of [0.02, 0.035, 0.05]) { const ap = new cv.Mat(), hl = new cv.Mat(); cv.convexHull(ct, hl); cv.approxPolyDP(hl, ap, eps * cv.arcLength(hl, true), true);
           if (ap.rows === 4 && cv.isContourConvex(ap)) { const pts = []; for (let j = 0; j < 4; j++) pts.push([ap.data32S[j * 2], ap.data32S[j * 2 + 1]]);
-            const pa = Math.abs(cv.contourArea(ap)); if (pa > 0.12 * W * H && (!naj || pa > naj.a)) naj = { a: pa, pts }; ap.delete(); hl.delete(); break; }
+            const pa = Math.abs(cv.contourArea(ap)); if (pa > 0.12 * W * H) kand.push({ a: pa, pts: skanPorzadek(pts), w: skanWsparcie(G, W, H, skanPorzadek(pts)) });
+            ap.delete(); hl.delete(); break; }
           ap.delete(); hl.delete(); } }
       ct.delete(); }
     cs.delete(); hi.delete(); };
   try {
-    cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0);
+    cv.cvtColor(src, g, cv.COLOR_RGBA2GRAY); cv.GaussianBlur(g, g, new cv.Size(5, 5), 0); G = g.data.slice();
     for (const [lo, hi] of [[20, 60], [40, 120], [75, 200]]) { cv.Canny(g, e, lo, hi); cv.dilate(e, e, k, new cv.Point(-1, -1), 2); sprawdz(e); }
     cv.threshold(g, e, 0, 255, cv.THRESH_BINARY + cv.THRESH_OTSU); cv.morphologyEx(e, e, cv.MORPH_OPEN, k); sprawdz(e);
   } finally { src.delete(); g.delete(); e.delete(); k.delete(); }
-  if (!naj) return null; const f = (img.naturalWidth || img.width) / W; return skanPorzadek(naj.pts).map(([x, y]) => [x * f, y * f]);
+  const dobre = kand.filter(q => q.w >= 0.8);
+  const naj = dobre.length ? dobre.reduce((x, y) => y.a > x.a ? y : x) : kand.filter(q => q.w >= 0.5).reduce((x, y) => !x || y.w > x.w ? y : x, null);
+  if (!naj) return null; const f = (img.naturalWidth || img.width) / W; return naj.pts.map(([x, y]) => [x * f, y * f]);
 }
 function skanWykryj(img) {   // zapasowo (bez OpenCV): jasna kartka na ciemniejszym tle: próg Otsu, największy jasny obszar, skrajne punkty
   const c = dokSkala(img, 240), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), hist = new Array(256).fill(0);
@@ -2467,8 +2480,8 @@ function skanH(src, dst) {   // homografia dst -> src (4 pary punktów), elimina
 }
 function skanRozmiar(rogi) {   // wymiary wyniku: A4 (1 : 1,414), gdy kartka ma proporcje zbliżone do A4; dłuższy bok 2600 px
   const dl = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]), [tl, tr, br, bl] = rogi;
-  const w = Math.max(dl(tl, tr), dl(bl, br)), h = Math.max(dl(tl, bl), dl(tr, br)), r = Math.max(w, h) / Math.max(1, Math.min(w, h));
-  const L = Math.round(Math.min(SKAN_L, 1.5 * Math.max(w, h))), S = Math.round(L / (r > 1.28 && r < 1.58 ? Math.SQRT2 : r));
+  const w = (dl(tl, tr) + dl(bl, br)) / 2, h = (dl(tl, bl) + dl(tr, br)) / 2, r = Math.max(w, h) / Math.max(1, Math.min(w, h));   // średnie boki: perspektywa skraca jeden z nich
+  const L = Math.round(Math.min(SKAN_L, 1.5 * Math.max(w, h))), S = Math.round(L / (r > 1.22 && r < 1.62 ? Math.SQRT2 : r));
   return w >= h ? [L, S] : [S, L];
 }
 async function skanProstuj(img, rogi) {   // prostowanie perspektywy z pełnej rozdzielczości zdjęcia
