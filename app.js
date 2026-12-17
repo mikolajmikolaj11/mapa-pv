@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121709';
+const WERSJA_APP = '2026121710';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -2275,16 +2275,20 @@ $('dok').addEventListener('click', async e => {
   if (x) {
     const id = x.dataset.dokx, d = DOK.list.find(z => z.id === id); if (!confirm('Usunąć ten plik z dokumentacji?')) return;
     if (!d) { await dokQ('readwrite', s => s.delete(id)); return renderDok(p, true); }
-    const r = await sb.storage.from('umowy').remove([d.sciezka, d.miniatura].filter(Boolean));
-    if (r.error) return msg('Nie udało się usunąć: ' + r.error.message, 4000);
-    const r2 = await sb.from('dokumenty').delete().eq('id', id); if (r2.error) return msg('Nie udało się usunąć: ' + r2.error.message, 4000);
-    DOK.list = DOK.list.filter(z => z.id !== id); DOK.pliki = null; return renderDok(p, true);
+    return dokUsun(p, d);
   }
   const t = e.target.closest('[data-dok]');
   if (t) { const d = DOK.list.find(z => z.id === t.dataset.dok); if (!d) return;
+    if (/_mapa\.jpg$/.test(d.sciezka)) return mzOtworz(p, d);   // zdjęcie z góry – otwiera edytor (poprawki)
     const w = window.open('', '_blank'); const s = await sb.storage.from('umowy').createSignedUrl(d.sciezka, 600);
     if (s.error) { if (w) w.close(); return msg('Nie udało się otworzyć pliku', 3000); } if (w) w.location = s.data.signedUrl; else location.href = s.data.signedUrl; }
 });
+async function dokUsun(p, d) {   // plik i miniatura z kosza + wiersz; true = usunięte
+  const r = await sb.storage.from('umowy').remove([d.sciezka, d.miniatura].filter(Boolean));
+  if (r.error) { msg('Nie udało się usunąć: ' + r.error.message, 4000); return false; }
+  const r2 = await sb.from('dokumenty').delete().eq('id', d.id); if (r2.error) { msg('Nie udało się usunąć: ' + r2.error.message, 4000); return false; }
+  DOK.list = DOK.list.filter(z => z.id !== d.id); DOK.pliki = null; if (cur === p) renderDok(p, true); return true;
+}
 // --- wysyłka do biura
 async function dokBiuro() {
   if (DOK.biuro) return DOK.biuro;
@@ -2475,12 +2479,16 @@ async function skanPdf(strony) {   // PDF 1.4 z obrazami JPEG (DCTDecode) – st
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-// --- zdjęcie z góry (17.12): wycinek ortofotomapy GUGiK 80 × 80 m wokół domu + rysowanie (strzałka, tekst, kółko, prostokąt).
+// --- zdjęcie z góry (17.12): wycinek ortofotomapy GUGiK 80 × 80 m wokół domu + rysowanie.
 // WMS GUGiK odsyła nagłówek CORS (Access-Control-Allow-Origin), więc kanwa nie jest „skażona” i da się zapisać JPEG.
 // Zapis jak zwykłe zdjęcie (typ 'zdjecie', plik {uuid}_mapa.jpg – bez zmiany bazy); w „Zdjecia <Nazwisko>.pdf” idzie jako pierwsza strona.
-const MZ_M = 80, MZ_PX = 1000, MZ_KOL = ['#ef4444', '#facc15'];
+// Edytor (poprawki użytkownika 17.12 wieczór): elementy są obiektami do końca – Zaznacz: przesuń, zmień rozmiar / obróć
+// (uchwyty), usuń, zmień tekst; Pisak (swobodna linia), 3 grubości. Spłaszczenie do JPEG dopiero przy zapisie;
+// lista elementów zapisana w JPEG (komentarz COM „PVMZ1…”), więc zapisane zdjęcie można otworzyć i poprawić –
+// ortofotomapa pobiera się wtedy na nowo, a stary plik zastępuje nowy.
+const MZ_M = 80, MZ_PX = 1000, MZ_KOL = ['#ef4444', '#facc15'], MZ_GR = [[4, 'cienka'], [8, 'średnia'], [14, 'gruba']], MZ_UCH = 45;
 const MZ_WMS = r => `https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/${r}Resolution?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=Raster&STYLES=&SRS=EPSG:2180&FORMAT=image/jpeg&WIDTH=${MZ_PX}&HEIGHT=${MZ_PX}`;
-const MZ = { p: null, baza: null, ks: [], n: 'strzalka', k: MZ_KOL[0], akt: null };
+const MZ = { p: null, baza: null, ks: [], hist: [], n: 'strzalka', k: MZ_KOL[0], w: 8, akt: null, sel: -1, drag: null, stary: null };
 function mzPusty(img) {   // obraz jednolity (biały/czarny/jedna barwa) = brak zdjęcia w tym miejscu, nigdy jako dane (Z2)
   const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 32, 32);
   const d = x.getImageData(0, 0, 32, 32).data; let s = 0, s2 = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; s += v; s2 += v * v; }
@@ -2489,9 +2497,23 @@ function mzPusty(img) {   // obraz jednolity (biały/czarny/jedna barwa) = brak 
 function mzObraz(url) { return new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous';
   const t = setTimeout(() => { i.src = ''; no(new Error('czas minął')); }, 25000);
   i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); no(new Error('brak obrazu')); }; i.src = url; }); }
-async function mzOtworz(p) {
+// --- elementy w JPEG (segment COM tuż po SOI); odczyt odporny: brak/zepsuty = brak elementów
+function mzZJpeg(u8) { for (let i = 2; i + 4 < u8.length && u8[i] === 0xFF;) { const m = u8[i + 1], L = (u8[i + 2] << 8) | u8[i + 3];
+    if (m === 0xFE) { const t = new TextDecoder().decode(u8.slice(i + 4, i + 2 + L)); if (t.startsWith('PVMZ1')) { try { return JSON.parse(t.slice(5)); } catch (e) { return null; } } }
+    if (m === 0xDA) break; i += 2 + L; } return null; }
+async function mzDoJpeg(blob, dane) { const u8 = new Uint8Array(await blob.arrayBuffer()), t = new TextEncoder().encode('PVMZ1' + JSON.stringify(dane));
+  if (t.length > 65000) return blob; const h = new Uint8Array([0xFF, 0xFE, (t.length + 2) >> 8, (t.length + 2) & 255]);
+  return new Blob([u8.slice(0, 2), h, t, u8.slice(2)], { type: 'image/jpeg' }); }
+async function mzOtworz(p, stary) {
   if (!p || p.lat == null) return; if (!navigator.onLine) return msg('Zdjęcie z góry wymaga internetu – zrób je, gdy wróci zasięg.', 4000);
-  MZ.p = p; MZ.ks = []; MZ.akt = null; MZ.baza = null; $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
+  Object.assign(MZ, { p, ks: [], hist: [], akt: null, sel: -1, drag: null, baza: null, stary: null });
+  if (stary) {   // poprawka zapisanego zdjęcia: elementy z pliku
+    const r = await sb.storage.from('umowy').download(stary.sciezka); if (r.error) return msg('Nie udało się otworzyć zdjęcia: ' + r.error.message, 4000);
+    const dane = mzZJpeg(new Uint8Array(await r.data.arrayBuffer()));
+    if (!dane || !Array.isArray(dane.ks)) { const w = window.open(URL.createObjectURL(r.data), '_blank'); if (!w) msg('Tego zdjęcia nie da się poprawiać (zapisane przed 17.12 wieczorem).', 4000); return; }
+    MZ.ks = dane.ks; MZ.stary = stary;
+  }
+  $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
   const c = crs.projection.project(L.latLng(p.lat, p.lon)), h = MZ_M / 2, bb = `&BBOX=${(c.x - h).toFixed(2)},${(c.y - h).toFixed(2)},${(c.x + h).toFixed(2)},${(c.y + h).toFixed(2)}`;
   let img = null;
   // HighResolution tam, gdzie GUGiK ma zdjęcia 5–10 cm; poza tym odsyła BIAŁY obraz -> sprawdzamy treść i bierzemy Standard
@@ -2507,40 +2529,107 @@ async function mzOtworz(p) {
   x.fillText('20 m', 30 + m20, y0 + 26); const adr = [clientName(p), pelnyAdres(p) || title(p)].filter(Boolean).join(' · ');
   x.font = '500 20px system-ui,sans-serif'; x.textAlign = 'right'; x.fillText(adr.slice(0, 70), MZ_PX - 16, y0 + 24); x.font = '15px system-ui,sans-serif';
   x.fillText('Ortofotomapa © GUGiK · N ↑ · ' + new Date().toLocaleDateString('pl-PL'), MZ_PX - 16, y0 + 47); x.textAlign = 'left';
-  MZ.baza = k; $('mzinfo').textContent = 'Rysuj palcem. Tekst: stuknij miejsce.'; mzRys();
+  MZ.baza = k; mzInfo(); mzRys();
+}
+// --- geometria elementów
+const mzTxtW = s => { const x = $('mzcan').getContext('2d'); x.font = `700 ${s.f || 40}px system-ui,sans-serif`; return x.measureText(s.s).width; };
+function mzRamka(s) {   // [x0, y0, x1, y1]
+  if (s.t === 'pisak') { const xs = s.pts.map(q => q[0]), ys = s.pts.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; }
+  if (s.t === 'tekst') { const f = s.f || 40; return [s.a[0], s.a[1] - f, s.a[0] + mzTxtW(s), s.a[1] + f * 0.25]; }
+  return [Math.min(s.a[0], s.b[0]), Math.min(s.a[1], s.b[1]), Math.max(s.a[0], s.b[0]), Math.max(s.a[1], s.b[1])];
+}
+const mzOdc = (p, a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy); };
+function mzTrafia(s, p) {
+  if (s.t === 'strzalka') return mzOdc(p, s.a, s.b) < 30;
+  if (s.t === 'pisak') return s.pts.some((q, i) => i && mzOdc(p, s.pts[i - 1], q) < 25) || (s.pts.length === 1 && Math.hypot(p[0] - s.pts[0][0], p[1] - s.pts[0][1]) < 25);
+  const r = mzRamka(s); return p[0] > r[0] - 20 && p[0] < r[2] + 20 && p[1] > r[1] - 20 && p[1] < r[3] + 20;
+}
+function mzUchwyty(s) {   // [nazwa, punkt]: strzałka – oba końce (długość i obrót); kółko/prostokąt – narożniki; tekst/pisak – rozmiar
+  if (s.t === 'strzalka' || s.t === 'kolo' || s.t === 'prost') return [['a', s.a], ['b', s.b]];
+  const r = mzRamka(s); return [['r', [r[2], r[3]]]];
 }
 function mzKsztalt(x, s) {
-  x.strokeStyle = x.fillStyle = s.k; x.lineWidth = 7; x.lineCap = x.lineJoin = 'round';
+  x.strokeStyle = x.fillStyle = s.k; x.lineWidth = s.w || 7; x.lineCap = x.lineJoin = 'round';
+  if (s.t === 'pisak') { x.beginPath(); s.pts.forEach((q, i) => i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1])); if (s.pts.length === 1) x.lineTo(s.pts[0][0] + 0.1, s.pts[0][1]); x.stroke(); return; }
   const [a, b] = s.a, [c, d] = s.b || s.a;
-  if (s.t === 'strzalka') { const u = Math.atan2(d - b, c - a), L = 34; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+  if (s.t === 'strzalka') { const u = Math.atan2(d - b, c - a), L = 22 + 3 * (s.w || 7); x.beginPath(); x.moveTo(a, b); x.lineTo(c - 0.6 * L * Math.cos(u), d - 0.6 * L * Math.sin(u)); x.stroke();
     x.beginPath(); x.moveTo(c, d); x.lineTo(c - L * Math.cos(u - 0.45), d - L * Math.sin(u - 0.45)); x.lineTo(c - L * Math.cos(u + 0.45), d - L * Math.sin(u + 0.45)); x.closePath(); x.fill(); }
   else if (s.t === 'kolo') { x.beginPath(); x.ellipse((a + c) / 2, (b + d) / 2, Math.abs(c - a) / 2 + 1, Math.abs(d - b) / 2 + 1, 0, 0, 7); x.stroke(); }
   else if (s.t === 'prost') x.strokeRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
-  else if (s.t === 'tekst') { x.font = '700 40px system-ui,sans-serif'; x.lineWidth = 8; x.strokeStyle = s.k === MZ_KOL[1] ? '#000' : '#fff'; x.strokeText(s.s, a, b); x.fillText(s.s, a, b); }
+  else if (s.t === 'tekst') { x.font = `700 ${s.f || 40}px system-ui,sans-serif`; x.lineWidth = Math.max(4, (s.f || 40) / 5); x.strokeStyle = s.k === MZ_KOL[1] ? '#000' : '#fff'; x.strokeText(s.s, a, b); x.fillText(s.s, a, b); }
 }
-function mzRys() { const c = $('mzcan'); if (!MZ.baza) return; if (c.width !== MZ_PX) c.width = c.height = MZ_PX;
+function mzRys(bezZaznaczenia) { const c = $('mzcan'); if (!MZ.baza) return; if (c.width !== MZ_PX) c.width = c.height = MZ_PX;
   const x = c.getContext('2d'); x.drawImage(MZ.baza, 0, 0); MZ.ks.concat(MZ.akt ? [MZ.akt] : []).forEach(s => mzKsztalt(x, s));
-  $('mzcof').disabled = !MZ.ks.length; $('mzzap').disabled = false; }
+  const s = MZ.ks[MZ.sel];
+  if (s && !bezZaznaczenia) { const r = mzRamka(s); x.save(); x.setLineDash([12, 8]); x.lineWidth = 3; x.strokeStyle = '#fff'; x.strokeRect(r[0] - 12, r[1] - 12, r[2] - r[0] + 24, r[3] - r[1] + 24); x.restore();
+    for (const [, q] of mzUchwyty(s)) { x.beginPath(); x.arc(q[0], q[1], 18, 0, 7); x.fillStyle = '#2563eb'; x.fill(); x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke(); } }
+  mzNarz(); }
 function mzNarz() { document.querySelectorAll('#mz [data-mzn]').forEach(b => b.classList.toggle('on', b.dataset.mzn === MZ.n));
-  document.querySelectorAll('#mz [data-mzk]').forEach(b => b.classList.toggle('on', b.dataset.mzk === MZ.k)); $('mzcof').disabled = !MZ.ks.length; $('mzzap').disabled = !MZ.baza; }
+  document.querySelectorAll('#mz [data-mzk]').forEach(b => b.classList.toggle('on', b.dataset.mzk === MZ.k));
+  $('mzgr').textContent = 'Grubość: ' + (MZ_GR.find(g => g[0] === MZ.w) || MZ_GR[1])[1];
+  $('mzcof').disabled = !MZ.hist.length; $('mzusun').disabled = !MZ.ks[MZ.sel]; $('mzzap').disabled = !MZ.baza; }
+function mzInfo() { $('mzinfo').textContent = MZ.n === 'zaznacz' ? 'Stuknij element: przesuń palcem, niebieskie kropki – rozmiar i obrót.' : MZ.n === 'tekst' ? 'Stuknij miejsce na tekst.' : 'Rysuj palcem.'; }
+const mzZapamietaj = () => { MZ.hist.push(JSON.stringify(MZ.ks)); if (MZ.hist.length > 50) MZ.hist.shift(); };
+const mzKopia = s => JSON.parse(JSON.stringify(s));
+function mzPrzesun(s, o, dx, dy) {   // s = kopia „o” przesunięta o (dx, dy)
+  const m = q => [q[0] + dx, q[1] + dy];
+  if (o.pts) s.pts = o.pts.map(m); if (o.a) s.a = m(o.a); if (o.b) s.b = m(o.b);
+}
+function mzRozmiar(s, o, uch, p) {
+  if (uch === 'a' || uch === 'b') { s[uch] = p; return; }
+  const r = mzRamka(o), w0 = Math.max(10, r[2] - r[0]), h0 = Math.max(10, r[3] - r[1]);
+  if (o.t === 'tekst') { s.f = Math.max(16, Math.min(160, Math.round((o.f || 40) * Math.max(0.2, (p[0] - r[0]) / w0)))); return; }
+  const kx = Math.max(0.05, (p[0] - r[0]) / w0), ky = Math.max(0.05, (p[1] - r[1]) / h0);
+  s.pts = o.pts.map(q => [r[0] + (q[0] - r[0]) * kx, r[1] + (q[1] - r[1]) * ky]);
+}
 (() => {
   const c = $('mzcan'), pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * MZ_PX / r.width, (e.clientY - r.top) * MZ_PX / r.height]; };
-  c.addEventListener('pointerdown', e => { if (!MZ.baza) return; e.preventDefault();
-    if (MZ.n === 'tekst') { const a = pt(e), s = (prompt('Tekst na zdjęciu:') || '').trim().slice(0, 40); if (s) { MZ.ks.push({ t: 'tekst', k: MZ.k, a, s }); mzRys(); } return; }
-    c.setPointerCapture(e.pointerId); MZ.akt = { t: MZ.n, k: MZ.k, a: pt(e), b: pt(e) }; });
-  c.addEventListener('pointermove', e => { if (!MZ.akt) return; MZ.akt.b = pt(e); mzRys(); });
-  const kon = () => { const s = MZ.akt; MZ.akt = null; if (s && Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 12) MZ.ks.push(s); mzRys(); };
-  c.addEventListener('pointerup', kon); c.addEventListener('pointercancel', () => { MZ.akt = null; mzRys(); });
+  c.addEventListener('pointerdown', e => { if (!MZ.baza) return; e.preventDefault(); const p = pt(e), s = MZ.ks[MZ.sel];
+    const u = s && mzUchwyty(s).find(([, q]) => Math.hypot(p[0] - q[0], p[1] - q[1]) < MZ_UCH);
+    if (u) { mzZapamietaj(); MZ.drag = { tryb: 'uch', uch: u[0], o: mzKopia(s), p0: p }; c.setPointerCapture(e.pointerId); return; }
+    if (MZ.n === 'zaznacz') {
+      let i = -1; for (let j = MZ.ks.length - 1; j >= 0; j--) if (mzTrafia(MZ.ks[j], p)) { i = j; break; }
+      const bylo = MZ.sel; MZ.sel = i;
+      if (i >= 0) { mzZapamietaj(); MZ.drag = { tryb: 'ruch', o: mzKopia(MZ.ks[i]), p0: p, ruszony: false, tekst: i === bylo && MZ.ks[i].t === 'tekst' }; c.setPointerCapture(e.pointerId); }
+      return mzRys();
+    }
+    if (MZ.n === 'tekst') { const s2 = (prompt('Tekst na zdjęciu:') || '').trim().slice(0, 40); if (s2) { mzZapamietaj(); MZ.ks.push({ t: 'tekst', k: MZ.k, a: p, s: s2, f: 40 }); MZ.sel = MZ.ks.length - 1; mzRys(); } return; }
+    c.setPointerCapture(e.pointerId);
+    MZ.akt = MZ.n === 'pisak' ? { t: 'pisak', k: MZ.k, w: MZ.w, pts: [p] } : { t: MZ.n, k: MZ.k, w: MZ.w, a: p, b: p }; });
+  c.addEventListener('pointermove', e => { const p = pt(e);
+    if (MZ.drag) { const d = MZ.drag, s = MZ.ks[MZ.sel]; if (!s) return;
+      if (d.tryb === 'ruch') { if (Math.hypot(p[0] - d.p0[0], p[1] - d.p0[1]) > 6) d.ruszony = true; mzPrzesun(s, d.o, p[0] - d.p0[0], p[1] - d.p0[1]); }
+      else mzRozmiar(s, d.o, d.uch, p);
+      return mzRys(); }
+    if (!MZ.akt) return; if (MZ.akt.t === 'pisak') { const l = MZ.akt.pts[MZ.akt.pts.length - 1]; if (Math.hypot(p[0] - l[0], p[1] - l[1]) > 3) MZ.akt.pts.push(p); } else MZ.akt.b = p; mzRys(); });
+  const kon = () => {
+    if (MZ.drag) { const d = MZ.drag; MZ.drag = null;
+      if (d.tryb === 'ruch' && !d.ruszony) { MZ.hist.pop(); if (d.tekst) { const s = MZ.ks[MZ.sel], t = (prompt('Zmień tekst:', s.s) || '').trim().slice(0, 40); if (t && t !== s.s) { mzZapamietaj(); s.s = t; } } }
+      return mzRys(); }
+    const s = MZ.akt; MZ.akt = null; if (!s) return;
+    const dl = s.t === 'pisak' || Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 12;
+    if (dl) { mzZapamietaj(); MZ.ks.push(s); MZ.sel = MZ.ks.length - 1; } mzRys(); };
+  c.addEventListener('pointerup', kon); c.addEventListener('pointercancel', () => { MZ.akt = null; if (MZ.drag) { MZ.drag = null; MZ.ks = JSON.parse(MZ.hist.pop()); } mzRys(); });
 })();
+async function mzZapisz(b) {
+  b.disabled = true;
+  try { mzRys(true); const c = $('mzcan'), dane = { v: 1, ks: MZ.ks }, bl = await mzDoJpeg(await dokJpeg(c, 0.8), dane), m = await dokBlob(dokSkala(c, DOK_MIN), 0.6), p = MZ.p, st = MZ.stary;
+    $('mz').hidden = true; MZ.baza = null; await dokDodaj(p, 'zdjecie', bl, m, null, true);
+    if (st) await dokUsun(p, st, true);
+    msg(`${st ? 'Poprawiono' : 'Zapisano'} zdjęcie z góry (${Math.round(bl.size / 1024)} kB)`, 2500); }
+  catch (er) { zapiszBlad('zdjęcie z góry – zapis', er.message || String(er)); msg('Nie udało się zapisać: ' + (er.message || er), 4000); } finally { b.disabled = false; }
+}
 $('mz').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.id === 'mzx') { if (!MZ.ks.length || confirm('Zamknąć bez zapisu?')) { $('mz').hidden = true; MZ.baza = null; } return; }
-  if (b.dataset.mzn) { MZ.n = b.dataset.mzn; return mzNarz(); }
-  if (b.dataset.mzk) { MZ.k = b.dataset.mzk; return mzNarz(); }
-  if (b.id === 'mzcof') { MZ.ks.pop(); return mzRys(); }
-  if (b.id === 'mzzap' && MZ.baza) { b.disabled = true; try { mzRys(); const c = $('mzcan'), bl = await dokJpeg(c, 0.8), m = await dokBlob(dokSkala(c, DOK_MIN), 0.6), p = MZ.p;
-      $('mz').hidden = true; MZ.baza = null; await dokDodaj(p, 'zdjecie', bl, m, null, true); msg(`Zapisano zdjęcie z góry (${Math.round(bl.size / 1024)} kB)`, 2500); }
-    catch (er) { zapiszBlad('zdjęcie z góry – zapis', er.message || String(er)); msg('Nie udało się zapisać: ' + (er.message || er), 4000); } finally { b.disabled = false; } }
+  if (b.id === 'mzx') { if (!MZ.hist.length || confirm('Zamknąć bez zapisu?')) { $('mz').hidden = true; MZ.baza = null; } return; }
+  if (b.dataset.mzn) { MZ.n = b.dataset.mzn; if (MZ.n !== 'zaznacz') MZ.sel = -1; mzInfo(); return mzRys(); }
+  if (b.dataset.mzk) { MZ.k = b.dataset.mzk; const s = MZ.ks[MZ.sel]; if (s && s.k !== MZ.k) { mzZapamietaj(); s.k = MZ.k; } return mzRys(); }
+  if (b.id === 'mzgr') { const i = MZ_GR.findIndex(g => g[0] === MZ.w); MZ.w = MZ_GR[(i + 1) % MZ_GR.length][0];
+    const s = MZ.ks[MZ.sel]; if (s && s.t !== 'tekst') { mzZapamietaj(); s.w = MZ.w; } return mzRys(); }
+  if (b.id === 'mzusun') { if (MZ.ks[MZ.sel]) { mzZapamietaj(); MZ.ks.splice(MZ.sel, 1); MZ.sel = -1; } return mzRys(); }
+  if (b.id === 'mzcof') { if (MZ.hist.length) { MZ.ks = JSON.parse(MZ.hist.pop()); MZ.sel = -1; } return mzRys(); }
+  if (b.id === 'mzzap' && MZ.baza) return mzZapisz(b);
 });
 
 // ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
