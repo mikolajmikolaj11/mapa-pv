@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121707">
+<meta name="pv-wersja" content="2026121708">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -284,6 +284,11 @@
   .sk2{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
   .sk2 button{border:0;border-radius:12px;padding:12px 14px;font-weight:700;font-size:14px;background:#1e293b;color:#fff}
   .sk2 button.pri{background:#2563eb}.sk2 button:disabled{opacity:.4}.sk2 span{display:contents}.sk2 span[hidden]{display:none}
+  #mzstage{flex:1;display:flex;align-items:center;justify-content:center;margin:10px 0;min-height:0}
+  #mzcan{max-width:100%;max-height:100%;aspect-ratio:1;touch-action:none;border-radius:8px;background:#1e293b}
+  .mzt button{padding:10px 12px;display:flex;align-items:center;gap:4px}.mzt button.on{background:#2563eb}
+  .mzt .mzk{width:42px;height:42px;padding:0;border-radius:50%;background:var(--k);border:3px solid transparent}.mzt .mzk.on{background:var(--k);border-color:#fff}
+  .dmzb{grid-column:1/-1}.dmz{position:absolute;left:4px;top:4px;background:rgba(15,23,42,.75);color:#fff;font-size:10px;font-weight:700;border-radius:6px;padding:1px 5px}
   #klienci{top:8%;display:none;flex-direction:column;background:var(--mist)}
   #klienci.open{display:flex}
   #klienci header{background:var(--paper);border-radius:26px 26px 0 0}
@@ -722,6 +727,16 @@
   </div>
 </div>
 
+<div id="mz" class="skan" hidden>
+  <div class="sk1"><b>Zdjęcie z góry</b><span id="mzinfo"></span><button type="button" id="mzx" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></div>
+  <div id="mzstage"><canvas id="mzcan" width="1000" height="1000"></canvas></div>
+  <div class="sk2 mzt">
+    <button type="button" data-mzn="strzalka">Strzałka</button><button type="button" data-mzn="tekst">Tekst</button><button type="button" data-mzn="kolo">Kółko</button><button type="button" data-mzn="prost">Prostokąt</button>
+    <button type="button" class="mzk" data-mzk="#ef4444" aria-label="Czerwony" style="--k:#ef4444"></button><button type="button" class="mzk" data-mzk="#facc15" aria-label="Żółty" style="--k:#facc15"></button>
+    <button type="button" id="mzcof" disabled><svg class="ic"><use href="#i-undo"/></svg>Cofnij</button><button type="button" class="pri" id="mzzap" disabled>Zapisz</button>
+  </div>
+</div>
+
 <div id="klienci" class="sheet">
   <header><div class="grab"></div><b>Klienci</b><small id="klsub">Tylko Twoi klienci</small>
     <button class="x" id="klienciclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
@@ -794,6 +809,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121707"></script>
+<script src="app.js?v=2026121708"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121707';
+const WERSJA_APP = '2026121708';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -2200,7 +2200,7 @@ function dokSync() { if (!dokSyncing) dokSyncing = dokSyncRaz().finally(() => { 
 async function dokSyncRaz() {
   if (!ME) return; const q = await dokQAll(); let zm = false;
   for (const x of q) {
-    const ext = x.typ === 'pdf' ? '.pdf' : '.jpg', path = dokPath(x.pin, x.id, ext), mp = x.m ? dokPath(x.pin, x.id, '_m.jpg') : null;
+    const ext = x.typ === 'pdf' ? '.pdf' : x.mapa ? '_mapa.jpg' : '.jpg', path = dokPath(x.pin, x.id, ext), mp = x.m ? dokPath(x.pin, x.id, '_m.jpg') : null;
     try {
       const up = async (p, b, t) => { const r = await sb.storage.from('umowy').upload(p, b, { contentType: t, upsert: false });
         if (r.error && !/exist|duplicate/i.test(r.error.message || '')) throw r.error; };
@@ -2216,8 +2216,8 @@ async function dokSyncRaz() {
   if (zm && cur && DOK.pin === cur.id) dokLoad(cur, true);
 }
 addEventListener('online', () => dokSync());
-async function dokDodaj(p, typ, b, m, strony) {
-  const x = { id: uuid(), u: ME.id, pin: p.id, typ, b, m, strony };
+async function dokDodaj(p, typ, b, m, strony, mapa) {
+  const x = { id: uuid(), u: ME.id, pin: p.id, typ, b, m, strony, mapa: !!mapa };
   await dokQ('readwrite', s => s.put(x)); renderDok(p, true); await dokSync(); renderDok(p, true);
 }
 // --- lista przy domu
@@ -2238,12 +2238,14 @@ async function renderDok(p, bezPobierania) {
   const q = (await dokQAll()).filter(x => x.pin === p.id); if (cur !== p) return;
   const tile = (d, src, czeka) => `<div class="dt${czeka ? ' wait' : ''}" data-dok="${esc(d.id)}">` +
     (d.typ === 'pdf' ? `<div class="dpdf">PDF<small>${d.strony ? d.strony + ' str.' : ''}</small></div>` : src ? `<img src="${esc(src)}" alt="">` : '<div class="dpdf">…</div>') +
+    (d.mapa || /_mapa\.jpg$/.test(d.sciezka || '') ? '<span class="dmz">z góry</span>' : '') +
     (czeka ? '<span class="dq">czeka</span>' : d.user_id && d.user_id !== ME.id ? '' : `<button class="dx" data-dokx="${esc(d.id)}" aria-label="Usuń">${ic('close')}</button>`) + '</div>';
   q.forEach(x => { if (x.m && !x._u) x._u = URL.createObjectURL(x.m); });
   const all = DOK.list.map(d => tile(d, d.miniatura && DOK.urls[d.miniatura])).concat(q.map(x => tile(x, x._u, 1)));
   box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}</small></div>` +
     (all.length ? `<div class="dg">${all.join('')}</div>` : '') +
-    `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button></div>` +
+    `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button>` +
+    `<button type="button" id="dokmzbtn" class="dmzb">${ic('map')}Zdjęcie z góry</button></div>` +
     `<button type="button" class="dsend" id="doksendbtn">${ic('ext')}Wyślij do biura</button><div id="dokwys"></div>`;
 }
 $('dokfoto').addEventListener('change', async e => {
@@ -2260,6 +2262,7 @@ $('dok').addEventListener('click', async e => {
   const p = cur; if (!p) return;
   if (e.target.closest('#dokfotobtn')) return $('dokfoto').click();
   if (e.target.closest('#dokskanbtn')) return skanOtworz(p);
+  if (e.target.closest('#dokmzbtn')) return mzOtworz(p);
   if (e.target.closest('#doksendbtn')) return dokWysForm(p);
   if (e.target.closest('#dokprep')) return dokPrzygotuj(p);
   if (e.target.closest('#dokshare')) return dokUdostepnij(p);
@@ -2320,10 +2323,11 @@ async function dokPrzygotuj(p) {
   zap(); const btn = $('dokprep'); btn.disabled = true; btn.textContent = 'Pobieram pliki…'; $('dokawar').innerHTML = '';
   try {
     const q = (await dokQAll()).filter(x => x.pin === p.id), zdj = [], dok = [];
-    const dodaj = async (typ, blob) => { if (typ === 'pdf') dok.push(...pdfStrony(new Uint8Array(await blob.arrayBuffer())));
-      else { const u8 = new Uint8Array(await blob.arrayBuffer()), j = jpegInfo(u8); if (j) zdj.push({ b: blob, w: j.w, h: j.h }); } };
-    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error; await dodaj(d.typ, r.data); }
-    for (const x of q) await dodaj(x.typ, x.b);
+    const dodaj = async (typ, blob, mapa) => { if (typ === 'pdf') dok.push(...pdfStrony(new Uint8Array(await blob.arrayBuffer())));
+      else { const u8 = new Uint8Array(await blob.arrayBuffer()), j = jpegInfo(u8); if (j) zdj.push({ b: blob, w: j.w, h: j.h, mapa }); } };
+    for (const d of DOK.list) { const r = await sb.storage.from('umowy').download(d.sciezka); if (r.error) throw r.error; await dodaj(d.typ, r.data, /_mapa\.jpg$/.test(d.sciezka)); }
+    for (const x of q) await dodaj(x.typ, x.b, x.mapa);
+    zdj.sort((a, b) => (b.mapa ? 1 : 0) - (a.mapa ? 1 : 0));   // zdjęcie z góry = pierwsza strona „Zdjecia …pdf” (stabilne sortowanie)
     if (!zdj.length && !dok.length) { btn.disabled = false; btn.textContent = '1. Przygotuj pliki'; return msg('Brak plików do wysłania – dodaj zdjęcia albo skan.', 3500); }
     btn.textContent = 'Składam PDF…';
     const kto = asciiNazwa(p.klient_nazwisko || clientName(p) || 'klient');
@@ -2467,6 +2471,74 @@ async function skanPdf(strony) {   // PDF 1.4 z obrazami JPEG (DCTDecode) – st
   add(`trailer\n<< /Size ${n} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
   return new Blob(parts, { type: 'application/pdf' });
 }
+
+// --- zdjęcie z góry (17.12): wycinek ortofotomapy GUGiK 80 × 80 m wokół domu + rysowanie (strzałka, tekst, kółko, prostokąt).
+// WMS GUGiK odsyła nagłówek CORS (Access-Control-Allow-Origin), więc kanwa nie jest „skażona” i da się zapisać JPEG.
+// Zapis jak zwykłe zdjęcie (typ 'zdjecie', plik {uuid}_mapa.jpg – bez zmiany bazy); w „Zdjecia <Nazwisko>.pdf” idzie jako pierwsza strona.
+const MZ_M = 80, MZ_PX = 1000, MZ_KOL = ['#ef4444', '#facc15'];
+const MZ_WMS = r => `https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMS/${r}Resolution?SERVICE=WMS&REQUEST=GetMap&VERSION=1.1.1&LAYERS=Raster&STYLES=&SRS=EPSG:2180&FORMAT=image/jpeg&WIDTH=${MZ_PX}&HEIGHT=${MZ_PX}`;
+const MZ = { p: null, baza: null, ks: [], n: 'strzalka', k: MZ_KOL[0], akt: null };
+function mzPusty(img) {   // obraz jednolity (biały/czarny/jedna barwa) = brak zdjęcia w tym miejscu, nigdy jako dane (Z2)
+  const c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(img, 0, 0, 32, 32);
+  const d = x.getImageData(0, 0, 32, 32).data; let s = 0, s2 = 0; for (let i = 0; i < d.length; i += 4) { const v = d[i] + d[i + 1] + d[i + 2]; s += v; s2 += v * v; }
+  const n = d.length / 4, m = s / n; return Math.sqrt(Math.max(0, s2 / n - m * m)) < 6;
+}
+function mzObraz(url) { return new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous';
+  const t = setTimeout(() => { i.src = ''; no(new Error('czas minął')); }, 25000);
+  i.onload = () => { clearTimeout(t); ok(i); }; i.onerror = () => { clearTimeout(t); no(new Error('brak obrazu')); }; i.src = url; }); }
+async function mzOtworz(p) {
+  if (!p || p.lat == null) return; if (!navigator.onLine) return msg('Zdjęcie z góry wymaga internetu – zrób je, gdy wróci zasięg.', 4000);
+  MZ.p = p; MZ.ks = []; MZ.akt = null; MZ.baza = null; $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
+  const c = crs.projection.project(L.latLng(p.lat, p.lon)), h = MZ_M / 2, bb = `&BBOX=${(c.x - h).toFixed(2)},${(c.y - h).toFixed(2)},${(c.x + h).toFixed(2)},${(c.y + h).toFixed(2)}`;
+  let img = null;
+  // HighResolution tam, gdzie GUGiK ma zdjęcia 5–10 cm; poza tym odsyła BIAŁY obraz -> sprawdzamy treść i bierzemy Standard
+  for (const r of ['High', 'Standard']) { try { const i = await mzObraz(MZ_WMS(r) + bb); if (!mzPusty(i)) { img = i; break; } } catch (e) {} }
+  if (MZ.p !== p || $('mz').hidden) return;
+  if (!img) { $('mz').hidden = true; return msg('Brak ortofotomapy dla tego miejsca albo serwer GUGiK nie odpowiada – spróbuj za chwilę.', 4500); }
+  const k = document.createElement('canvas'); k.width = k.height = MZ_PX; const x = k.getContext('2d'); x.drawImage(img, 0, 0, MZ_PX, MZ_PX);
+  try { k.getContext('2d').getImageData(0, 0, 1, 1); } catch (e) { $('mz').hidden = true; zapiszBlad('zdjęcie z góry – CORS', e.message || String(e)); return msg('Serwer mapy nie pozwala zapisać obrazu.', 4000); }
+  const s = MZ_PX / 2; x.lineWidth = 4; x.strokeStyle = '#fff'; x.fillStyle = '#ef4444';   // pinezka na środku
+  x.beginPath(); x.arc(s, s, 11, 0, 7); x.fill(); x.stroke();
+  const m20 = 20 * MZ_PX / MZ_M, y0 = MZ_PX - 58;   // podziałka 20 m i podpis
+  x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, y0, MZ_PX, 58); x.fillStyle = '#fff'; x.fillRect(20, y0 + 14, m20, 8); x.font = '600 22px system-ui,sans-serif';
+  x.fillText('20 m', 30 + m20, y0 + 26); const adr = [clientName(p), pelnyAdres(p) || title(p)].filter(Boolean).join(' · ');
+  x.font = '500 20px system-ui,sans-serif'; x.textAlign = 'right'; x.fillText(adr.slice(0, 70), MZ_PX - 16, y0 + 24); x.font = '15px system-ui,sans-serif';
+  x.fillText('Ortofotomapa © GUGiK · N ↑ · ' + new Date().toLocaleDateString('pl-PL'), MZ_PX - 16, y0 + 47); x.textAlign = 'left';
+  MZ.baza = k; $('mzinfo').textContent = 'Rysuj palcem. Tekst: stuknij miejsce.'; mzRys();
+}
+function mzKsztalt(x, s) {
+  x.strokeStyle = x.fillStyle = s.k; x.lineWidth = 7; x.lineCap = x.lineJoin = 'round';
+  const [a, b] = s.a, [c, d] = s.b || s.a;
+  if (s.t === 'strzalka') { const u = Math.atan2(d - b, c - a), L = 34; x.beginPath(); x.moveTo(a, b); x.lineTo(c, d); x.stroke();
+    x.beginPath(); x.moveTo(c, d); x.lineTo(c - L * Math.cos(u - 0.45), d - L * Math.sin(u - 0.45)); x.lineTo(c - L * Math.cos(u + 0.45), d - L * Math.sin(u + 0.45)); x.closePath(); x.fill(); }
+  else if (s.t === 'kolo') { x.beginPath(); x.ellipse((a + c) / 2, (b + d) / 2, Math.abs(c - a) / 2 + 1, Math.abs(d - b) / 2 + 1, 0, 0, 7); x.stroke(); }
+  else if (s.t === 'prost') x.strokeRect(Math.min(a, c), Math.min(b, d), Math.abs(c - a), Math.abs(d - b));
+  else if (s.t === 'tekst') { x.font = '700 40px system-ui,sans-serif'; x.lineWidth = 8; x.strokeStyle = s.k === MZ_KOL[1] ? '#000' : '#fff'; x.strokeText(s.s, a, b); x.fillText(s.s, a, b); }
+}
+function mzRys() { const c = $('mzcan'); if (!MZ.baza) return; if (c.width !== MZ_PX) c.width = c.height = MZ_PX;
+  const x = c.getContext('2d'); x.drawImage(MZ.baza, 0, 0); MZ.ks.concat(MZ.akt ? [MZ.akt] : []).forEach(s => mzKsztalt(x, s));
+  $('mzcof').disabled = !MZ.ks.length; $('mzzap').disabled = false; }
+function mzNarz() { document.querySelectorAll('#mz [data-mzn]').forEach(b => b.classList.toggle('on', b.dataset.mzn === MZ.n));
+  document.querySelectorAll('#mz [data-mzk]').forEach(b => b.classList.toggle('on', b.dataset.mzk === MZ.k)); $('mzcof').disabled = !MZ.ks.length; $('mzzap').disabled = !MZ.baza; }
+(() => {
+  const c = $('mzcan'), pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * MZ_PX / r.width, (e.clientY - r.top) * MZ_PX / r.height]; };
+  c.addEventListener('pointerdown', e => { if (!MZ.baza) return; e.preventDefault();
+    if (MZ.n === 'tekst') { const a = pt(e), s = (prompt('Tekst na zdjęciu:') || '').trim().slice(0, 40); if (s) { MZ.ks.push({ t: 'tekst', k: MZ.k, a, s }); mzRys(); } return; }
+    c.setPointerCapture(e.pointerId); MZ.akt = { t: MZ.n, k: MZ.k, a: pt(e), b: pt(e) }; });
+  c.addEventListener('pointermove', e => { if (!MZ.akt) return; MZ.akt.b = pt(e); mzRys(); });
+  const kon = () => { const s = MZ.akt; MZ.akt = null; if (s && Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]) > 12) MZ.ks.push(s); mzRys(); };
+  c.addEventListener('pointerup', kon); c.addEventListener('pointercancel', () => { MZ.akt = null; mzRys(); });
+})();
+$('mz').addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'mzx') { if (!MZ.ks.length || confirm('Zamknąć bez zapisu?')) { $('mz').hidden = true; MZ.baza = null; } return; }
+  if (b.dataset.mzn) { MZ.n = b.dataset.mzn; return mzNarz(); }
+  if (b.dataset.mzk) { MZ.k = b.dataset.mzk; return mzNarz(); }
+  if (b.id === 'mzcof') { MZ.ks.pop(); return mzRys(); }
+  if (b.id === 'mzzap' && MZ.baza) { b.disabled = true; try { mzRys(); const c = $('mzcan'), bl = await dokJpeg(c, 0.8), m = await dokBlob(dokSkala(c, DOK_MIN), 0.6), p = MZ.p;
+      $('mz').hidden = true; MZ.baza = null; await dokDodaj(p, 'zdjecie', bl, m, null, true); msg(`Zapisano zdjęcie z góry (${Math.round(bl.size / 1024)} kB)`, 2500); }
+    catch (er) { zapiszBlad('zdjęcie z góry – zapis', er.message || String(er)); msg('Nie udało się zapisać: ' + (er.message || er), 4000); } finally { b.disabled = false; } }
+});
 
 // ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
 let kTab = 'klienci';
