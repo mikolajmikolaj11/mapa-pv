@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121601">
+<meta name="pv-wersja" content="2026121701">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -52,6 +52,11 @@
   @media (pointer:coarse){.leaflet-control-zoom{display:none}}
   .leaflet-control-attribution{font-size:10px;background:rgba(255,255,255,.6)!important;border-radius:8px 0 0 0}
   .leaflet-bottom.leaflet-left{margin-bottom:var(--bot)}
+  .mpow i{position:absolute;left:-4px;top:-4px;width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 1.6px #111827,0 0 3px rgba(0,0,0,.5)}
+  .mpow.k2 i{left:-5px;top:-5px;width:10px;height:10px}
+  .mpow span{position:absolute;left:7px;top:0;transform:translateY(-50%);white-space:nowrap;font-size:11.5px;font-weight:600;color:#111827;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;pointer-events:none}
+  .mpow.k2 span{left:8px;font-size:13px;font-weight:800}
+  .mpow.bez span{display:none}
   .wojlbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font-size:12px;font-weight:700;letter-spacing:.02em;color:#111827;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff;pointer-events:none}
 
   #addhint{position:fixed;top:calc(72px + var(--top));left:50%;transform:translateX(-50%);z-index:1004;background:#9333ea;color:#fff;padding:10px 16px;border-radius:999px;font-size:14px;font-weight:650;display:none;box-shadow:var(--sh);text-align:center;white-space:nowrap}
@@ -245,6 +250,53 @@
   .pill.z{background:var(--mist);color:#a3acb9;font-weight:600}
 
   /* grafik */
+  /* Moja sprzedaż (17.12.2026) */
+  #moje{top:8%;display:none;flex-direction:column;background:var(--mist)}
+  #moje.open{display:flex}
+  #moje header{background:var(--paper);border-radius:26px 26px 0 0}
+  #mojebody{margin:0;padding:8px 10px calc(16px + var(--bot));overflow:auto;flex:1}
+  .mk{background:#fff;border-radius:18px;padding:14px;margin-bottom:8px}
+  .mk h3{margin:0 0 8px;font-size:13px;font-weight:700;color:var(--mut)}
+  .mhero .mm{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:var(--mut)}
+  .mhero .mm button{border:0;background:var(--mist);border-radius:50%;width:34px;height:34px;display:grid;place-items:center}
+  .mhero .mm button:disabled{opacity:.3}
+  .mhero .big{display:flex;align-items:baseline;gap:10px;margin-top:6px}
+  .mhero .big b{font-size:44px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1}
+  .mhero .big span{font-size:16px;font-weight:650}
+  .mhero .zl{font-size:20px;font-weight:750;margin-top:4px;font-variant-numeric:tabular-nums}
+  .mhero .vs{font-size:13px;color:var(--mut);margin-top:6px}
+  .mhero .vs .up{color:#15803d;font-weight:700}.mhero .vs .dn{color:#b45309;font-weight:700}
+  .mbar{margin-top:12px}
+  .mbar .l{display:flex;justify-content:space-between;font-size:13px;font-weight:650;margin-bottom:5px}
+  .mbar .l small{color:var(--mut);font-weight:600}
+  .mbar .t{height:12px;border-radius:999px;background:var(--mist);overflow:hidden}
+  .mbar .t i{display:block;height:100%;border-radius:999px;background:var(--ink)}
+  .mbar.ok .t i{background:#16a34a}
+  .mmot{margin-top:10px;font-size:14px;font-weight:650;line-height:1.35}
+  .mmot.ok{color:#15803d}
+  .madd{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;border:0;background:var(--ink);color:#fff;border-radius:18px;padding:15px;font-weight:700;font-size:16px;margin-bottom:8px}
+  .mprod{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:14px;border-top:1px solid var(--mist)}
+  .mprod:first-of-type{border-top:0}
+  .mprod span{flex:1}.mprod b{font-variant-numeric:tabular-nums}.mprod small{color:var(--mut);min-width:88px;text-align:right;font-variant-numeric:tabular-nums}
+  .mchart svg{display:block;width:100%;height:auto;touch-action:manipulation}
+  .mchart .cap{font-size:12px;color:var(--mut);margin-top:6px}
+  .mrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--mist);cursor:pointer}
+  .mrow:first-of-type{border-top:0}
+  .mrow .d{flex:none;width:44px;text-align:center;font-size:12px;color:var(--mut)}
+  .mrow .d b{display:block;font-size:18px;color:var(--ink);font-variant-numeric:tabular-nums}
+  .mrow .c{flex:1;min-width:0;font-size:14px}
+  .mrow .c small{display:block;color:var(--mut);font-size:12px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mrow .v{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .mrow.wait .c:after{content:"czeka na internet";display:inline-block;margin-top:4px;font-size:11px;font-weight:700;color:#b45309}
+  .mempty{color:var(--mut);font-size:14px;padding:4px 0}
+  .mform .seg{grid-template-columns:1fr 1fr}
+  .mform select{width:100%;border:1.5px solid var(--line);border-radius:14px;padding:12px;font:inherit;font-size:16px;background:#fff;color:var(--ink)}
+  .mform .r{display:flex;gap:8px;margin-top:4px}
+  .mform .r button{flex:1;border:0;border-radius:16px;padding:14px;font-weight:700;font-size:15px;background:var(--mist)}
+  .mform .r button.p{background:var(--ink);color:#fff}
+  .mform .del{margin-top:10px}
+  .mcel{display:flex;gap:8px}.mcel .fld{flex:1;margin-bottom:8px}
+  .mlink{border:0;background:transparent;color:#0369a1;font-weight:650;font-size:14px;padding:6px 0}
   #grafik,#track{top:10%;display:none;flex-direction:column;background:var(--mist)}
   #grafik.open,#track.open{display:flex}
   #grafik header,#track header{background:var(--paper);border-radius:26px 26px 0 0}
@@ -483,6 +535,7 @@
   <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 5h16l-6 7.5V19l-4 1.5v-8z"/></symbol>
   <symbol id="i-next" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h8.5a3.5 3.5 0 0 0 0-7h-9a3.5 3.5 0 0 1 0-7H16"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-4M12 16V7M17 16v-7"/></symbol>
   <symbol id="i-cal" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4M8 14h2M14 14h2M8 17h2"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5"/><path d="M9.5 20v-5h5v5"/><path d="M17 2.5v1.5M20.5 4l-1 1M14 4l1 1"/></symbol>
 </svg>
@@ -508,6 +561,7 @@
     <button class="act" data-deals="spotkanie"><svg class="ic"><use href="#i-meet"/></svg>Spotkania umówione<span class="cnt" id="cnt_spotkanie"></span></button>
     <button class="act" data-deals="umowa"><svg class="ic"><use href="#i-deal"/></svg>Umowy<span class="cnt" id="cnt_umowa"></span></button>
     <button class="act" id="grafikbtn"><svg class="ic"><use href="#i-cal"/></svg>Grafik<span class="cnt" id="cnt_grafik"></span></button>
+    <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Moja sprzedaż</button>
     <button class="act only-team" data-deals="zespol"><svg class="ic"><use href="#i-users"/></svg>Wyniki zespołu</button>
   </div>
   <div class="grp">
@@ -591,6 +645,13 @@
   <ul id="grafikul"></ul>
 </div>
 
+<div id="moje" class="sheet">
+  <header><div class="grab"></div><b>Moja sprzedaż</b><small id="mojesub">Widzisz ją tylko Ty</small>
+    <button class="x" id="mojeclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+  </header>
+  <div id="mojebody"></div>
+</div>
+
 <div id="track" class="sheet">
   <header><div class="grab"></div><b>Śledzenie zespołu</b><small id="tracksub">Pozycje wysyłane z otwartej aplikacji</small>
     <button class="x" id="trackclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
@@ -647,6 +708,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121601"></script>
+<script src="app.js?v=2026121701"></script>
 </body>
 </html>
