@@ -2445,7 +2445,10 @@ function skanCvWykryj(cv, img) {   // czworokąty z krawędzi (kilka progów Can
   } finally { src.delete(); g.delete(); e.delete(); k.delete(); }
   const dobre = kand.filter(q => q.w >= 0.8);
   const naj = dobre.length ? dobre.reduce((x, y) => y.a > x.a ? y : x) : kand.filter(q => q.w >= 0.5).reduce((x, y) => !x || y.w > x.w ? y : x, null);
-  if (!naj) return null; const f = (img.naturalWidth || img.width) / W; return naj.pts.map(([x, y]) => [x * f, y * f]);
+  if (!naj) return null; const f = (img.naturalWidth || img.width) / W;
+  // kontur z pogrubionych krawędzi leży kilka px NA ZEWNĄTRZ kartki (ciemny pasek stołu na brzegu wyniku) – 0,6% do środka
+  const sx = naj.pts.reduce((a, p) => a + p[0], 0) / 4, sy = naj.pts.reduce((a, p) => a + p[1], 0) / 4;
+  return naj.pts.map(([x, y]) => [(x + (sx - x) * 0.012) * f, (y + (sy - y) * 0.012) * f]);
 }
 function skanWykryj(img) {   // zapasowo (bez OpenCV): jasna kartka na ciemniejszym tle: próg Otsu, największy jasny obszar, skrajne punkty
   const c = dokSkala(img, 240), w = c.width, h = c.height, d = c.getContext('2d').getImageData(0, 0, w, h).data, g = new Uint8Array(w * h), hist = new Array(256).fill(0);
