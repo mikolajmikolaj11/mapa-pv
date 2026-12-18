@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121716';
+const WERSJA_APP = '2026121717';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -3104,8 +3104,20 @@ function normalize(r) {
     id: r.id || ('d' + Math.round(lat * 1e5) + '_' + Math.round(lon * 1e5)),
     adres: r.adres || null, miejscowosc: r.miejscowosc || null, gmina: r.gmina || null, lat, lon,
     zrodlo: r.zrodlo || 'nowe', pewnosc: r.pewnosc || null, wynik: r.wynik != null && r.wynik !== '' ? Number(r.wynik) : null,
-    obszar: r.obszar || null
+    obszar: r.obszar || null,
+    kod_pocztowy: KOD_RE.test(String(r.kod_pocztowy || '').trim()) ? String(r.kod_pocztowy).trim() : null   // 18.12: jak wgraj_powiaty.py; zły kod = brak
   };
+}
+// Wstawianie pinezek z kodem pocztowym. Przed sql/25 (brak kolumny kod_pocztowy w bazie) – ponowienie tej samej porcji bez pola.
+const KOD_RE = /^[0-9]{2}-[0-9]{3}$/;
+let KOD_KOLUMNA = true;
+const bezKodu = rows => rows.map(({ kod_pocztowy, ...r }) => r);
+const bladKolumnyKodu = e => !!e && /kod_pocztowy/.test(String(e.message || '') + ' ' + String(e.details || '')) && /column|kolumn|schema/i.test(String(e.message || '') + ' ' + String(e.code || ''));
+async function wstawPiny(rows, select) {
+  const run = rs => { const q = sb.from('pins').upsert(KOD_KOLUMNA ? rs : bezKodu(rs), { onConflict: 'id', ignoreDuplicates: true }); return select ? q.select('id') : q; };
+  let r = await run(rows);
+  if (r.error && KOD_KOLUMNA && bladKolumnyKodu(r.error)) { KOD_KOLUMNA = false; r = await run(rows); }
+  return r;
 }
 $('importbtn').onclick = () => { if (isAdmin()) $('file').click(); };
 $('file').onchange = async e => {
@@ -3117,7 +3129,7 @@ $('file').onchange = async e => {
     if (!rows.length) { msg('W pliku nie ma pinezek.'); return; }
     let added = 0; msg('Importuję ' + rows.length + ' pinezek…', 0);
     for (let i = 0; i < rows.length; i += 500) {
-      const { data, error } = await sb.from('pins').upsert(rows.slice(i, i + 500), { onConflict: 'id', ignoreDuplicates: true }).select('id');
+      const { data, error } = await wstawPiny(rows.slice(i, i + 500), true);
       if (error) throw error; added += (data || []).length;
     }
     $('panel').classList.remove('open');
@@ -3150,10 +3162,10 @@ $('updfile').onchange = async e => {
       const { error } = await sb.from('pins').delete().in('id', toDelete.slice(i, i + 200)); if (error) throw error;
     }
     for (let i = 0; i < toAdd.length; i += 500) {
-      const { error } = await sb.from('pins').upsert(toAdd.slice(i, i + 500), { onConflict: 'id', ignoreDuplicates: true }); if (error) throw error;
+      const { error } = await wstawPiny(toAdd.slice(i, i + 500)); if (error) throw error;
     }
     await loadAll(); $('panel').classList.remove('open');
-    msg(`Gotowe (${areas.join(', ')}): usunięto ${toDelete.length} starych nieruszonych, dodano ${toAdd.length} nowych. Twoje statusy, oceny i ukryte pinezki zostały bez zmian.`, 8000);
+    msg(`Gotowe (${areas.join(', ')}): usunięto ${toDelete.length} starych nieruszonych, dodano ${toAdd.length} nowych${toAdd.length ? (KOD_KOLUMNA ? ` (z kodem pocztowym ${toAdd.filter(r => r.kod_pocztowy).length})` : ' (baza jeszcze bez kolumny kodu pocztowego – kody pominięte)') : ''}. Twoje statusy, oceny i ukryte pinezki zostały bez zmian.`, 8000);
   } catch (err) { msg('Aktualizacja nieudana: ' + (err.message || err), 6000); }
 };
 
