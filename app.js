@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121715';
+const WERSJA_APP = '2026121716';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -2405,8 +2405,8 @@ function skanCv() {   // leniwe ładowanie OpenCV.js; true albo false (brak siec
   return skanCvP;
 }
 const skanCvTeraz = ms => Promise.race([skanCv(), new Promise(r => setTimeout(() => r(false), ms))]).then(t => t && skanCvOk() ? window.cv : null);
-function skanOtworz(p) { Object.assign(SKAN, { p, strony: [], img: null, krok: 'wyb', prost: null, wynik: null }); $('skan').hidden = false; skanRys(); skanCv(); $('skanplik').click(); }
-function skanZamknij() { $('skan').hidden = true; Object.assign(SKAN, { img: null, strony: [], prost: null, wynik: null, krok: 'wyb' }); }
+function skanOtworz(p) { Object.assign(SKAN, { p, strony: [], img: null, krok: 'wyb', prost: null, wynik: null }); $('skan').hidden = false; skanRys(); skanCv(); skanZdjecie(); }
+function skanZamknij() { kamStop(); $('skan').hidden = true; Object.assign(SKAN, { img: null, strony: [], prost: null, wynik: null, krok: 'wyb' }); }
 function skanSzary(c) { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, g = new Float32Array(c.width * c.height);
   for (let i = 0; i < g.length; i++) g[i] = d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114; return g; }
 function skanOstrosc(img) {   // wariancja Laplasjanu na środku zdjęcia (1000 px) – mała = rozmyte
@@ -2543,7 +2543,7 @@ function skanRys() {   // widok skanera: wyb (lista stron) / rogi (4 rogi z lup�
   const k = SKAN.krok;
   $('skanile').textContent = SKAN.strony.length ? `Strony: ${SKAN.strony.length}` : 'Brak stron';
   $('skanpdf').disabled = !SKAN.strony.length; $('skanpdf').textContent = `Zapisz PDF (${SKAN.strony.length})`; $('skanpdf').hidden = k !== 'wyb';
-  $('skanwyb').hidden = k !== 'wyb'; $('skanokw').hidden = k !== 'rogi'; $('skanpodw').hidden = k !== 'podglad';
+  $('skanwyb').hidden = k !== 'wyb'; $('skanokw').hidden = k !== 'rogi'; $('skanpodw').hidden = k !== 'podglad'; $('skankamw').hidden = $('skankam').hidden = k !== 'kamera';
   document.querySelectorAll('#skan [data-tryb]').forEach(b => b.classList.toggle('on', b.dataset.tryb === SKAN.tryb));
   $('skanstage').hidden = k !== 'rogi'; $('skanpodg').hidden = k !== 'podglad';
   if (k === 'podglad' && SKAN.wynik) { const c = $('skanpodgc'), w = SKAN.wynik; c.width = w.width; c.height = w.height; c.getContext('2d').drawImage(w, 0, 0); }
@@ -2595,7 +2595,10 @@ $('skanplik').addEventListener('change', async e => {
 $('skan').addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.id === 'skanx') { if (!SKAN.strony.length || confirm('Zamknąć skaner bez zapisu?')) skanZamknij(); return; }
-  if (b.id === 'skandodaj' || b.id === 'skanodrz') { SKAN.img = null; SKAN.krok = 'wyb'; skanRys(); return $('skanplik').click(); }
+  if (b.id === 'skandodaj' || b.id === 'skanodrz') { SKAN.img = null; SKAN.krok = 'wyb'; skanRys(); return skanZdjecie(); }
+  if (b.id === 'skangal') { kamStop(); SKAN.krok = 'wyb'; skanRys(); return $('skanplik').click(); }
+  if (b.id === 'skanspust') return kamZrob();
+  if (b.id === 'skanauto') { KAM.auto = !KAM.auto; try { localStorage.setItem('pv_skan_auto', KAM.auto ? '1' : '0'); } catch (er) {} KAM.stab = 0; return kamPrzyciski(); }
   if (b.id === 'skanok') { b.disabled = true; try { await skanPodglad(); } catch (er) { zapiszBlad('skaner – prostowanie', er.message || String(er)); msg('Nie udało się wyprostować strony: ' + (er.message || er), 4000); } finally { b.disabled = false; } return; }
   if (b.dataset.tryb) { SKAN.tryb = b.dataset.tryb; if (SKAN.prost) { SKAN.wynik = skanFiltr(SKAN.prost, SKAN.tryb); } return skanRys(); }
   if (b.id === 'skanwroc') { SKAN.krok = 'rogi'; SKAN.wynik = null; return skanRys(); }
@@ -2606,6 +2609,73 @@ $('skan').addEventListener('click', async e => {
       if (pdf.size > 10 * 1048576) return msg('PDF ma ponad 10 MB – zapisz mniej stron naraz.', 5000);
       if (p) await dokDodaj(p, 'pdf', pdf, null, n); msg(`Zapisano PDF (${n} str., ${Math.round(pdf.size / 1024)} kB)`, 3000); } finally { b.disabled = false; } }
 });
+// ---------- Skaner: podgląd z kamery na żywo (18.12.2026, punkt 4) ----------
+// Tylny aparat w najwyższej rozdzielczości, co 0,2 s klatka 640 px -> wykrycie kartki (OpenCV albo zapasowe) -> obrys na
+// podglądzie. Auto-zdjęcie, gdy obrys przez KAM_N kolejnych klatek rusza się o mniej niż 2% przekątnej, kartka zajmuje
+// co najmniej 20% kadru, a klatka jest ostra. Zdjęcie: ImageCapture.takePhoto (pełna rozdzielczość aparatu), a bez niego
+// klatka filmu w jego rozdzielczości. Dalej jak dotąd: rogi (już wykryte), podgląd, filtr. Bez kamery (brak zgody, stara
+// przeglądarka) – jak dotąd aparat/galeria przez okno wyboru pliku. Kamera gaśnie przy wyjściu z kroku i przy zgaszeniu ekranu.
+const KAM_N = 6, KAM_RUCH = 0.02, KAM_POLE = 0.2;
+const KAM = { s: null, t: 0, poprz: null, stab: 0, auto: (() => { try { return localStorage.getItem('pv_skan_auto') !== '0'; } catch (e) { return true; } })(), bierze: false, odmowa: false };
+const kamMoze = () => !KAM.odmowa && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+async function skanZdjecie() {   // kamera na żywo, a gdy się nie da – okno wyboru pliku (aparat / galeria)
+  if (!kamMoze()) return $('skanplik').click();
+  if (await kamStart()) return;
+  KAM.odmowa = true; SKAN.krok = 'wyb'; skanRys();
+  $('skaninfo').textContent = 'Brak dostępu do kamery w aplikacji – stuknij „Zrób zdjęcie strony”, otworzy się zwykły aparat.';
+}
+async function kamStart() {
+  try { KAM.s = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } } }); }
+  catch (e) { KAM.s = null; return false; }
+  if ($('skan').hidden) { kamStop(); return false; }
+  const v = $('skanvid'); v.muted = true; v.setAttribute('playsinline', ''); v.srcObject = KAM.s; try { await v.play(); } catch (e) {}
+  Object.assign(KAM, { poprz: null, stab: 0, bierze: false }); SKAN.krok = 'kamera'; SKAN.img = null; skanRys(); kamPrzyciski(); skanCv();
+  $('skaninfo').textContent = 'Skieruj telefon na kartkę – cała kartka w kadrze.'; $('skaninfo').classList.remove('zle'); kamPetla(); return true;
+}
+function kamStop() { clearTimeout(KAM.t); KAM.t = 0; if (KAM.s) { KAM.s.getTracks().forEach(t => t.stop()); KAM.s = null; } const v = $('skanvid'); if (v) v.srcObject = null; }
+function kamPrzyciski() { $('skanauto').textContent = KAM.auto ? 'Auto-zdjęcie: wł.' : 'Auto-zdjęcie: wył.'; $('skanauto').classList.toggle('on', KAM.auto); }
+function kamPetla() {
+  clearTimeout(KAM.t); KAM.t = 0; if (!KAM.s || SKAN.krok !== 'kamera' || KAM.bierze) return;
+  const v = $('skanvid'), W = v.videoWidth, H = v.videoHeight;
+  if (W && H) {
+    const c = dokSkala(v, 640, W, H); let q = null;
+    try { q = skanCvOk() ? skanCvWykryj(window.cv, c) : (w => w.pewne ? w.rogi : null)(skanWykryj(c)); } catch (e) { q = null; }
+    kamRysuj(q, c.width, c.height);
+    const d = Math.hypot(c.width, c.height), pole = q ? Math.abs(q.reduce((a, p, i) => { const n = q[(i + 1) % 4]; return a + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2 / (c.width * c.height) : 0;
+    const ruch = q && KAM.poprz ? Math.max(...q.map((p, i) => Math.hypot(p[0] - KAM.poprz[i][0], p[1] - KAM.poprz[i][1]))) / d : 1;
+    KAM.poprz = q; KAM.stab = q && pole >= KAM_POLE && ruch < KAM_RUCH ? KAM.stab + 1 : 0;
+    const ostre = !q || skanOstrosc(c) >= SKAN_OSTR;
+    $('skaninfo').classList.toggle('zle', !!q && !ostre);
+    $('skaninfo').textContent = !q ? 'Szukam kartki… cała kartka w kadrze, najlepiej na ciemniejszym tle.'
+      : pole < KAM_POLE ? 'Podejdź bliżej – kartka jest za mała.'
+      : !ostre ? 'Nieostro – przytrzymaj telefon nieruchomo.'
+      : KAM.auto ? (KAM.stab >= KAM_N ? 'Robię zdjęcie…' : 'Trzymaj nieruchomo…') : 'Kartka wykryta – stuknij „Zrób zdjęcie”.';
+    if (KAM.auto && ostre && KAM.stab >= KAM_N) { kamZrob(); return; }
+  }
+  KAM.t = setTimeout(kamPetla, 200);
+}
+function kamRysuj(q, w, h) {   // obrys na przezroczystej kanwie nad filmem (te same proporcje, object-fit: contain)
+  const o = $('skanobrys'); if (o.width !== w || o.height !== h) { o.width = w; o.height = h; }
+  const x = o.getContext('2d'); x.clearRect(0, 0, w, h); if (!q) return;
+  const gotowe = KAM.stab >= 2; x.fillStyle = gotowe ? 'rgba(34,197,94,.22)' : 'rgba(56,189,248,.18)'; x.strokeStyle = gotowe ? '#22c55e' : '#38bdf8'; x.lineWidth = 3;
+  x.beginPath(); q.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); x.fill(); x.stroke();
+  if (KAM.auto && gotowe) { x.fillStyle = '#22c55e'; x.fillRect(0, h - 6, w * Math.min(1, KAM.stab / KAM_N), 6); }   // pasek odliczania
+}
+async function kamZrob() {
+  if (KAM.bierze || !KAM.s) return; KAM.bierze = true; clearTimeout(KAM.t); $('skanspust').disabled = true; $('skaninfo').textContent = 'Robię zdjęcie…';
+  let img = null;
+  try {
+    const tr = KAM.s.getVideoTracks()[0];
+    if (window.ImageCapture && tr) try { img = await dokImg(await new ImageCapture(tr).takePhoto()); } catch (e) { img = null; }
+    if (!img) { const v = $('skanvid'), c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight;
+      c.getContext('2d').drawImage(v, 0, 0); img = await dokImg(await dokBlob(c, 0.95)); }
+  } catch (e) { zapiszBlad('skaner – kamera', e.message || String(e)); }
+  finally { kamStop(); KAM.bierze = false; $('skanspust').disabled = false; }
+  if (!img) { SKAN.krok = 'wyb'; skanRys(); return msg('Nie udało się zrobić zdjęcia – użyj „Z aparatu / galerii”.', 4000); }
+  try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+  await skanWczytaj(img);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && KAM.s) { kamStop(); if (SKAN.krok === 'kamera') { SKAN.krok = 'wyb'; skanRys(); } } });
 function jpegInfo(u8) { for (let i = 2; i < u8.length - 9;) { if (u8[i] !== 0xFF) { i++; continue; } const m = u8[i + 1];
   if (m >= 0xC0 && m <= 0xC3) return { h: (u8[i + 5] << 8) | u8[i + 6], w: (u8[i + 7] << 8) | u8[i + 8], nc: u8[i + 9] };
   i += 2 + ((u8[i + 2] << 8) | u8[i + 3]); } return null; }

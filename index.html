@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026121715">
+<meta name="pv-wersja" content="2026121716">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -283,6 +283,8 @@
   .skinfo{color:#cbd5e1;font-size:13px;text-align:center;margin:8px 0}
   .skinfo.zle{color:#fca5a5;font-weight:700}
   #skanlupa{position:absolute;width:120px;height:120px;border-radius:50%;border:3px solid #fff;box-shadow:0 4px 16px rgba(0,0,0,.5);pointer-events:none;z-index:2}#skanlupa[hidden]{display:none}
+  #skankam{position:relative;flex:1;margin:10px 0;min-height:0;background:#000;border-radius:10px;overflow:hidden}#skankam[hidden]{display:none}
+  #skanvid,#skanobrys{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
   #skanpodg{flex:1;display:flex;align-items:center;justify-content:center;margin:10px 0;min-height:0;overflow:auto}#skanpodg[hidden]{display:none}
   #skanpodgc{max-width:100%;max-height:100%;background:#fff;box-shadow:0 2px 12px rgba(0,0,0,.5)}
   .sk2 button.on{background:#2563eb}
@@ -741,10 +743,12 @@
 <div id="skan" class="skan" hidden>
   <div class="sk1"><b>Skaner dokumentu</b><span id="skanile"></span><button type="button" id="skanx" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></div>
   <div id="skanstage" hidden><canvas id="skancan"></canvas><i class="sr" data-r="0"></i><i class="sr" data-r="1"></i><i class="sr" data-r="2"></i><i class="sr" data-r="3"></i><canvas id="skanlupa" hidden></canvas></div>
+  <div id="skankam" hidden><video id="skanvid" muted playsinline autoplay></video><canvas id="skanobrys"></canvas></div>
   <div id="skanpodg" hidden><canvas id="skanpodgc"></canvas></div>
   <div class="skinfo" id="skaninfo">Zrób zdjęcie kolejnej strony dokumentu – najlepiej na ciemnym tle, przy dobrym świetle.</div>
   <div class="sk2">
     <span id="skanwyb"><button type="button" id="skandodaj">Zrób zdjęcie strony</button></span>
+    <span id="skankamw" hidden><button type="button" id="skangal">Z aparatu / galerii</button><button type="button" id="skanauto">Auto-zdjęcie: wł.</button><button type="button" class="pri" id="skanspust">Zrób zdjęcie</button></span>
     <span id="skanokw" hidden><button type="button" id="skanodrz">Powtórz zdjęcie</button><button type="button" class="pri" id="skanok">Dalej – podgląd</button></span>
     <span id="skanpodw" hidden><button type="button" data-tryb="dok">Dokument</button><button type="button" data-tryb="kolor">Kolor wzmocniony</button><button type="button" data-tryb="orig">Oryginał</button>
       <button type="button" id="skanwroc">Popraw rogi</button><button type="button" class="pri" id="skanstr">Dodaj stronę</button></span>
@@ -837,6 +841,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026121715"></script>
+<script src="app.js?v=2026121716"></script>
 </body>
 </html>
