@@ -60,6 +60,39 @@
   #login button{width:100%;padding:12px;border:0;border-radius:10px;background:#15803d;color:#fff;font-weight:700;margin-top:6px}
   #main{display:none}
   .small{font-size:13px;color:var(--mut);background:none;border:0;text-decoration:underline;cursor:pointer;padding:0}
+  /* wybór partii (18.12): przycisk + panel z rozwijanymi działami → województwami → partiami */
+  .wyb{display:flex;align-items:center;gap:8px;max-width:100%;min-height:44px;padding:8px 12px;border:1px solid #d1d5db;border-radius:10px;background:#fff;font-size:15px;font-weight:600;cursor:pointer;text-align:left}
+  .wyb .wn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wyb .wp{color:var(--mut);font-weight:500;white-space:nowrap}
+  #menu{display:none;position:fixed;inset:0;z-index:8;background:var(--bg);overflow-y:auto;-webkit-overflow-scrolling:touch}
+  #menu.vis{display:block}
+  body.menu-vis{overflow:hidden}
+  .mw{max-width:700px;margin:0 auto;padding:10px 10px calc(24px + env(safe-area-inset-bottom))}
+  .mh{position:sticky;top:0;z-index:1;background:var(--bg);padding:4px 0 8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .mh h2{font-size:18px;margin:0;flex:1}
+  .mh .zam{border:0;border-radius:10px;background:#111827;color:#fff;font-weight:700;padding:11px 16px;font-size:15px;cursor:pointer}
+  .mh input{flex-basis:100%;padding:12px;border:1px solid #d1d5db;border-radius:10px;font-size:16px;background:#fff}
+  #drzewo details{background:#fff;border-radius:12px;margin:8px 0;box-shadow:0 1px 4px rgba(0,0,0,.06)}
+  #drzewo details details{background:#f9fafb;box-shadow:none;border:1px solid var(--line);margin:6px 8px}
+  #drzewo details details details{background:#fff;margin:6px 4px 8px}
+  #drzewo summary{list-style:none;cursor:pointer;padding:14px 12px;display:flex;align-items:center;gap:8px;min-height:52px;font-size:17px;font-weight:700;touch-action:manipulation}
+  #drzewo summary::-webkit-details-marker{display:none}
+  #drzewo summary::before{content:'▸';color:var(--mut);font-size:15px;width:14px;flex:none}
+  #drzewo details[open]>summary::before{content:'▾'}
+  #drzewo details details summary{font-size:16px;padding:12px 10px;min-height:48px}
+  #drzewo details details details summary{font-size:14px;font-weight:600;color:var(--mut);min-height:44px}
+  #drzewo summary .t{flex:1}
+  #drzewo summary .c{font-size:12px;font-weight:500;color:var(--mut);text-align:right}
+  #drzewo summary .c b{color:#15803d}
+  .pt{display:block;width:calc(100% - 16px);margin:6px 8px;padding:11px 12px;min-height:52px;border:1px solid var(--line);border-radius:10px;background:#fff;text-align:left;cursor:pointer;font-size:15px;touch-action:manipulation}
+  .pt.biez{border:2px solid #15803d;background:#f0fdf4}
+  .pt .pl{display:flex;justify-content:space-between;gap:8px;font-weight:600}
+  .pt .pl .pr{color:var(--mut);font-weight:500;white-space:nowrap}
+  .pt .pl .pr.w{color:#b45309}
+  .pt small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-all}
+  .pt .pbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:6px}
+  .pt .pbar i{display:block;height:100%;background:#16a34a}
+  .pusto{color:var(--mut);font-size:14px;padding:16px 4px}
   @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw,.btns .aX{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}.pb{font-size:13px;padding:11px 2px}.pb small{display:none}}
 </style>
 </head>
@@ -77,8 +110,7 @@
     <header>
       <h1 id="tytul">Ocena domów</h1>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <select id="partia" aria-label="Partia"></select>
-        <button class="small" id="zak" style="display:none"></button>
+        <button class="wyb" id="wybor" aria-haspopup="dialog"><span class="wn" id="wybn">Wybierz partię</span><span class="wp" id="wybp"></span><span aria-hidden="true">▾</span></button>
         <select id="filtr" aria-label="Filtr"><option value="">Wszystkie miejscowości</option></select>
       </div>
     </header>
@@ -137,6 +169,16 @@
     <p class="help"><button class="small" id="logout">Wyloguj</button></p>
   </div>
 </div>
+<div id="menu" role="dialog" aria-label="Wybór partii">
+  <div class="mw">
+    <div class="mh">
+      <h2>Wybierz partię</h2>
+      <button class="zam" id="menux">Zamknij</button>
+      <input id="szukaj" type="search" placeholder="Szukaj: powiat, województwo, nazwa partii…" autocomplete="off">
+    </div>
+    <div id="drzewo"></div>
+  </div>
+</div>
 <div id="msg"></div>
 <script src="../lib/supabase.js"></script>
 <script src="../config.js?v=2026120301"></script>
@@ -164,7 +206,7 @@ const isArch = p => typeof p === 'string' && p.startsWith('arch_');
 const archOk = r => !isArch(r.partia) || (KA[r.archiwum] && KA[r.archiwum] === r.o && !r.s);   // zapis, który baza przyjmie
 const keyOf = v => v ? (v.o === 'jest' ? (v.s === 'potencjal' ? 'pot' : v.s === 'ukryj' ? 'jukr' : 'jest') : v.o) : null;
 let P = '', L = [], O = {}, URLS = {}, view = [], pos = 0;
-let PARTS = [], ILE = null, pokazZak = false;   // ILE: {partia: [domy, oceny]} – null = nie udało się policzyć (pokazujemy wszystkie)
+let PARTS = [], ILE = null;   // ILE: {partia: [domy, oceny]} – null = nie udało się policzyć (pokazujemy wszystkie)
 const QK = 'ocena_kolejka';
 const queue = () => { try { return JSON.parse(localStorage.getItem(QK) || '[]'); } catch (e) { return []; } };
 const setQueue = q => { try { localStorage.setItem(QK, JSON.stringify(q)); } catch (e) {} };
@@ -317,6 +359,8 @@ async function rate(k) {
 
 async function loadPartia(p) {
   P = p; history.replaceState(null, '', '?p=' + encodeURIComponent(p));
+  try { localStorage.setItem(OK, p); } catch (e) {}
+  $('card').style.display = '';
   $('prog').textContent = 'Ładowanie partii…';
   const rows = []; let from = 0;
   for (;;) {
@@ -365,36 +409,191 @@ function liczBiezaca() {   // licznik bieżącej partii z tego, co widać na str
   if (ILE && P) ILE[P] = [L.length, L.filter(s => O[s.id]).length];
 }
 const zakonczona = p => !!(ILE && ILE[p] && ILE[p][0] > 0 && ILE[p][1] >= ILE[p][0]);
-// Lista partii: domyślnie tylko nieocenione do końca; zakończone pod przyciskiem „Pokaż zakończone (N)”.
-// Bieżąca partia jest zawsze na liście (nawet zakończona), żeby wybór się nie zgubił.
+
+// ---------- Wybór partii (18.12): dział → województwo → partie; ukończone schowane w „Ukończone” ----------
+// Dział i województwo liczone z nazwy partii (a gdy nazwa nie mówi – z grupy domów i ich położenia), więc nowe partie
+// same trafiają we właściwe miejsce. Nic nie jest zapisywane w bazie – to tylko widok listy.
+const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał (sprzedaż)'], ['inne', 'Inne']];
+const DZN = Object.fromEntries(DZIALY);
+// kod, nazwa, punkt środka (podpis z granice_woj.json) – do przypisania partii bez województwa w nazwie
+const WOJ = [['02', 'dolnośląskie', 51.0887, 16.4112], ['04', 'kujawsko-pomorskie', 53.0716, 18.49], ['06', 'lubelskie', 51.2167, 22.9031],
+  ['08', 'lubuskie', 52.1929, 15.3424], ['10', 'łódzkie', 51.6036, 19.4163], ['12', 'małopolskie', 49.8584, 20.2707],
+  ['14', 'mazowieckie', 52.3412, 21.1001], ['16', 'opolskie', 50.646, 17.8989], ['18', 'podkarpackie', 49.9517, 22.17],
+  ['20', 'podlaskie', 53.2602, 22.9297], ['22', 'pomorskie', 54.1543, 17.9879], ['24', 'śląskie', 50.3282, 18.9927],
+  ['26', 'świętokrzyskie', 50.7633, 20.7694], ['28', 'warmińsko-mazurskie', 53.8586, 20.8229], ['30', 'wielkopolskie', 52.3271, 17.2499],
+  ['32', 'zachodniopomorskie', 53.5829, 15.5359]];
+const WOJN = Object.fromEntries(WOJ.map(w => [w[0], w[1]]));
+const KILKA = 'xx', WOJN_KILKA = 'Kilka województw / cała Polska';
+const wojNazwa = k => k === KILKA ? WOJN_KILKA : WOJN[k] + ' (' + k + ')';
+// całe słowa w nazwie partii (po odcięciu cyfr na końcu) → kod województwa
+const WOJ_SLOWA = {
+  dolnoslaskie: '02', dolnosl: '02', kujawskie: '04', kujawsko: '04', kuj: '04', lubelskie: '06', lubel: '06', lubl: '06', lub: '06',
+  lubuskie: '08', lubus: '08', lodzkie: '10', lodz: '10', malopolskie: '12', malop: '12', mazowieckie: '14', maz: '14',
+  opolskie: '16', opol: '16', podkarpackie: '18', podk: '18', pdk: '18', podlaskie: '20', podl: '20', pomorskie: '22', pom: '22',
+  slaskie: '24', slask: '24', swietokrzyskie: '26', swk: '26', swiet: '26', warminskie: '28', warminsko: '28', warm: '28',
+  wielkopolskie: '30', wlkp: '30', wielk: '30', zachodniopomorskie: '32', zpom: '32'
+};
+const bezPl = t => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ł/g, 'l');
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+let GRUPA = {}, WOJ_DANE = {}, KLAS = {};   // grupa domu nr 1; województwo z położenia domów; wynik przypisania
+
+function dzialPartii(p, g) {
+  if (/^(egz_|egzamin|kontrola_mapy)/.test(p) || g === 'egzamin' || g === 'kontrola_mapy') return 'egz';
+  if (/^pot_/.test(p) || /^pot_/.test(g || '')) return 'pot';
+  if (/^(progowa|ocz_|arch_|nauka|cel_)/.test(p) || /(^|_)szara\d*(_|$)/.test(p) || /^(progowa|oc_|arch_|blisko_|pod_progiem|tuz_nad|blad_)/.test(g || '')) return 'nauka';
+  return 'inne';
+}
+function wojZNazwy(p) {   // kod województwa z nazwy albo null (nie wiadomo); KILKA, gdy nazwa wymienia kilka
+  let m = p.match(/^pot_[a-z]*?(\d\d)(?![\d])/) || p.match(/^kontrola_mapy_(\d\d)(?![\d])/) || p.match(/(?:^|_)woj(\d\d)(?![\d])/);
+  if (m && WOJN[m[1]]) return m[1];
+  const n = bezPl(p).replace(/\d{4}-\d\d-\d\d/g, '_').replace(/kujawsko[_-]pomorskie/g, 'kujawskie').replace(/warminsko[_-]mazurskie/g, 'warminskie')
+    .replace(/zachodnio[_-]pomorskie/g, 'zachodniopomorskie');
+  const tok = n.split(/[_\-\s.]+/);
+  const k = new Set(tok.map(t => WOJ_SLOWA[t.replace(/\d+$/, '')]).filter(Boolean));
+  if (k.size === 1) return [...k][0];
+  if (k.size > 1) return KILKA;
+  const t = tok.slice(0, -1).find(t => /^\d\d$/.test(t) && WOJN[t]);   // samodzielny kod, nie na końcu (koniec = numer części)
+  return t || null;
+}
+function wojZPunktow(pts) {   // najbliższy środek województwa dla każdego domu; większość ≥ 60% → to województwo
+  if (!pts || !pts.length) return KILKA;
+  const c = Math.cos(52 * Math.PI / 180), n = {};
+  pts.forEach(([la, lo]) => {
+    let best = null, bd = 1e9;
+    WOJ.forEach(w => { const d = (w[2] - la) ** 2 + ((w[3] - lo) * c) ** 2; if (d < bd) { bd = d; best = w[0]; } });
+    n[best] = (n[best] || 0) + 1;
+  });
+  const [k, v] = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
+  return v / pts.length >= 0.6 ? k : KILKA;
+}
+function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze pod spodem)
+  let m;
+  if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + m[2].replace(/_/g, ' ') + (m[1] ? ' (' + m[1] + ')' : '');
+  if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
+  if ((m = p.match(/^egz_[a-z]+_(\d+)$/))) return 'egzamin – część ' + m[1];
+  if (/^egz_[a-z]+$/.test(p)) return 'egzamin';
+  if ((m = p.match(/^kontrola_mapy_\d\d_(\d+)$/))) return 'kontrola mapy nr ' + m[1];
+  if ((m = p.match(/^progowa(\d+)$/))) return 'partia progowa ' + m[1];
+  return p;
+}
+function klasyfikuj(p) {
+  const d = dzialPartii(p, GRUPA[p]);
+  let w = wojZNazwy(p);
+  if (!w) w = WOJ_DANE[p] || KILKA;
+  return KLAS[p] = { d, w, e: etykieta(p) };
+}
+// Partie bez województwa w nazwie: próbka domów (nr 1, 11, 21 … 191) – kilkaset wierszy, tylko lat/lon
+async function wojZBazy(parts) {
+  const bez = parts.filter(p => !wojZNazwy(p)), NR = Array.from({ length: 20 }, (_, i) => 1 + 10 * i), pts = {};
+  for (let i = 0; i < bez.length; i += 20) {
+    const kaw = bez.slice(i, i + 20);
+    const { data, error } = await sb.from('ocena_pinezki').select('partia,lat,lon').in('partia', kaw).in('nr', NR);
+    if (error) throw error;
+    data.forEach(r => (pts[r.partia] = pts[r.partia] || []).push([r.lat, r.lon]));
+  }
+  bez.forEach(p => WOJ_DANE[p] = wojZPunktow(pts[p]));
+}
+
+const MK = 'ocena_menu_otwarte', OK = 'ocena_ostatnia';
+const OTW = new Set((() => { try { return JSON.parse(localStorage.getItem(MK) || '[]'); } catch (e) { return []; } })());
+const zapiszOtw = () => { try { localStorage.setItem(MK, JSON.stringify([...OTW])); } catch (e) {} };
+const ileTxt = p => ILE && ILE[p] ? `${ILE[p][1]}/${ILE[p][0]}` : '';
+
+function przycisk(p) {
+  const k = KLAS[p] || klasyfikuj(p), i = ILE && ILE[p], proc = i && i[0] ? Math.round(100 * i[1] / i[0]) : 0;
+  const w = i && i[1] > 0 && i[1] < i[0];   // zaczęta, nieskończona
+  return `<button class="pt${p === P ? ' biez' : ''}" data-p="${esc(p)}"><span class="pl"><span>${esc(k.e)}${p === P ? ' · teraz' : ''}</span>` +
+    `<span class="pr${w ? ' w' : ''}">${i ? ileTxt(p) : ''}</span></span>` +
+    (k.e !== p ? `<small>${esc(p)}</small>` : '') + (i ? `<span class="pbar"><i style="width:${proc}%"></i></span>` : '') + '</button>';
+}
+function liczTxt(otw, zak) {
+  return (otw ? `<b>otwarte: ${otw}</b>` : 'otwartych brak') + (zak ? ` · ukończone: ${zak}` : '');
+}
+function details(key, sum, inner) {
+  return `<details data-k="${esc(key)}"${OTW.has(key) ? ' open' : ''}><summary>${sum}</summary>${inner}</details>`;
+}
+function renderDrzewo() {
+  const q = bezPl($('szukaj').value.trim());
+  const naz = (a, b) => KLAS[a].e.localeCompare(KLAS[b].e, 'pl', { numeric: true }) || a.localeCompare(b, 'pl', { numeric: true });
+  PARTS.forEach(p => KLAS[p] || klasyfikuj(p));
+  if (q) {   // wyszukiwanie: płaska lista wyników (otwarte i ukończone), z działem i województwem
+    const sl = q.split(/\s+/);
+    const hit = PARTS.filter(p => { const k = KLAS[p], t = bezPl([p, k.e, DZN[k.d], wojNazwa(k.w)].join(' ')).replace(/_/g, ' '); return sl.every(s => t.includes(s)); })
+      .sort((a, b) => (zakonczona(a) - zakonczona(b)) || naz(a, b));
+    $('drzewo').innerHTML = hit.length ? hit.map(p => przycisk(p).replace('</button>',
+      `<small>${esc(DZN[KLAS[p].d])} · ${esc(wojNazwa(KLAS[p].w))}${zakonczona(p) ? ' · ukończona' : ''}</small></button>`)).join('')
+      : '<p class="pusto">Nic nie pasuje. Wpisz np. nazwę powiatu bez polskich liter („wloclawski”).</p>';
+    return;
+  }
+  const kol = DZIALY.map(([d]) => d);
+  const dz = kol.map(d => {
+    const ps = PARTS.filter(p => KLAS[p].d === d);
+    if (!ps.length) return null;
+    const woj = [...new Set(ps.map(p => KLAS[p].w))].map(w => {
+      const wp = ps.filter(p => KLAS[p].w === w), otw = wp.filter(p => !zakonczona(p)).sort(naz), zak = wp.filter(zakonczona).sort(naz);
+      return { w, otw, zak };
+    }).sort((a, b) => (!!b.otw.length - !!a.otw.length) || ((a.w === KILKA) - (b.w === KILKA)) || WOJN[a.w]?.localeCompare(WOJN[b.w], 'pl') || 0);
+    const otw = woj.reduce((s, x) => s + x.otw.length, 0), zak = woj.reduce((s, x) => s + x.zak.length, 0);
+    return { d, woj, otw, zak };
+  }).filter(Boolean).sort((a, b) => (!!b.otw - !!a.otw) || kol.indexOf(a.d) - kol.indexOf(b.d));
+  $('drzewo').innerHTML = dz.map(x => details('d:' + x.d, `<span class="t">${esc(DZN[x.d])}</span><span class="c">${liczTxt(x.otw, x.zak)}</span>`,
+    x.woj.map(y => details(`w:${x.d}:${y.w}`, `<span class="t">${esc(wojNazwa(y.w))}</span><span class="c">${liczTxt(y.otw.length, y.zak.length)}</span>`,
+      y.otw.map(przycisk).join('') +
+      (y.zak.length ? details(`z:${x.d}:${y.w}`, `<span class="t">Ukończone (${y.zak.length})</span>`, y.zak.map(przycisk).join('')) : '')
+    )).join(''))).join('') || '<p class="pusto">Nie ma jeszcze żadnej partii do oceniania.</p>';
+}
+function otworzSciezke(p) {   // rozwija dział i województwo bieżącej partii (i „Ukończone”, jeśli w nich jest)
+  const k = KLAS[p] || klasyfikuj(p);
+  OTW.add('d:' + k.d); OTW.add(`w:${k.d}:${k.w}`); if (zakonczona(p)) OTW.add(`z:${k.d}:${k.w}`);
+  zapiszOtw();
+}
+function menuOtworz() {
+  if (P) otworzSciezke(P);
+  $('szukaj').value = ''; renderDrzewo();
+  $('menu').classList.add('vis'); document.body.classList.add('menu-vis');
+  const b = $('drzewo').querySelector('.pt.biez');
+  if (b) b.scrollIntoView({ block: 'center' }); else $('menu').scrollTop = 0;
+}
+function menuZamknij() { $('menu').classList.remove('vis'); document.body.classList.remove('menu-vis'); }
+const menuOtwarte = () => $('menu').classList.contains('vis');
+// Odświeża przycisk wyboru (i listę, jeśli panel jest otwarty) – wołane po każdej ocenie
 function listaPartii() {
-  const opt = p => `<option value="${p}">${p}${ILE && ILE[p] ? ` (${ILE[p][1]}/${ILE[p][0]})` : ''}</option>`;
-  const otw = PARTS.filter(p => !zakonczona(p)), zak = PARTS.filter(zakonczona);
-  let h = otw.map(opt).join('');
-  if (pokazZak && zak.length) h += `<optgroup label="Zakończone (${zak.length})">${zak.map(opt).join('')}</optgroup>`;
-  else if (P && zakonczona(P)) h += `<optgroup label="Zakończona">${opt(P)}</optgroup>`;
-  $('partia').innerHTML = h;
-  if (P) $('partia').value = P;
-  $('zak').style.display = zak.length ? '' : 'none';
-  $('zak').textContent = pokazZak ? 'Ukryj zakończone' : `Pokaż zakończone (${zak.length})`;
+  $('wybn').textContent = P ? (KLAS[P] || klasyfikuj(P)).e : 'Wybierz partię';
+  $('wybp').textContent = P && ILE && ILE[P] ? '(' + ileTxt(P) + ')' : '';
+  if (menuOtwarte()) renderDrzewo();
+}
+function wybierz(p) {
+  menuZamknij();
+  if (p === P && L.length) return;
+  loadPartia(p).then(listaPartii).catch(e => msg('Błąd: ' + (e.message || e), 5000));
 }
 
 async function start() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) { $('login').style.display = 'block'; $('main').style.display = 'none'; return; }
   $('login').style.display = 'none'; $('main').style.display = 'block';
-  const { data: lst, error } = await sb.from('ocena_pinezki').select('partia').eq('nr', 1);
+  const { data: lst, error } = await sb.from('ocena_pinezki').select('partia,grupa').eq('nr', 1);
   if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
-  const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_')).sort().reverse();   // partie ramek: ramki.html
-  if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; return; }
-  PARTS = parts;
+  const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_')).sort();   // partie ramek: ramki.html
+  if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; $('card').style.display = 'none'; return; }
+  PARTS = parts; GRUPA = {}; lst.forEach(r => GRUPA[r.partia] = r.grupa || ''); KLAS = {};
   $('prog').textContent = 'Liczę postęp partii…';
-  try {
-    const [d, o] = await Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]);
-    ILE = {}; parts.forEach(p => ILE[p] = [d[p] || 0, o[p] || 0]);
-  } catch (e) { ILE = null; }   // bez liczników – lista wszystkich partii jak dawniej
+  const [ile] = await Promise.all([
+    Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]).then(([d, o]) => { const n = {}; parts.forEach(p => n[p] = [d[p] || 0, o[p] || 0]); return n; })
+      .catch(() => null),   // bez liczników – lista wszystkich partii bez postępu
+    wojZBazy(parts).catch(() => {})   // bez próbki – partie bez województwa w nazwie idą do „Kilka województw”
+  ]);
+  ILE = ile;
   const want = new URLSearchParams(location.search).get('p');
-  const p = parts.includes(want) ? want : (parts.find(x => !zakonczona(x)) || parts[0]);
+  let ost = null; try { ost = localStorage.getItem(OK); } catch (e) {}
+  // link z ?p= wygrywa; potem ostatnio otwarta, jeśli nieukończona; inaczej lista do wyboru
+  const p = parts.includes(want) ? want : (parts.includes(ost) && !zakonczona(ost) ? ost : null);
+  if (!p) {
+    $('card').style.display = 'none'; P = '';
+    $('prog').textContent = parts.includes(ost) ? `Partia ${ost} jest ukończona – wybierz następną.` : 'Wybierz partię do oceniania.';
+    if (parts.includes(ost)) otworzSciezke(ost);
+    listaPartii(); menuOtworz(); return;
+  }
   P = p; listaPartii();
   try { await loadPartia(p); } catch (e) { msg('Nie udało się wczytać partii: ' + (e.message || e), 0); }
 }
@@ -414,9 +613,17 @@ $('prev').onclick = () => { pos--; render(); };
 $('next').onclick = () => { pos++; render(); };
 $('first').onclick = () => { pos = firstUnrated(); render(); };
 $('filtr').onchange = () => { rebuild(); pos = firstUnrated(); render(); };
-$('partia').onchange = () => loadPartia($('partia').value).then(listaPartii).catch(e => msg('Błąd: ' + (e.message || e), 5000));
-$('zak').onclick = () => { pokazZak = !pokazZak; listaPartii(); };
+$('wybor').onclick = menuOtworz;
+$('menux').onclick = menuZamknij;
+$('szukaj').oninput = renderDrzewo;
+$('drzewo').addEventListener('click', e => { const b = e.target.closest('.pt'); if (b) wybierz(b.dataset.p); });
+$('drzewo').addEventListener('toggle', e => {   // zapamiętanie rozwiniętych działów i województw
+  const k = e.target.dataset && e.target.dataset.k; if (!k) return;
+  if (e.target.open) OTW.add(k); else OTW.delete(k);
+  zapiszOtw();
+}, true);
 document.addEventListener('keydown', e => {
+  if (menuOtwarte()) { if (e.key === 'Escape' && P) menuZamknij(); return; }   // przy otwartej liście klawisze nie oceniają
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (isArch(P) && k >= '1' && k <= '5' && k.length === 1) rate(AK[+k - 1]);
