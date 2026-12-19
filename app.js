@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121801';
+const WERSJA_APP = '2026121901';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -406,8 +406,13 @@ async function fetchArea(b, cats) {   // b = null – cała baza (tryb małego z
   if (!f) jobs.push(fetchWhere(box, LITE));
   else {
     if (f.or) jobs.push(fetchWhere(q => box(q).or(f.or), LITE));
-    // domy z prywatnym statusem (pin_admin) – złączenie po stronie bazy, bez listy id
-    if (f.adm.length) jobs.push(fetchWhere(q => box(q).in('pin_admin.status', f.adm), LITE + ',pin_admin!inner(status)'));
+    // domy z prywatnym statusem (pin_admin) – złączenie po stronie bazy, bez listy id.
+    // 19.12: od strony pin_admin (kilka tys. wierszy), nie pins (724 tys.): dawne pins?pin_admin!inner z count=exact
+    // przechodziło całą tabelę pins (2,2 s w bazie przy 724 tys. wierszy, rosło z każdym województwem).
+    if (f.adm.length) {
+      const boxA = !b ? q => q : q => q.gte('pins.lat', b.getSouth()).lte('pins.lat', b.getNorth()).gte('pins.lon', b.getWest()).lte('pins.lon', b.getEast());
+      jobs.push(fetchPaged('pin_admin', 'pin_id,pins!inner(' + LITE + ')', q => boxA(q).in('status', f.adm), 'pin_id').then(rows => rows.map(r => r.pins).filter(Boolean)));
+    }
   }
   return [].concat(...(await Promise.all(jobs))).map(asLite);
 }
