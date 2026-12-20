@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026121901';
+const WERSJA_APP = '2026122001';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -2741,8 +2741,9 @@ async function mzOtworz(p, stary) {
   $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
   const c = crs.projection.project(L.latLng(p.lat, p.lon)), h = MZ_M / 2, bb = `&BBOX=${(c.x - h).toFixed(2)},${(c.y - h).toFixed(2)},${(c.x + h).toFixed(2)},${(c.y + h).toFixed(2)}`;
   let img = null;
-  // HighResolution tam, gdzie GUGiK ma zdjęcia 5–10 cm; poza tym odsyła BIAŁY obraz -> sprawdzamy treść i bierzemy Standard
-  for (const r of ['High', 'Standard']) { try { const i = await mzObraz(MZ_WMS(r) + bb); if (!mzPusty(i)) { img = i; break; } } catch (e) {} }
+  // Tylko StandardResolution = to samo zdjęcie co mapa i model (20.12, DECYZJE pkt 4). HighResolution NIE: w ok. 43% domów pokazuje
+  // starszy nalot (17% sprzed 04.2022), nigdy nowszy; tam, gdzie jest tym samym nalotem, Standard daje identyczny obraz w tej samej ostrości.
+  try { const i = await mzObraz(MZ_WMS('Standard') + bb); if (!mzPusty(i)) img = i; } catch (e) {}
   if (MZ.p !== p || $('mz').hidden) return;
   if (!img) { $('mz').hidden = true; return msg('Brak ortofotomapy dla tego miejsca albo serwer GUGiK nie odpowiada – spróbuj za chwilę.', 4500); }
   const k = document.createElement('canvas'); k.width = k.height = MZ_PX; const x = k.getContext('2d'); x.drawImage(img, 0, 0, MZ_PX, MZ_PX);
