@@ -3146,10 +3146,12 @@ $('file').onchange = async e => {
 };
 
 // ---------- Aktualizacja powiatu (nowa wersja modelu) ----------
-// Adres po normalizacji – jak adres_klucz() w narzedzia/wgraj_powiaty.py (test: narzedzia/test_kod_wgraj_powiaty.py).
+// Adres po normalizacji – jak adres_klucz() w narzedzia/wgraj_powiaty.py (test: narzedzia/test_regula_adresu_app.py).
+// Uwaga: narzędzie wgrywania ma dodatkowo regułę „ten sam budynek BDOT co pinezka z działaniem” (WETO kontrolera 20.12) –
+// w aplikacji nie ma danych BDOT, więc przycisk jej nie stosuje; pełne wgrania idą przez narzedzia/wgraj_powiaty.py.
 function adresKlucz(a) {
   let s = typeof a === 'string' ? a.trim().toLowerCase() : '';
-  s = s.replace(/^(ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\.?\s+/u, '').replace(/[.,;]/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/^(?:(?:ul|al|os|pl)\.\s*|(?:ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\s+)/u, '').replace(/[.,;]/g, ' ').replace(/\s+/g, ' ').trim();
   s = s.replace(/(\d)\s+(\p{L})(?![\p{L}\p{N}_])/gu, '$1$2').replace(/\s*\/\s*/g, '/');
   return s;
 }
