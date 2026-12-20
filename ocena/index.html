@@ -413,7 +413,9 @@ const zakonczona = p => !!(ILE && ILE[p] && ILE[p][0] > 0 && ILE[p][1] >= ILE[p]
 // ---------- Wybór partii (18.12): dział → województwo → partie; ukończone schowane w „Ukończone” ----------
 // Dział i województwo liczone z nazwy partii (a gdy nazwa nie mówi – z grupy domów i ich położenia), więc nowe partie
 // same trafiają we właściwe miejsce. Nic nie jest zapisywane w bazie – to tylko widok listy.
-const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał (sprzedaż)'], ['inne', 'Inne']];
+// 20.12: „Dodatkowe (potencjał)” – partie pot_dod* (dodatkowe domy z województwa, od 20.12 podzielone na powiaty
+// pot_dodWW_X); osobno od stron powiatowych pot_pow*. Województwo z cyfr WW w nazwie (wojZNazwy), jak w „Potencjał”.
+const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał (sprzedaż)'], ['dod', 'Dodatkowe (potencjał)'], ['inne', 'Inne']];
 const DZN = Object.fromEntries(DZIALY);
 // kod, nazwa, punkt środka (podpis z granice_woj.json) – do przypisania partii bez województwa w nazwie
 const WOJ = [['02', 'dolnośląskie', 51.0887, 16.4112], ['04', 'kujawsko-pomorskie', 53.0716, 18.49], ['06', 'lubelskie', 51.2167, 22.9031],
@@ -439,6 +441,7 @@ let GRUPA = {}, WOJ_DANE = {}, KLAS = {};   // grupa domu nr 1; województwo z p
 
 function dzialPartii(p, g) {
   if (/^(egz_|egzamin|kontrola_mapy)/.test(p) || g === 'egzamin' || g === 'kontrola_mapy') return 'egz';
+  if (/^pot_dod/.test(p)) return 'dod';   // przed regułą pot_ (domy pot_dod* mają grupę pot_pow)
   if (/^pot_/.test(p) || /^pot_/.test(g || '')) return 'pot';
   if (/^(progowa|ocz_|arch_|nauka|cel_)/.test(p) || /(^|_)szara\d*(_|$)/.test(p) || /^(progowa|oc_|arch_|blisko_|pod_progiem|tuz_nad|blad_)/.test(g || '')) return 'nauka';
   return 'inne';
@@ -470,6 +473,7 @@ function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze p
   let m;
   if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + m[2].replace(/_/g, ' ') + (m[1] ? ' (' + m[1] + ')' : '');
   if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
+  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ');
   if ((m = p.match(/^egz_[a-z]+_(\d+)$/))) return 'egzamin – część ' + m[1];
   if (/^egz_[a-z]+$/.test(p)) return 'egzamin';
   if ((m = p.match(/^kontrola_mapy_\d\d_(\d+)$/))) return 'kontrola mapy nr ' + m[1];
