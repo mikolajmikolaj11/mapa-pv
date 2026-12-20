@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122001';
+const WERSJA_APP = '2026122002';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -3146,6 +3146,20 @@ $('file').onchange = async e => {
 };
 
 // ---------- Aktualizacja powiatu (nowa wersja modelu) ----------
+// Adres po normalizacji – jak adres_klucz() w narzedzia/wgraj_powiaty.py (test: narzedzia/test_kod_wgraj_powiaty.py).
+function adresKlucz(a) {
+  let s = typeof a === 'string' ? a.trim().toLowerCase() : '';
+  s = s.replace(/^(ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\.?\s+/u, '').replace(/[.,;]/g, ' ').replace(/\s+/g, ' ').trim();
+  s = s.replace(/(\d)\s+(\p{L})(?![\p{L}\p{N}_])/gu, '$1$2').replace(/\s*\/\s*/g, '/');
+  return s;
+}
+function tenSamAdres(a, b) {   // prawda = ten sam dom (nowego nie dodajemy); pusty adres = jak dawniej
+  const ka = adresKlucz(a.adres), kb = adresKlucz(b.adres);
+  if (!ka || !kb) return true;
+  if (ka !== kb) return false;
+  const ma = adresKlucz(a.miejscowosc), mb = adresKlucz(b.miejscowosc);
+  return !ma || !mb || ma === mb;
+}
 $('updbtn').onclick = () => { if (isAdmin()) $('updfile').click(); };
 $('updfile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file || !isAdmin()) return;
@@ -3158,9 +3172,11 @@ $('updfile').onchange = async e => {
     const inArea = ALL.filter(p => areas.includes(p.obszar));
     const newIds = new Set(rows.map(r => r.id));
     const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
-    // nie dodawaj nic obok miejsc już obsłużonych ani obok istniejących pinezek
+    // nie dodawaj obok miejsc już obsłużonych (< 30 m) ani obok istniejących pinezek (< 15 m) – ale od 20.12 (decyzja
+    // użytkownika) tylko domów z TYM SAMYM adresem; sąsiedni dom z innym adresem (14 i 14A, bliźniak) dostaje własną pinezkę.
+    // Pusty adres po którejkolwiek stronie = jak dawniej (pomijamy). Ta sama reguła: narzedzia/wgraj_powiaty.py --regula-adresu.
     const keep = ALL.filter(p => !toDelete.includes(p.id));
-    const near = (r, list, m) => list.some(p => dist(p, r) < m);
+    const near = (r, list, m) => list.some(p => dist(p, r) < m && tenSamAdres(r, p));
     const handled = keep.filter(touched);
     const toAdd = rows.filter(r => !byAll[r.id] && !near(r, handled, 30) && !near(r, keep, 15));
     msg(`Aktualizuję ${areas.join(', ')}: usuwam ${toDelete.length} nieruszonych, dodaję ${toAdd.length} nowych…`, 0);
