@@ -3147,8 +3147,8 @@ $('file').onchange = async e => {
 
 // ---------- Aktualizacja powiatu (nowa wersja modelu) ----------
 // Adres po normalizacji – jak adres_klucz() w narzedzia/wgraj_powiaty.py (test: narzedzia/test_regula_adresu_app.py).
-// Uwaga: narzędzie wgrywania ma dodatkowo regułę „ten sam budynek BDOT co pinezka z działaniem” (WETO kontrolera 20.12) –
-// w aplikacji nie ma danych BDOT, więc przycisk jej nie stosuje; pełne wgrania idą przez narzedzia/wgraj_powiaty.py.
+// Uwaga: narzędzie wgrywania ma dodatkowo regułę „ten sam budynek BDOT co pinezka z działaniem” (WETO kontrolera 20.12, wariant A);
+// w aplikacji nie ma danych BDOT, więc przycisk stosuje wariant B (pinezka z działaniem spoza pliku < 10 m -> pomiń).
 function adresKlucz(a) {
   let s = typeof a === 'string' ? a.trim().toLowerCase() : '';
   s = s.replace(/^(?:(?:ul|al|os|pl)\.\s*|(?:ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\s+)/u, '').replace(/[.,;]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -3180,7 +3180,11 @@ $('updfile').onchange = async e => {
     const keep = ALL.filter(p => !toDelete.includes(p.id));
     const near = (r, list, m) => list.some(p => dist(p, r) < m && tenSamAdres(r, p));
     const handled = keep.filter(touched);
-    const toAdd = rows.filter(r => !byAll[r.id] && !near(r, handled, 30) && !near(r, keep, 15));
+    // wariant B kontrolera (20.12): pinezka z działaniem, której id nie ma w pliku, bliżej niż 10 m = ten sam dom
+    // (np. ukryta stara pinezka z innym zapisem adresu) – pomijamy jak dawniej. Narzędzie robi to dokładniej (budynek BDOT).
+    const handledObce = handled.filter(p => !newIds.has(p.id));
+    const blisko = (r, list, m) => list.some(p => dist(p, r) < m);
+    const toAdd = rows.filter(r => !byAll[r.id] && !blisko(r, handledObce, 10) && !near(r, handled, 30) && !near(r, keep, 15));
     msg(`Aktualizuję ${areas.join(', ')}: usuwam ${toDelete.length} nieruszonych, dodaję ${toAdd.length} nowych…`, 0);
     for (let i = 0; i < toDelete.length; i += 200) {
       const { error } = await sb.from('pins').delete().in('id', toDelete.slice(i, i + 200)); if (error) throw error;
