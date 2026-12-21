@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122002';
+const WERSJA_APP = '2026122101';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -79,8 +79,12 @@ const TILES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bz
 try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
-const RES = [2116.6709, 1058.335450, 529.167725, 264.583862, 132.291931, 66.145965, 26.458386, 13.229193,
-             6.614596, 2.645838, 1.322919, 0.529167, 0.264583, 0.132291, 0.066145, 0.033072];
+// RES[z] = rozdzielczość TILEMATRIX EPSG:2180:(z+2) z GetCapabilities GUGiK (ScaleDenominator × 0,00028), dokładnie.
+// Do 21.12.2026 wartości były ucięte do 6 miejsc (np. 0.264583 zamiast 0.2645838625): ortofotomapa przesuwała się
+// względem pinezek i warstw WMS do ok. 15 m przy największym przybliżeniu na wschodzie i południu Polski.
+// Ostatnia (z 15) – powiększenie kafelka 16 (połowa RES[14]). Sprawdza narzedzia/test_res_orto.py.
+const RES = [2116.6709, 1058.33545, 529.167725, 264.5838625, 132.29193125, 66.145965625, 26.45838625, 13.229193125,
+             6.6145965625, 2.645838625, 1.3229193125, 0.529167725, 0.2645838625, 0.13229193125, 0.066145965625, 0.0330729828125];
 const crs = new L.Proj.CRS('EPSG:2180',
   '+proj=tmerc +lat_0=0 +lon_0=19 +k=0.9993 +x_0=500000 +y_0=-5300000 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs',
   { resolutions: RES, origin: [100000, 850000] });
