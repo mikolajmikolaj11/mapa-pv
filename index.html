@@ -510,7 +510,22 @@
   .qsb .ic{width:22px;height:22px}.qsb small{font-size:11px;font-weight:750;line-height:1.05;max-width:66px;text-align:center}
   .qsb.pod{outline:4px solid #fff;outline-offset:2px;filter:brightness(1.15)}.qsb.akt{border-color:#0f172a}
   #qundo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + var(--bot));z-index:2002;background:var(--ink);color:#fff;padding:8px 8px 8px 16px;border-radius:16px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
-  #qundo[hidden]{display:none}#qundo button{border:0;background:#fff;color:var(--ink);font-weight:700;border-radius:12px;padding:8px 12px}
+  #qundo[hidden]{display:none}#qundo button{border:0;background:#fff;color:var(--ink);font-weight:700;border-radius:12px;padding:10px 14px;font-size:15px}
+  #qundo{flex-wrap:wrap;max-width:calc(100% - 20px);width:max-content}#qundo span{flex:1;min-width:150px}
+  #qundo .odmb{flex-basis:100%;padding:0 8px 4px 0}#qundo .odmb[hidden]{display:none}
+  #qundo .odmb button{background:rgba(255,255,255,.14);color:#fff;border:1.5px solid rgba(255,255,255,.35);font-weight:650;font-size:14px;border-radius:999px;padding:9px 12px}
+  #qundo .odmb button.on{background:#fff;color:var(--ink)}
+  /* powód odmowy (C7) i pytanie przed skasowaniem umowy/leada/spotkania (C1) */
+  .odm{margin-top:10px}.odm[hidden]{display:none}.odm small{display:block;color:var(--mut);font-size:13px;margin:0 2px 6px}
+  .odmb{display:flex;flex-wrap:wrap;gap:6px}
+  .odm .odmb button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:10px 13px;font-size:14px;font-weight:650}
+  .odm .odmb button.on{background:#dc2626;border-color:#dc2626;color:#fff}
+  #pyt{position:fixed;inset:0;z-index:2700;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(16px + var(--bot))}
+  #pyt[hidden]{display:none}
+  .pytb{background:#fff;border-radius:22px;padding:18px 16px 14px;width:100%;max-width:480px;box-shadow:var(--sh)}
+  .pytb b{display:block;font-size:18px;line-height:1.25}.pytb small{display:block;color:var(--mut);font-size:14px;margin:6px 0 14px;line-height:1.4}
+  .pytb .r{display:flex;gap:8px}.pytb button{flex:1;border:0;border-radius:16px;padding:15px;font-weight:700;font-size:16px;background:var(--mist)}
+  .pytb button.pri{background:#dc2626;color:#fff}
   #micbar{position:fixed;left:12px;right:12px;bottom:calc(14px + var(--bot));z-index:2600;background:#7f1d1d;color:#fff;border-radius:18px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}#micbar[hidden]{display:none}
   #micbar b{flex:1;font-size:15px}#micczas{font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
   .micdot{width:12px;height:12px;border-radius:50%;background:#f87171;animation:micp 1s infinite}
@@ -700,6 +715,7 @@
     <button class="pvb" data-v="nie"><svg class="ic"><use href="#i-sunoff"/></svg>Nie ma PV</button>
   </div>
   <div class="tiles" id="tiles"></div>
+  <div class="odm" id="odm" hidden></div>
   <div class="micw"><textarea class="note" id="note" placeholder="Notatka, np. wrócić w sobotę po 16"></textarea><button type="button" class="mic" data-mic="note" aria-label="Dyktuj notatkę"><svg class="ic"><use href="#i-mic"/></svg></button></div>
   <div class="foot">
     <small id="saved"></small>
@@ -835,7 +851,8 @@
 <div id="msg" role="status"></div>
 <div id="qs" hidden></div>
 <div id="micbar" hidden><span class="micdot"></span><b>Nagrywam notatkę</b><span id="micczas">0:00</span><button type="button" id="micstop">Stop</button></div>
-<div id="qundo" hidden><span></span><button type="button">Cofnij</button></div>
+<div id="qundo" hidden><span></span><button type="button" data-cof>Cofnij</button><div class="odmb" hidden></div></div>
+<div id="pyt" hidden><div class="pytb" role="alertdialog" aria-labelledby="pytt"><b id="pytt"></b><small id="pyts"></small><div class="r"><button type="button" data-p="nie">Anuluj</button><button type="button" class="pri" data-p="tak" id="pytok">Tak</button></div></div></div>
 
 <script src="lib/leaflet.js"></script>
 <script src="lib/proj4.js"></script>

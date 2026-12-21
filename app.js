@@ -75,7 +75,9 @@ const STAT = {
   usun:     { label: 'Usunięte (tylko u mnie)', color: '#374151', on: false, who: 'admin' }
 };
 const forMe = k => !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
-const TILES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];   // kolejność na karcie domu
+// kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
+const TILES = ['nikogo', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];
+const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
 try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
@@ -1174,11 +1176,13 @@ $('formview').addEventListener('submit', async e => {
   }
   if (bad) { if (bad.type !== 'hidden') bad.focus(); else bad.closest('.fld').scrollIntoView({ block: 'center' }); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
-  if (await save(p, patch)) { closeForm(); msg('Zapisano: ' + STAT[k].label); tPo(p, k); }
+  const prev = migawka(p);
+  if (await save(p, patch)) { closeForm(); tPo(p, k); cofnijPasek(p, prev, 'Zapisano: ' + STAT[k].label); }
 });
 function renderTiles() {
-  const list = TILES.filter(forMe);
-  $('tiles').innerHTML = list.map((k, i) => `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${STAT[k].color}">${ic(STAT[k].icon)}${STAT[k].label}</button>`).join('');
+  const list = TILES.filter(k => k === 'nikogo' || forMe(k));
+  $('tiles').innerHTML = list.map((k, i) => { const s = k === 'nikogo' ? NIKOGO : STAT[k];
+    return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
 function open(p) {
   if (cur && cur !== p) { micStop(); notaDyk(); }
@@ -1195,6 +1199,7 @@ function open(p) {
   $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
+  renderOdm(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
@@ -1351,17 +1356,84 @@ async function save(p, patch) {
     msg(errText(e), 4500); return false;
   } finally { busy = false; }
 }
+// ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania i „Cofnij” (C1, 21.12.2026) ----------
+// Każda zmiana statusu (karta, koło, formularz) pokazuje na kilka sekund pasek „Zapisano: … [Cofnij]”. Cofnij przywraca
+// poprzedni status, notatkę i dane klienta zwykłym zapisem (ta sama droga co każda zmiana – kolejka bez internetu).
+// Gdy dom ma status z danymi klienta (lead, spotkanie, umowa), a ktoś jednym dotknięciem chce go zmienić albo skasować –
+// najpierw pytanie „na pewno?”. Dane klienta zostają w bazie także po zmianie statusu (jak dotąd).
+const SNAP = ['status', 'notatka', 'pv', ...CLIENT];
+const migawka = p => Object.fromEntries(SNAP.filter(f => f in p).map(f => [f, p[f] ?? null]));
+const teraz = p => byId[p.id] || p;   // wczytanie danych podmienia obiekty domów – bierzemy aktualny
+function pytaj(tytul, opis, tak) {
+  return new Promise(res => {
+    $('pytt').textContent = tytul; $('pyts').textContent = opis || ''; $('pytok').textContent = tak || 'Tak'; $('pyt').hidden = false;
+    $('pyt').onclick = e => { const b = e.target.closest('[data-p]'); if (!b && e.target !== $('pyt')) return; $('pyt').hidden = true; res(!!b && b.dataset.p === 'tak'); };
+  });
+}
+async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: status, null (skasowanie) albo 'nikogo'
+  if (!DEALS.includes(p.status) || nowy === p.status) return true;
+  const st = STAT[p.status], kl = clientName(p), na = nowy === 'nikogo' ? NIKOGO.label : nowy ? STAT[nowy].label : '';
+  return pytaj(nowy ? `Zmienić „${st.label}” na „${na}”?` : `Usunąć status „${st.label}”?`,
+    (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
+      : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
+}
+function cofnijPasek(p, prev, napis, odmowa) {
+  const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
+  ch.hidden = !odmowa; if (odmowa) odmowaChipy(ch, p);
+  const zgas = ms => { clearTimeout(cofnijPasek.h); cofnijPasek.h = setTimeout(() => { t.hidden = true; }, ms); };
+  t.onclick = async e => {
+    const od = e.target.closest('[data-od]');
+    if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
+    if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
+    const q = teraz(p); if (await save(q, prev)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
+  };
+  zgas(odmowa ? 12000 : 6000);
+}
+const notaKarty = p => cur === p ? ($('note').value.trim() || null) : (p.notatka ?? null);   // niezapisany tekst z pola notatki idzie razem ze statusem
+async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
+  if (!(await potwierdzZmiane(p, s))) return false;
+  const prev = migawka(p);
+  if (!(await save(p, { status: s, ...patch0 }))) return false;
+  tPo(p, s);
+  // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
+  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie');
+  return true;
+}
+// „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
+async function nikogo(p) {
+  if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
+  const prev = migawka(p), n = qsNotatka(p, notaKarty(p));
+  if (!(await save(p, { status: 'ponownie', notatka: n }))) return false;
+  tPo(p, 'ponownie');
+  const proby = (n.match(/(^|\n)Nikogo nie było /g) || []).length;
+  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu');
+  return true;
+}
+// Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
+const ODMOWA = ['ma już magazyn', 'za drogo', 'nie teraz', 'nie chce rozmawiać', 'najemca'];
+const odmowaZ = n => { const m = String(n || '').match(/(?:^|\n)Odmowa: ([^\n]*)/); return m ? m[1] : null; };
+const odmowaUstaw = (n, v) => [String(n || '').split('\n').filter(l => !/^Odmowa: /.test(l)).join('\n').trim(), v ? 'Odmowa: ' + v : ''].filter(Boolean).join('\n') || null;
+function odmowaChipy(el, p) { const v = odmowaZ(p.notatka); el.innerHTML = ODMOWA.map(o => `<button type="button" data-od="${esc(o)}" class="${o === v ? 'on' : ''}">${esc(o)}</button>`).join(''); }
+async function odmowaKlik(p0, v) {   // drugie dotknięcie tego samego powodu = usuń powód
+  const p = teraz(p0), nv = odmowaZ(p.notatka) === v ? null : v;
+  if (!(await save(p, { notatka: odmowaUstaw(notaKarty(p), nv) }))) return false;
+  msg(nv ? 'Powód odmowy: ' + nv : 'Powód odmowy usunięty', 1800); return true;
+}
+function renderOdm(p) {
+  const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
+  b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>'; odmowaChipy(b.querySelector('.odmb'), p);
+}
+$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
 async function setStatus(s0, clear) {
-  if (!cur) return; if (!forMe(s0)) return;
+  if (!cur) return; const p = cur;
+  if (s0 === 'nikogo') { nikogo(p); return; }
+  if (!forMe(s0)) return;
   if (FORM[s0] && !clear) {   // formularz (dane klienta, notatka BZK) – najpierw pełny wiersz
-    const p = cur; if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
+    if (!(await potwierdzZmiane(p, s0))) return;
+    if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
     if (cur === p) openForm(s0); return;
   }
-  const p = cur; const s = p.status === s0 ? null : s0;
-  const patch = { status: s, notatka: $('note').value.trim() || null };
-  if (!(await save(p, patch))) return;
-  msg(s ? 'Zapisano: ' + STAT[s].label : 'Status wyczyszczony');
-  tPo(p, s);
+  await ustawStatus(p, p.status === s0 ? null : s0, { notatka: notaKarty(p) });
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
@@ -2825,7 +2897,7 @@ $('mz').addEventListener('click', async e => {
 
 // ---------- Szybki status (17.12.2026 wieczór, prośba użytkownika) ----------
 // Przytrzymanie pinezki ~0,5 s (lekka wibracja) -> koło statusów wokół palca. Przesunięcie palca na status i puszczenie
-// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 5 s. Statusy z danymi
+// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 6 s (od 21.12 to samo na karcie). Statusy z danymi
 // (spotkanie, BZK/BIK) otwierają kartę z formularzem jak dziś. Zapis tą samą drogą co przyciski karty (save: kolejka offline).
 // „Nikogo nie ma” = status „Odwiedzić ponownie” + dopisek w notatce (bez nowego statusu w bazie).
 // Ruch palca > 10 px albo drugi palec przed upływem 0,5 s = zwykłe przesuwanie / przybliżanie mapy (koło się nie pokazuje).
@@ -2834,8 +2906,8 @@ const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 
   ['spotkanie', 'Spotkanie', STAT.spotkanie.color, 'meet'], ['potencjal', 'Potencjał', STAT.potencjal.color, 'star'], ['bzk', 'BZK/BIK', STAT.bzk.color, 'bzk']]
   .filter(([k]) => k === 'nikogo' || forMe(k));
 const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null };
-const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
-  return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
+const qsNotatka = (p, baza) => { const d = new Date(), z = n => String(n).padStart(2, '0');
+  return [baza === undefined ? p.notatka : baza, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
 function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
   let best = null, bd = Infinity;
   layer.eachLayer(m => { if (!m._pvP) return; const c = map.latLngToContainerPoint(m.getLatLng()), d = Math.hypot(c.x - x, c.y - y);
@@ -2858,17 +2930,9 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
 async function qsWybierz(k) {
   const p = QS.p; qsZamknij(); if (!p) return;
   if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
-  const s = k === 'nikogo' ? 'ponownie' : k, patch = k === 'nikogo' ? { status: s, notatka: qsNotatka(p) } : { status: s };
-  if (k !== 'nikogo' && p.status === s) { msg('Już jest: ' + STAT[s].label, 2000); return; }
-  const prev = { status: p.status ?? null, notatka: p.notatka ?? null };
-  if (!(await save(p, patch))) return;
-  tPo(p, s); qsCofnij(p, prev, k === 'nikogo' ? 'Nikogo nie ma (ponownie)' : STAT[s].label);
-}
-function qsCofnij(p, prev, napis) {
-  const t = $('qundo'); t.querySelector('span').textContent = 'Zapisano: ' + napis; t.hidden = false; clearTimeout(qsCofnij.h);
-  t.onclick = async e => { if (!e.target.closest('button')) return; t.hidden = true; clearTimeout(qsCofnij.h);
-    if (await save(p, prev)) { tPo(p, prev.status); msg('Cofnięto', 1800); } };
-  qsCofnij.h = setTimeout(() => { t.hidden = true; }, 5000);
+  if (k === 'nikogo') { nikogo(p); return; }
+  if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
+  ustawStatus(p, k);   // pytanie przy umowie/leadzie/spotkaniu, zapis, „Cofnij” – jak na karcie
 }
 (() => {
   const el = map.getContainer();
