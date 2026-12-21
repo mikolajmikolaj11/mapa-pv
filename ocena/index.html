@@ -498,6 +498,9 @@ async function wojZBazy(parts) {
   bez.forEach(p => WOJ_DANE[p] = wojZPunktow(pts[p]));
 }
 
+// Zamknięte egzaminy (decyzja użytkownika 21.12.2026: zastępuje je egzamin krajowy A5) – 30 partii niewidocznych na liście
+// i niedostępnych z linku ?p=. W bazie zostają bez zmian (domy i ewentualne oceny); pliki egzaminów też.
+const UKRYTE = /^egz_(kujawskie|warminskie|wielkopolskie)_(0[1-9]|10)$/;
 const MK = 'ocena_menu_otwarte', OK = 'ocena_ostatnia';
 const OTW = new Set((() => { try { return JSON.parse(localStorage.getItem(MK) || '[]'); } catch (e) { return []; } })());
 const zapiszOtw = () => { try { localStorage.setItem(MK, JSON.stringify([...OTW])); } catch (e) {} };
@@ -578,7 +581,7 @@ async function start() {
   $('login').style.display = 'none'; $('main').style.display = 'block';
   const { data: lst, error } = await sb.from('ocena_pinezki').select('partia,grupa').eq('nr', 1);
   if (error) { msg('Brak dostępu – ta strona jest tylko dla konta administratora.', 0); return; }
-  const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_')).sort();   // partie ramek: ramki.html
+  const parts = lst.map(r => r.partia).filter(p => !p.startsWith('ramki_') && !UKRYTE.test(p)).sort();   // partie ramek: ramki.html
   if (!parts.length) { $('prog').textContent = 'Nie ma jeszcze żadnej partii do oceniania.'; $('card').style.display = 'none'; return; }
   PARTS = parts; GRUPA = {}; lst.forEach(r => GRUPA[r.partia] = r.grupa || ''); KLAS = {};
   $('prog').textContent = 'Liczę postęp partii…';
