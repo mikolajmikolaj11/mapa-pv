@@ -2068,7 +2068,7 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
@@ -2346,6 +2346,86 @@ function mFormHtml() {   // formularz celu miesięcznego
 }
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
+
+// ---------- Podsumowanie dnia (C12, 21.12.2026) ----------
+// Z historii zmian (wyzwalacz pv_historia_zapis – bez zmian w bazie): ile domów odwiedzonych, „Nikogo nie ma”, ponownie,
+// odmowy (z powodami), leady, spotkania, umowy, BZK/BIK. Handlowiec – swój dzień; menedżer – on i jego handlowcy;
+// administrator – wszyscy. Dom liczy się raz, według ostatniego statusu nadanego tego dnia przez tę osobę; „Nikogo nie ma”
+// = dopiski „Nikogo nie było DD.MM GG:MM” z tego dnia w notatce (drugie „nikogo” nie zmienia statusu, więc liczone z notatki).
+// Zmiany zrobione bez internetu liczą się od chwili wysłania z datą zmiany (historia bierze czas zmiany).
+const DZ_KAT = [['nikogo', 'Nikogo nie ma'], ['ponownie', 'Odwiedzić ponownie'], ['nie', 'Nie zainteresowany'], ['lead', 'Lead zebrany'],
+  ['spotkanie', 'Spotkanie umówione'], ['umowa', 'Umowa'], ['bzk', 'BZK/BIK']];
+let dzienDni = 0, dzienTekst = '';
+function podsumDnia(rows, d0) {   // rows: historia (rodzaj status/notatka) z jednego dnia; d0 – początek dnia (Date)
+  const z = n => String(n).padStart(2, '0'), dzien = `${z(d0.getDate())}.${z(d0.getMonth() + 1)}`;
+  const re = new RegExp('(?:^|\n)Nikogo nie było ' + dzien.replace('.', '\\.') + ' (\\d\\d:\\d\\d)', 'g');
+  const U = {}, ost = {};   // ost – ostatnia notatka domu (dowolnej osoby): liczymy tylko dopiski NOWE w danym wpisie
+  const u = id => U[id] || (U[id] = { st: {}, nik: {}, nota: {} });
+  for (const r of [...rows].sort((a, b) => new Date(a.czas) - new Date(b.czas))) {
+    if (!r.user_id) continue; const x = u(r.user_id);
+    if (r.rodzaj === 'status') x.st[r.pin_id] = r.status_po || null;
+    else if (r.rodzaj === 'notatka' && r.opis) {
+      const bylo = new Set([...String(ost[r.pin_id] || '').matchAll(re)].map(m => m[1])); ost[r.pin_id] = r.opis;
+      x.nota[r.pin_id] = r.opis; const s = x.nik[r.pin_id] || (x.nik[r.pin_id] = new Set());
+      for (const m of r.opis.matchAll(re)) if (!bylo.has(m[1])) s.add(m[1]);
+    }
+  }
+  const wyn = {};
+  for (const id in U) {
+    const x = U[id], k = Object.fromEntries(DZ_KAT.map(([c]) => [c, 0])), pow = {}, domy = new Set();
+    for (const pin of new Set([...Object.keys(x.st), ...Object.keys(x.nik)])) {
+      const st = x.st[pin], nik = x.nik[pin] && x.nik[pin].size;
+      if (nik && (st === undefined || st === 'ponownie')) { k.nikogo++; domy.add(pin); continue; }
+      if (!st || !(st in k)) continue;
+      k[st]++; domy.add(pin);
+      if (st === 'nie') { const o = odmowaZ(x.nota[pin] !== undefined ? x.nota[pin] : byId[pin] && byId[pin].notatka); if (o) pow[o] = (pow[o] || 0) + 1; }
+    }
+    wyn[id] = { domy: domy.size, k, pow, proby: Object.values(x.nik).reduce((s, v) => s + v.size, 0) };
+  }
+  return wyn;
+}
+function dzienOkno(dni) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - dni); const b = new Date(a); b.setDate(b.getDate() + 1); return [a, b]; }
+async function fillDzien() {
+  document.querySelectorAll('#dzienseg button').forEach(b => b.classList.toggle('on', b.dataset.d === String(dzienDni)));
+  const [a, b] = dzienOkno(dzienDni), kto = !ME ? [] : isAdmin() ? null : ME.rola === 'manager' ? [ME.id, ...teamOf(ME.id).map(x => x.id)] : [ME.id];
+  $('dziensub').textContent = a.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }) +
+    (isAdmin() ? ' · cały zespół' : ME && ME.rola === 'manager' ? ' · Ty i Twoi handlowcy' : '');
+  $('dzienbody').innerHTML = '<div class="dz"><small>Liczę…</small></div>'; dzienTekst = '';
+  let q = sb.from('historia').select('pin_id,czas,user_id,rodzaj,status_po,opis').in('rodzaj', ['status', 'notatka'])
+    .gte('czas', a.toISOString()).lt('czas', b.toISOString()).order('czas').limit(5000);
+  if (kto) q = q.in('user_id', kto);
+  let r; try { r = await q; } catch (e) { r = { error: e }; }
+  if (r.error) { $('dzienbody').innerHTML = `<div class="dz"><small>${navigator.onLine ? 'Nie udało się pobrać historii: ' + esc(r.error.message || String(r.error)) : 'Podsumowanie wymaga internetu – spróbuj, gdy wróci zasięg.'}</small></div>`; return; }
+  const W = podsumDnia(r.data || [], a), ids = Object.keys(W).filter(i => !kto || kto.includes(i))
+    .sort((x, y) => (x === ME.id ? -1 : y === ME.id ? 1 : W[y].domy - W[x].domy));
+  const dz = a.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
+  if (!ids.length) { $('dzienbody').innerHTML = `<div class="dz"><small>${dzienDni ? 'Wczoraj' : 'Dziś'} nie ma jeszcze żadnych wizyt w historii.</small></div>`;
+    dzienTekst = `Podsumowanie dnia ${dz}${ME ? ' – ' + fullName(ME) : ''}: brak wizyt.`; return; }
+  const sum = { domy: 0, k: Object.fromEntries(DZ_KAT.map(([c]) => [c, 0])), pow: {} };
+  const blok = (nazwa, w) => {
+    const pow = Object.entries(w.pow).sort((x, y) => y[1] - x[1]).map(([o, n]) => `${o} ${n}`).join(', ');
+    const html = `<div class="dz"><b class="n">${esc(nazwa)}</b><table><tr><td>Domy odwiedzone</td><td>${w.domy}</td></tr>` +
+      DZ_KAT.map(([c, l]) => `<tr data-k="${c}"><td>${l}</td><td>${w.k[c]}</td></tr>`).join('') + '</table>' +
+      (pow ? `<small>Powody odmowy: ${esc(pow)}</small>` : '') + '</div>';
+    const txt = [`${nazwa}: domy odwiedzone ${w.domy}`, ...DZ_KAT.filter(([c]) => w.k[c]).map(([c, l]) => `${l}: ${w.k[c]}${c === 'nie' && pow ? ' (' + pow + ')' : ''}`)].join('\n');
+    return [html, txt];
+  };
+  const czesci = ids.map(i => { const w = W[i]; sum.domy += w.domy; DZ_KAT.forEach(([c]) => { sum.k[c] += w.k[c]; });
+    for (const o in w.pow) sum.pow[o] = (sum.pow[o] || 0) + w.pow[o]; return blok(i === ME.id ? fullName(ME) + ' (Ty)' : uname(i), w); });
+  if (ids.length > 1) czesci.push(blok('Razem', sum));
+  $('dzienbody').innerHTML = czesci.map(c => c[0]).join('');
+  dzienTekst = `Podsumowanie dnia ${dz}\n\n` + czesci.map(c => c[1]).join('\n\n');
+}
+function openDzien() { closeSheets(); dzienDni = 0; $('dzien').classList.add('open'); fillDzien(); }
+$('dzienbtn').onclick = openDzien;
+$('dzienclose').onclick = () => $('dzien').classList.remove('open');
+$('dzienseg').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { dzienDni = +b.dataset.d; fillDzien(); } });
+$('dziensend').onclick = async () => {
+  if (!dzienTekst) return msg('Podsumowanie jeszcze się liczy.', 2000);
+  if (navigator.share) { try { await navigator.share({ text: dzienTekst }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(dzienTekst); msg('Skopiowano – wklej w SMS-ie albo WhatsAppie.', 3000); }
+  catch (e) { msg('Nie udało się skopiować. Zaznacz tekst ręcznie.', 3000); }
+};
 
 // ---------- Dokumentacja umowy (17.12.2026; baza: sql/24_dokumentacja.sql, prywatny kosz 'umowy') ----------
 // Zdjęcia (jedna galeria) i skany PDF przy domu z umową. Kompresja i składanie PDF w telefonie, bez bibliotek.

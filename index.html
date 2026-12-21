@@ -313,6 +313,12 @@
   .ktel .ic{width:26px;height:26px;padding:6px;border-radius:50%;background:#dcfce7;box-sizing:content-box}
   .mwiecej{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:14px 10px 0}
   .cmhint{font-size:12px;color:var(--mut);padding:4px 10px 8px}
+  #dzien{top:10%;display:none;flex-direction:column;background:var(--mist)}#dzien.open{display:flex}
+  #dzien header{background:var(--paper);border-radius:26px 26px 0 0}
+  #dzienbody{margin:0;padding:8px 10px;overflow:auto;flex:1}.dzienfoot{padding:6px 10px calc(12px + var(--bot))}
+  .dz{background:#fff;border-radius:16px;padding:12px 14px;margin-bottom:8px}.dz b.n{display:block;font-size:16px;margin-bottom:6px}
+  .dz table{width:100%;border-collapse:collapse;font-size:15px}.dz td{padding:4px 0}.dz td+td{text-align:right;font-weight:700}
+  .dz small{display:block;color:var(--mut);font-size:13px;margin-top:4px}
   #moje{top:8%;display:none;flex-direction:column;background:var(--mist)}
   #moje.open{display:flex}
   #moje header{background:var(--paper);border-radius:26px 26px 0 0}
@@ -656,6 +662,7 @@
   <div class="grp mtop">
     <button class="act" data-deals="umowa"><svg class="ic"><use href="#i-deal"/></svg>Umowy<span class="cnt" id="cnt_umowa"></span></button>
     <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Moja sprzedaż</button>
+    <button class="act" id="dzienbtn"><svg class="ic"><use href="#i-check"/></svg>Podsumowanie dnia</button>
     <button class="act" id="klientbtn"><svg class="ic"><use href="#i-user"/></svg>Klienci</button>
   </div>
   <div class="mwiecej">Więcej</div>
@@ -802,6 +809,15 @@
     <input class="srch" id="klq" type="search" placeholder="Szukaj: nazwisko, adres, telefon, produkt">
   </header>
   <div id="klbody"></div>
+</div>
+
+<div id="dzien" class="sheet">
+  <header><div class="grab"></div><b>Podsumowanie dnia</b><small id="dziensub"></small>
+    <button class="x" id="dzienclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <div class="seg" id="dzienseg" style="margin:10px 0 0"><button data-d="0" class="on">Dziś</button><button data-d="1">Wczoraj</button></div>
+  </header>
+  <div id="dzienbody"></div>
+  <div class="dzienfoot"><button type="button" class="dsend" id="dziensend"><svg class="ic"><use href="#i-ext"/></svg>Wyślij podsumowanie</button></div>
 </div>
 
 <div id="moje" class="sheet">
