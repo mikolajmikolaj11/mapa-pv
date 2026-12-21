@@ -1,5 +1,5 @@
 // Service worker aplikacji. Wersja: zmiana tej linii wymusza aktualizację service workera na telefonach.
-const WERSJA = '2026122202';
+const WERSJA = '2026122203';
 // Zasada od 21.12 (C6 – start bez zasięgu): NAJPIERW SIEĆ, pamięć telefonu tylko wtedy, gdy sieci nie ma.
 //  * Otwieranie strony (index.html): zawsze z sieci z pominięciem pamięci przeglądarki (no-cache – incydent 14.12: stary
 //    index.html z pamięci + nowy app.js); udana odpowiedź zostaje w pamięci 'pv-app'. Bez internetu – zapamiętana strona,
