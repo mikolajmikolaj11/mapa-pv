@@ -42,7 +42,17 @@ const $ = id => {
   return document.createElement('div');
 };
 const cfg = window.PV_CONFIG || {};
-const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true } });
+// Limit czasu każdego zapytania (C3, 21.12.2026): przy słabym zasięgu zapytanie nie może wisieć bez końca – po limicie
+// kończy się jak brak internetu (zapisy czekają wtedy w kolejce telefonu i wysyłają się same).
+const LIMIT_MS = (url, m) => /\/storage\/v1\//.test(url) ? 120000 : /\/auth\/v1\//.test(url) ? 15000
+  : /\/rest\/v1\/(?!rpc\/)/.test(url) && m !== 'GET' && m !== 'HEAD' ? 12000 : 60000;
+function pvFetch(input, init) {
+  init = init || {}; const url = typeof input === 'string' ? input : String((input && input.url) || ''), m = String(init.method || (input && input.method) || 'GET').toUpperCase();
+  const ac = new AbortController(), h = setTimeout(() => ac.abort(new DOMException('timeout – brak odpowiedzi serwera', 'TimeoutError')), LIMIT_MS(url, m));
+  if (init.signal) { if (init.signal.aborted) ac.abort(init.signal.reason); else init.signal.addEventListener('abort', () => ac.abort(init.signal.reason), { once: true }); }
+  return fetch(input, { ...init, signal: ac.signal }).finally(() => clearTimeout(h));
+}
+const sb = window.supabase.createClient(cfg.url, cfg.key, { auth: { persistSession: true, autoRefreshToken: true }, global: { fetch: pvFetch } });
 const ic = (n, cls) => `<svg class="ic${cls ? ' ' + cls : ''}"><use href="#i-${n}"/></svg>`;
 
 // ---------- Konto i rola (ustawiane po zalogowaniu) ----------
@@ -552,7 +562,8 @@ function renderStats() {
   const C = lastCnt, todo = isAdmin() ? C('nowe_p') + C('nowe_m') : C('nowe');
   const chip = (k, label, n) => `<span class="chip"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></span>`;
   let h = '';
-  if (OQ.length) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${OQ.length}</b></button>`;
+  const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
+  if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
@@ -1311,10 +1322,12 @@ function pinRow(p) {
   if (isAdmin()) row.ukryta_admin = !!p.ukryta_admin;
   return row;
 }
+const OQ_SWIEZY = 6000;
+const oqCzeka = () => OQ.filter(x => !navigator.onLine || !x.t || Date.now() - x.t > OQ_SWIEZY).length;
 function enqueue(op, p, row) {
-  const ex = OQ.find(x => x.id === p.id);
-  if (ex) Object.assign(ex.row, row); else OQ.push({ op, id: p.id, row: { ...row }, label: title(p) });
-  oqSave();
+  const ex = OQ.find(x => x.id === p.id && x !== wLocie);   // wpisu wysyłanego właśnie teraz nie zmieniamy – nowsza zmiana idzie jako następna
+  if (ex) Object.assign(ex.row, row); else OQ.push({ op, id: p.id, row: { ...row }, label: title(p), t: Date.now() });
+  oqSave(); clearTimeout(enqueue.h); enqueue.h = setTimeout(renderStats, OQ_SWIEZY + 300);
 }
 function applyQueue() {   // po wczytaniu z bazy pokaż zmiany, które jeszcze czekają w telefonie
   for (const it of OQ) {
@@ -1322,23 +1335,51 @@ function applyQueue() {   // po wczytaniu z bazy pokaż zmiany, które jeszcze c
     else if (it.op === 'insert') { const p = { ...it.row }; P.push(p); byId[p.id] = p; }
   }
 }
-let syncing = false;
+// Od 21.12 (C3) każda zmiana idzie tą kolejką: ekran zmienia się od razu, a wysyłka dzieje się w tle. „Od ręki” = wpis
+// wysłany w pierwszych sekundach po zmianie (bez komunikatu i bez przeładowania danych); „zaległy” = czekał na internet.
+let syncing = false, wLocie = null;
+async function odrzucony(it) {   // baza odrzuciła zmianę: pokazujemy stan z bazy (jedna pinezka, bez przeładowania wszystkiego)
+  RECENT.delete(it.id);
+  if (OQ.some(x => x.id === it.id)) return;   // jest już nowsza zmiana tego domu – ona rozstrzygnie
+  const p = byId[it.id]; if (!p) return;
+  if (it.op === 'insert') { P = P.filter(x => x !== p); delete byId[it.id]; if (cur === p) close(); render(); return; }
+  let w = null;
+  try { const r = await sb.from('pins').select('*').eq('id', it.id).maybeSingle(); if (!r.error) w = r.data; } catch (e) {}
+  const q = byId[it.id]; if (!q) return;
+  if (w) { Object.assign(q, w); delete q._lite; } else if (it.prev) Object.assign(q, it.prev);
+  render(); if (cur && cur.id === it.id) open(cur);
+}
 async function syncQueue() {
-  if (syncing || !OQ.length) return; syncing = true; let sent = 0, failed = 0;
+  if (syncing || !OQ.length) return; syncing = true; let sent = 0, failed = 0, zalegle = 0;
   try {
     while (OQ.length) {
-      const it = OQ[0]; let r;
+      const it = OQ[0]; let r; wLocie = it;
+      const odReki = !!it.t && Date.now() - it.t < OQ_SWIEZY;
       try {
         r = it.op === 'insert' ? await sb.from('pins').insert(it.row) : await sb.from('pins').update(it.row).eq('id', it.id).select('id');
         if (!r.error && it.op === 'update' && (!r.data || !r.data.length)) r.error = new Error('brak uprawnień');
+        if (r.error && it.op === 'insert' && r.error.code === '23505') r = {};   // ponowiona wysyłka: dom już jest w bazie
       } catch (e) { r = { error: e }; }
-      if (r.error && isNet(r.error)) break;
-      OQ.shift(); oqSave();
-      if (r.error) { failed++; msg('Nie zapisano zmiany przy „' + it.label + '”. ' + errText(r.error), 7000); } else sent++;
+      wLocie = null;
+      if (r.error && (['PGRST301', 'PGRST302', 'PGRST303'].includes(r.error.code) || /JWT/i.test(r.error.message || ''))) {
+        // wygasła sesja to nie odrzucenie zmiany: odnawiamy i próbujemy raz jeszcze; zmiana zostaje w telefonie
+        const s = await ensureSession(true);
+        if (s === 'ok' && !it.jwt) { it.jwt = 1; continue; }
+        if (s === 'brak') sessionLost();
+        break;
+      }
+      if (r.error && isNet(r.error)) {
+        if (!it.inf) { it.inf = 1; oqSave(); msg('Brak internetu – zmiana zapisana w telefonie, wyślę ją automatycznie.', 4000); }
+        break;
+      }
+      OQ.splice(OQ.indexOf(it), 1); oqSave();
+      if (r.error) { failed++; msg('Nie zapisano zmiany przy „' + it.label + '”. ' + errText(r.error), 7000); await odrzucony(it); }
+      else { sent++; if (!odReki || it.inf) zalegle++; else if (cur && cur.id === it.id) loadHist(cur); }
     }
-  } finally { syncing = false; }
-  if (sent && !OQ.length && !failed) msg('Wysłano zmiany zapisane bez internetu (' + sent + ').');
-  if (sent || failed) { reload(true); refreshCounts(); }
+  } finally { syncing = false; wLocie = null; }
+  if (zalegle && !OQ.length && !failed) msg('Wysłano zmiany zapisane bez internetu (' + zalegle + ').');
+  if (zalegle) reload(true);
+  if (sent || failed) refreshCounts();
 }
 window.addEventListener('online', syncQueue);
 setInterval(syncQueue, 30000);
@@ -1363,33 +1404,26 @@ function keepLocal(t0) {
     }
   }
 }
-let busy = false;
+// Zapis bez czekania na sieć (C3, 21.12.2026): zmiana od razu na ekranie i w kolejce telefonu, wysyłka w tle.
+// Zwraca true, gdy zmiana została przyjęta w telefonie. Gdyby baza ją odrzuciła (uprawnienia, brak wymaganych danych),
+// po chwili pojawi się komunikat „Nie zapisano zmiany przy …”, a dom wróci do stanu z bazy.
+let ostZapis = { id: null, t: 0 };
 async function save(p, patch) {
-  if (busy) { msg('Chwila, zapisuję…'); return false; }
+  // dwa dotknięcia tego samego kafelka pod rząd (drżący palec) – drugie zignorowane, inaczej skasowałoby status
+  if ('status' in patch && ostZapis.id === p.id && Date.now() - ostZapis.t < 400) return false;
+  if ('status' in patch) ostZapis = { id: p.id, t: Date.now() };
   const FIELDS = ['status', 'notatka', 'pv', 'zmieniono', 'zmienil', 'ukryta_admin', 'przypisany', 'autor_statusu', ...CLIENT];
-  busy = true; const had = FIELDS.filter(f => f in p), prev = Object.fromEntries(had.map(f => [f, p[f]]));
+  const had = FIELDS.filter(f => f in p), prev = Object.fromEntries(had.map(f => [f, p[f]]));
   if ('status' in patch && patch.status !== prev.status) p.autor_statusu = patch.status ? (ME && ME.id) : null;
   Object.assign(p, patch, { zmieniono: new Date().toISOString(), zmienil: ME ? ME.id : p.zmienil });
   RECENT.set(p.id, { t: Date.now(), f: { ...patch, zmieniono: p.zmieniono, zmienil: p.zmienil, autor_statusu: p.autor_statusu } });
   render(); if (cur === p) open(p);
-  const row = pinRow(p);
-  try {
-    if (OQ.length) { enqueue('update', p, row); msg('Zapisano w telefonie – wyślę, gdy wróci internet.', 3500); return true; }
-    const { data, error } = await sb.from('pins').update(row).eq('id', p.id).select('id');
-    if (error) throw error;
-    if (!data || !data.length) throw new Error('brak uprawnień');
-    refreshCounts(); if (cur === p) loadHist(p);
-    return true;
-  } catch (e) {
-    if (isNet(e)) { enqueue('update', p, row); msg('Brak internetu – zmiana zapisana w telefonie, wyślę ją automatycznie.', 4000); return true; }
-    for (const f of FIELDS) if (!had.includes(f)) delete p[f];
-    Object.assign(p, prev); RECENT.delete(p.id);
-    // w trakcie zapisu wczytywanie mogło podmienić obiekt domu (keepLocal nałożył na niego zmianę) – cofamy też tam
-    const q = byId[p.id];
-    if (q && q !== p) { for (const f of FIELDS) if (!had.includes(f)) delete q[f]; Object.assign(q, prev); }
-    render(); if (cur && cur.id === p.id) open(cur);
-    msg(errText(e), 4500); return false;
-  } finally { busy = false; }
+  const zalegle = OQ.some(x => x !== wLocie && (x.inf || !navigator.onLine));
+  enqueue('update', p, pinRow(p));
+  const it = OQ[OQ.length - 1]; if (it && it.id === p.id && !it.prev) it.prev = prev;   // stan sprzed zmiany – na wypadek odrzucenia bez internetu
+  if (zalegle || !navigator.onLine) msg('Zapisano w telefonie – wyślę, gdy wróci internet.', 3500);
+  syncQueue();   // w tle – nie czekamy
+  return true;
 }
 // ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania i „Cofnij” (C1, 21.12.2026) ----------
 // Każda zmiana statusu (karta, koło, formularz) pokazuje na kilka sekund pasek „Zapisano: … [Cofnij]”. Cofnij przywraca
