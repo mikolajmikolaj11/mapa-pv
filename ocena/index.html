@@ -229,8 +229,8 @@ function render() {
   $('nr').textContent = `Dom ${pos + 1} / ${view.length}`;
   const arch = isArch(P);
   $('card').classList.toggle('arch', arch); $('helpA').style.display = arch ? '' : 'none'; $('helpO').style.display = arch ? 'none' : '';
-  const egz = s.grupa === 'egzamin' || s.grupa === 'progowa';   // egzamin i partia progowa: bez podpowiedzi, czy dom jest na mapie (ocena „na ślepo”)
-  $('mapa').textContent = arch ? 'kalibracja – zdjęcia archiwalne' : egz ? (s.grupa === 'progowa' ? 'partia progowa – losowy dom' : 'egzamin – losowy dom') : s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
+  const egz = s.grupa === 'egzamin' || s.grupa === 'progowa' || s.grupa === 'kontrola_a8';   // egzamin, partia progowa i kontrola A8 (21.12): bez podpowiedzi, czy dom jest na mapie (ocena „na ślepo”)
+  $('mapa').textContent = arch ? 'kalibracja – zdjęcia archiwalne' : egz ? (s.grupa === 'progowa' ? 'partia progowa – losowy dom' : s.grupa === 'kontrola_a8' ? 'kontrola – losowy dom' : 'egzamin – losowy dom') : s.na_mapie ? 'jest na mapie' : 'nie ma go na mapie';
   $('mapa').classList.toggle('off', !arch && !egz && !s.na_mapie);
   $('warstwa').textContent = s.miejscowosc || '–'; $('adr').textContent = s.adres || '(bez adresu)';
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${s.lat},${s.lon}`;
@@ -384,7 +384,7 @@ async function loadPartia(p) {
   URLS = {}; su.forEach(x => { if (x.signedUrl) URLS[x.path.split('/').pop()] = x.signedUrl; });
   const f = $('filtr'); f.innerHTML = '<option value="">Wszystkie miejscowości</option>';
   const nm = L.filter(s => s.na_mapie).length;
-  if (!isArch(p) && !L.some(s => s.grupa === 'egzamin' || s.grupa === 'progowa')) f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
+  if (!isArch(p) && !L.some(s => s.grupa === 'egzamin' || s.grupa === 'progowa' || s.grupa === 'kontrola_a8')) f.insertAdjacentHTML('beforeend', `<option value="__na">Tylko domy na mapie (${nm})</option><option value="__poza">Tylko domy spoza mapy (${L.length - nm})</option>`);
   [...new Set(L.map(s => s.miejscowosc || ''))].sort((a, b) => a.localeCompare(b, 'pl')).forEach(w => {
     const o = document.createElement('option'); o.value = w; o.textContent = (w || '–') + ' (' + L.filter(s => (s.miejscowosc || '') === w).length + ')'; f.appendChild(o);
   });
@@ -440,7 +440,7 @@ const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 let GRUPA = {}, WOJ_DANE = {}, KLAS = {};   // grupa domu nr 1; województwo z położenia domów; wynik przypisania
 
 function dzialPartii(p, g) {
-  if (/^(egz_|egzamin|kontrola_mapy)/.test(p) || g === 'egzamin' || g === 'kontrola_mapy') return 'egz';
+  if (/^(egz_|egzamin|kontrola_mapy|a8_)/.test(p) || g === 'egzamin' || g === 'kontrola_mapy' || g === 'kontrola_a8') return 'egz';
   if (/^pot_dod/.test(p)) return 'dod';   // przed regułą pot_ (domy pot_dod* mają grupę pot_pow)
   if (/^pot_/.test(p) || /^pot_/.test(g || '')) return 'pot';
   if (/^(progowa|ocz_|arch_|nauka|cel_)/.test(p) || /(^|_)szara\d*(_|$)/.test(p) || /^(progowa|oc_|arch_|blisko_|pod_progiem|tuz_nad|blad_)/.test(g || '')) return 'nauka';
@@ -474,6 +474,8 @@ function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze p
   if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + m[2].replace(/_/g, ' ') + (m[1] ? ' (' + m[1] + ')' : '');
   if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
   if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ');
+  if ((m = p.match(/^egz_pl_a5_(\d+)$/))) return 'egzamin krajowy – część ' + m[1];
+  if ((m = p.match(/^a8_powtorka_(\d+)$/))) return 'kontrola A8 – część ' + m[1];
   if ((m = p.match(/^egz_[a-z]+_(\d+)$/))) return 'egzamin – część ' + m[1];
   if (/^egz_[a-z]+$/.test(p)) return 'egzamin';
   if ((m = p.match(/^kontrola_mapy_\d\d_(\d+)$/))) return 'kontrola mapy nr ' + m[1];
