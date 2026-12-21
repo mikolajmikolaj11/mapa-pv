@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026122102">
+<meta name="pv-wersja" content="2026122110">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -509,6 +509,19 @@
   .qsb .ic{width:22px;height:22px}.qsb small{font-size:8.5px;font-weight:700;line-height:1.05;max-width:58px;text-align:center}
   .qsb.pod{outline:4px solid #fff;outline-offset:2px;filter:brightness(1.15)}.qsb.akt{border-color:#0f172a}
   #qundo{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(76px + var(--bot));z-index:2002;background:var(--ink);color:#fff;padding:8px 8px 8px 16px;border-radius:16px;font-size:14px;font-weight:600;display:flex;align-items:center;gap:12px;box-shadow:0 6px 20px rgba(0,0,0,.3)}
+  #pyt{position:fixed;inset:0;z-index:2700;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(16px + var(--bot))}
+  #pyt[hidden]{display:none}
+  .pytb{background:#fff;border-radius:22px;padding:18px 16px 14px;width:100%;max-width:480px;box-shadow:var(--sh)}
+  .pytb b{display:block;font-size:18px;line-height:1.25}.pytb small{display:block;color:var(--mut);font-size:14px;margin:6px 0 14px;line-height:1.4}
+  .pytb .r{display:flex;gap:8px}.pytb button{flex:1;border:0;border-radius:16px;padding:15px;font-weight:700;font-size:16px;background:var(--mist)}
+  .pytb button.pri{background:#dc2626;color:#fff}
+  /* ten sam dom zmieniony w bazie i w telefonie (P1, 21.12) */
+  #konf{position:fixed;inset:0;z-index:2690;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(16px + var(--bot))}
+  #konf[hidden]{display:none}.konfb{max-height:88vh;overflow:auto}
+  .konfb .kfk{border:1.5px solid var(--line);border-radius:16px;padding:10px 12px;margin-bottom:10px;font-size:15px;line-height:1.4;overflow-wrap:anywhere}
+  .konfb .kfk h4{margin:0 0 4px;font-size:15px}.konfb .kfk div{white-space:pre-line}.konfb .kfk span{color:var(--mut)}.konfb .kfk small{margin:4px 0 0}
+  .konfb .kfk.uw{border-color:#dc2626;color:#991b1b}
+  .konfb .konfr{flex-direction:column}.konfb .konfr button.pri{background:var(--ink)}
   #qundo[hidden]{display:none}#qundo button{border:0;background:#fff;color:var(--ink);font-weight:700;border-radius:12px;padding:8px 12px}
   #micbar{position:fixed;left:12px;right:12px;bottom:calc(14px + var(--bot));z-index:2600;background:#7f1d1d;color:#fff;border-radius:18px;padding:10px 10px 10px 16px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 24px rgba(0,0,0,.35)}#micbar[hidden]{display:none}
   #micbar b{flex:1;font-size:15px}#micczas{font-variant-numeric:tabular-nums;font-weight:700;font-size:16px}
@@ -835,12 +848,14 @@
 <div id="qs" hidden></div>
 <div id="micbar" hidden><span class="micdot"></span><b>Nagrywam notatkę</b><span id="micczas">0:00</span><button type="button" id="micstop">Stop</button></div>
 <div id="qundo" hidden><span></span><button type="button">Cofnij</button></div>
+<div id="konf" hidden><div class="pytb konfb" role="alertdialog" aria-labelledby="konft"><b id="konft"></b><small id="konfs"></small><div id="konfd"></div><div class="r konfr"><button type="button" class="pri" data-kf="baza" id="konfbaza"></button><button type="button" data-kf="moja" id="konfmoja"></button><button type="button" data-kf="pozniej">Zdecyduję później</button></div></div></div>
+<div id="pyt" hidden><div class="pytb" role="alertdialog" aria-labelledby="pytt"><b id="pytt"></b><small id="pyts"></small><div class="r"><button type="button" data-p="nie">Anuluj</button><button type="button" class="pri" data-p="tak" id="pytok">Tak</button></div></div></div>
 
 <script src="lib/leaflet.js"></script>
 <script src="lib/proj4.js"></script>
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026122102"></script>
+<script src="app.js?v=2026122110"></script>
 </body>
 </html>
