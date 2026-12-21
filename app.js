@@ -1260,6 +1260,7 @@ function open(p) {
   $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', okolicaKarta(p), me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
   $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+  $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;   // C8: widok z ulicy przed wizytą
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
   renderOdm(p); renderPowr(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
@@ -2897,6 +2898,18 @@ function mzZJpeg(u8) { for (let i = 2; i + 4 < u8.length && u8[i] === 0xFF;) { c
 async function mzDoJpeg(blob, dane) { const u8 = new Uint8Array(await blob.arrayBuffer()), t = new TextEncoder().encode('PVMZ1' + JSON.stringify(dane));
   if (t.length > 65000) return blob; const h = new Uint8Array([0xFF, 0xFE, (t.length + 2) >> 8, (t.length + 2) & 255]);
   return new Blob([u8.slice(0, 2), h, t, u8.slice(2)], { type: 'image/jpeg' }); }
+// C8 (21.12.2026): „Zdjęcie z góry” na każdej karcie (przed wizytą – pokazać klientowi dach). Przy umowie zapis idzie do
+// dokumentacji domu jak dotąd; bez umowy – zdjęcie zapisuje się w telefonie (pobranie albo „Udostępnij”), nic nie trafia do bazy.
+$('mzkbtn').onclick = () => { if (cur) mzOtworz(cur); };
+async function mzWTelefonie(bl, p) {
+  const nazwa = 'dach_' + (title(p) || p.id).replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '').slice(0, 60) + '.jpg';
+  const f = typeof File === 'function' ? new File([bl], nazwa, { type: 'image/jpeg' }) : null;
+  if (f && navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: 'Zdjęcie z góry – ' + title(p) }); return 'udostępniono'; } catch (e) { if (e && e.name === 'AbortError') return null; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = nazwa; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'pobrano';
+}
 async function mzOtworz(p, stary) {
   if (!p || p.lat == null) return; if (!navigator.onLine) return msg('Zdjęcie z góry wymaga internetu – zrób je, gdy wróci zasięg.', 4000);
   Object.assign(MZ, { p, ks: [], hist: [], akt: null, sel: -1, drag: null, baza: null, stary: null });
@@ -2906,7 +2919,7 @@ async function mzOtworz(p, stary) {
     if (!dane || !Array.isArray(dane.ks)) { const w = window.open(URL.createObjectURL(r.data), '_blank'); if (!w) msg('Tego zdjęcia nie da się poprawiać (zapisane przed 17.12 wieczorem).', 4000); return; }
     MZ.ks = dane.ks; MZ.stary = stary;
   }
-  $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
+  $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; $('mzzap').textContent = dokMoje(p) || stary ? 'Zapisz' : 'Zapisz w telefonie'; mzNarz();
   const c = crs.projection.project(L.latLng(p.lat, p.lon)), h = MZ_M / 2, bb = `&BBOX=${(c.x - h).toFixed(2)},${(c.y - h).toFixed(2)},${(c.x + h).toFixed(2)},${(c.y + h).toFixed(2)}`;
   let img = null;
   // Tylko StandardResolution = to samo zdjęcie co mapa i model (20.12, DECYZJE pkt 4). HighResolution NIE: w ok. 43% domów pokazuje
@@ -3009,6 +3022,10 @@ function mzRozmiar(s, o, uch, p) {
 async function mzZapisz(b) {
   b.disabled = true;
   try { mzRys(true); const c = $('mzcan'), dane = { v: 1, ks: MZ.ks }, bl = await mzDoJpeg(await dokJpeg(c, 0.8), dane), m = await dokBlob(dokSkala(c, DOK_MIN), 0.6), p = MZ.p, st = MZ.stary;
+    if (!dokMoje(p) && !st) {   // C8: przed umową – do telefonu, nie do dokumentacji
+      const w = await mzWTelefonie(bl, p); if (w) { $('mz').hidden = true; MZ.baza = null; msg(w === 'pobrano' ? 'Zdjęcie z góry zapisane w telefonie (Pobrane)' : 'Zdjęcie z góry udostępnione', 2500); }
+      return;
+    }
     $('mz').hidden = true; MZ.baza = null; await dokDodaj(p, 'zdjecie', bl, m, null, true);
     if (st) await dokUsun(p, st);
     msg(`${st ? 'Poprawiono' : 'Zapisano'} zdjęcie z góry (${Math.round(bl.size / 1024)} kB)`, 2500); }
