@@ -1064,8 +1064,8 @@ $('teambody').addEventListener('click', async e => {
 // Statusy z danymi klienta: przed zapisem trzeba wypełnić formularz (baza też tego pilnuje).
 const DEALS = ['lead', 'spotkanie', 'umowa'];
 const FORM = {
-  lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 1, 'area']],
-  spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 1, 'area']],
+  lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 0, 'area']],
+  spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 0, 'area']],
   bzk:       [['klient_imie', 'Imię', 0], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],   // dane osoby – niewymagane (17.12 wieczór)
   umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
