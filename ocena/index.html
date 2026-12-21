@@ -92,6 +92,8 @@
   .pt small{display:block;color:var(--mut);font-size:12px;margin-top:2px;word-break:break-all}
   .pt .pbar{height:4px;background:var(--line);border-radius:2px;overflow:hidden;margin-top:6px}
   .pt .pbar i{display:block;height:100%;background:#16a34a}
+  .teraz{background:#f0fdf4;border:1px solid #bbf7d0;border-radius:12px;padding:4px 0 6px;margin:8px 0 14px}
+  .teraz h3{font-size:17px;margin:10px 12px 4px}
   .pusto{color:var(--mut);font-size:14px;padding:16px 4px}
   @media (max-width:700px){.btns{grid-template-columns:1fr 1fr}.btns .nw,.btns .aX{grid-column:span 2}.b{font-size:15px;padding:13px 4px}.b small{display:none}.pb{font-size:13px;padding:11px 2px}.pb small{display:none}}
 </style>
@@ -360,6 +362,7 @@ async function rate(k) {
 async function loadPartia(p) {
   P = p; history.replaceState(null, '', '?p=' + encodeURIComponent(p));
   try { localStorage.setItem(OK, p); } catch (e) {}
+  if (isPot(p)) zapamietajPot(p);
   $('card').style.display = '';
   $('prog').textContent = 'Ładowanie partii…';
   const rows = []; let from = 0;
@@ -414,8 +417,9 @@ const zakonczona = p => !!(ILE && ILE[p] && ILE[p][0] > 0 && ILE[p][1] >= ILE[p]
 // Dział i województwo liczone z nazwy partii (a gdy nazwa nie mówi – z grupy domów i ich położenia), więc nowe partie
 // same trafiają we właściwe miejsce. Nic nie jest zapisywane w bazie – to tylko widok listy.
 // 20.12: „Dodatkowe (potencjał)” – partie pot_dod* (dodatkowe domy z województwa, od 20.12 podzielone na powiaty
-// pot_dodWW_X); osobno od stron powiatowych pot_pow*. Województwo z cyfr WW w nazwie (wojZNazwy), jak w „Potencjał”.
-const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał (sprzedaż)'], ['dod', 'Dodatkowe (potencjał)'], ['inne', 'Inne']];
+// pot_dodWW_X). Województwo z cyfr WW w nazwie (wojZNazwy), jak w „Potencjał”.
+// 21.12: na liście jeden dział „Potencjał” – pot_dod* w swoim województwie, w zwiniętej sekcji na dole (dzialPotencjal).
+const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał'], ['dod', 'Potencjał – dodatkowe'], ['inne', 'Inne']];
 const DZN = Object.fromEntries(DZIALY);
 // kod, nazwa, punkt środka (podpis z granice_woj.json) – do przypisania partii bez województwa w nazwie
 const WOJ = [['02', 'dolnośląskie', 51.0887, 16.4112], ['04', 'kujawsko-pomorskie', 53.0716, 18.49], ['06', 'lubelskie', 51.2167, 22.9031],
@@ -447,6 +451,7 @@ function dzialPartii(p, g) {
   return 'inne';
 }
 function wojZNazwy(p) {   // kod województwa z nazwy albo null (nie wiadomo); KILKA, gdy nazwa wymienia kilka
+  p = p.replace(/^pot_ort\d+_/, 'ort_');   // pot_ort20_X: 20 = data zdjęć, nie województwo
   let m = p.match(/^pot_[a-z]*?(\d\d)(?![\d])/) || p.match(/^kontrola_mapy_(\d\d)(?![\d])/) || p.match(/(?:^|_)woj(\d\d)(?![\d])/);
   if (m && WOJN[m[1]]) return m[1];
   const n = bezPl(p).replace(/\d{4}-\d\d-\d\d/g, '_').replace(/kujawsko[_-]pomorskie/g, 'kujawskie').replace(/warminsko[_-]mazurskie/g, 'warminskie')
@@ -471,6 +476,8 @@ function wojZPunktow(pts) {   // najbliższy środek województwa dla każdego d
 }
 function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze pod spodem)
   let m;
+  if ((m = p.match(/^pot_ort\d+_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ') + ' – nowe domy';
+  if ((m = p.match(/^pot_pow\d\d[a-z]?_(.+?)_(najlepsze|reszta)(?:_([a-z]))?$/))) return 'powiat ' + m[1].replace(/_/g, ' ') + ' – ' + m[2] + (m[3] ? ' (' + m[3] + ')' : '');
   if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + m[2].replace(/_/g, ' ') + (m[1] ? ' (' + m[1] + ')' : '');
   if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
   if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ');
@@ -480,10 +487,16 @@ function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze p
   if ((m = p.match(/^progowa(\d+)$/))) return 'partia progowa ' + m[1];
   return p;
 }
+// pot_ort20_X: województwo strony powiatowej pot_powWW_X tego samego powiatu; gdy jej nie ma albo jest ich kilka – null (z położenia domów)
+function wojZPowiatu(p) {
+  const m = p.match(/^pot_ort\d+_(.+)$/); if (!m) return null;
+  const k = new Set(PARTS.map(x => x.match(/^pot_pow(\d\d)[a-z]?_(.+?)(?:_(?:najlepsze|reszta)(?:_[a-z])?)?$/)).filter(x => x && x[2] === m[1]).map(x => x[1]));
+  return k.size === 1 && WOJN[[...k][0]] ? [...k][0] : null;
+}
 function klasyfikuj(p) {
   const d = dzialPartii(p, GRUPA[p]);
   let w = wojZNazwy(p);
-  if (!w) w = WOJ_DANE[p] || KILKA;
+  if (!w) w = wojZPowiatu(p) || WOJ_DANE[p] || KILKA;
   return KLAS[p] = { d, w, e: etykieta(p) };
 }
 // Partie bez województwa w nazwie: próbka domów (nr 1, 11, 21 … 191) – kilkaset wierszy, tylko lat/lon
@@ -500,18 +513,52 @@ async function wojZBazy(parts) {
 
 // Zamknięte egzaminy (decyzja użytkownika 21.12.2026: zastępuje je egzamin krajowy A5) – 30 partii niewidocznych na liście
 // i niedostępnych z linku ?p=. W bazie zostają bez zmian (domy i ewentualne oceny); pliki egzaminów też.
-const UKRYTE = /^egz_(kujawskie|warminskie|wielkopolskie)_(0[1-9]|10)$/;
+// Tak samo (prośba użytkownika 21.12.2026) stare i testowe strony potencjału: pot_duze06/14/18, pot_kontrola18, pot_swk*, pot_pn*, pot_wyb*.
+const UKRYTE = /^(egz_(kujawskie|warminskie|wielkopolskie)_(0[1-9]|10)|pot_duze(06|14|18)|pot_kontrola18|pot_(swk|pn|wyb).*)$/;
 const MK = 'ocena_menu_otwarte', OK = 'ocena_ostatnia';
 const OTW = new Set((() => { try { return JSON.parse(localStorage.getItem(MK) || '[]'); } catch (e) { return []; } })());
 const zapiszOtw = () => { try { localStorage.setItem(MK, JSON.stringify([...OTW])); } catch (e) {} };
 const ileTxt = p => ILE && ILE[p] ? `${ILE[p][1]}/${ILE[p][0]}` : '';
+
+// ---------- Dział „Potencjał” (21.12): „Teraz” na górze, ukończone tylko w wyszukiwarce, pot_dod* w zwiniętej sekcji ----------
+const isPot = p => /^pot_/.test(p);
+const OPK = 'ocena_ostatnie_pot';   // ostatnio otwierane strony potencjału w tym telefonie, od najnowszej
+const ostatniePot = () => { try { const a = JSON.parse(localStorage.getItem(OPK) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } };
+function zapamietajPot(p) { try { localStorage.setItem(OPK, JSON.stringify([p, ...ostatniePot().filter(x => x !== p)].slice(0, 20))); } catch (e) {} }
+const zaczeta = p => !!(ILE && ILE[p] && ILE[p][1] > 0 && !zakonczona(p));
+const wPotencjale = p => { const d = (KLAS[p] || klasyfikuj(p)).d; return d === 'pot' || d === 'dod'; };
+function terazPot() {   // najwyżej 3 zaczęte strony: najpierw ostatnio otwarte w tym telefonie, potem najbliższe końca
+  const o = ostatniePot(), nr = p => { const i = o.indexOf(p); return i < 0 ? 999 : i; }, zost = p => ILE[p][0] - ILE[p][1];
+  return PARTS.filter(p => wPotencjale(p) && zaczeta(p)).sort((a, b) => nr(a) - nr(b) || zost(a) - zost(b)).slice(0, 3);
+}
+function zostaloTxt(p) {
+  if (!ILE || !ILE[p] || zakonczona(p)) return '';
+  const n = ILE[p][0] - ILE[p][1], j = n % 10, s = n % 100;
+  return n === 1 ? 'został 1 dom' : j >= 2 && j <= 4 && (s < 12 || s > 14) ? `zostały ${n} domy` : `zostało ${n} domów`;
+}
+function dzialPotencjal(teraz, naz) {   // null = nie ma nic do pokazania
+  const ps = PARTS.filter(p => wPotencjale(p) && !zakonczona(p) && !teraz.includes(p));
+  const kol = (a, b) => (zaczeta(b) - zaczeta(a)) || naz(a, b);
+  const woj = [...new Set(ps.map(p => KLAS[p].w))].sort((a, b) => ((a === KILKA) - (b === KILKA)) || wojNazwa(a).localeCompare(wojNazwa(b), 'pl')).map(w => {
+    const wp = ps.filter(p => KLAS[p].w === w).sort(kol);
+    return { w, gl: wp.filter(p => KLAS[p].d === 'pot'), dod: wp.filter(p => KLAS[p].d === 'dod') };
+  });
+  if (!woj.length) return null;
+  const gl = woj.reduce((s, x) => s + x.gl.length, 0);
+  const html = details('d:pot', `<span class="t">${esc(DZN.pot)}</span><span class="c">${liczTxt(gl, 0)}</span>`,
+    woj.map(y => details(`w:pot:${y.w}`, `<span class="t">${esc(wojNazwa(y.w))}</span><span class="c">${y.gl.length ? liczTxt(y.gl.length, 0) : 'tylko dodatkowe'}</span>`,
+      y.gl.map(przycisk).join('') +
+      (y.dod.length ? details(`x:pot:${y.w}`, `<span class="t">Dodatkowe – rzadko trafiają (${y.dod.length})</span>`, y.dod.map(przycisk).join('')) : '')
+    )).join(''));
+  return { d: 'pot', otw: ps.length, html };
+}
 
 function przycisk(p) {
   const k = KLAS[p] || klasyfikuj(p), i = ILE && ILE[p], proc = i && i[0] ? Math.round(100 * i[1] / i[0]) : 0;
   const w = i && i[1] > 0 && i[1] < i[0];   // zaczęta, nieskończona
   return `<button class="pt${p === P ? ' biez' : ''}" data-p="${esc(p)}"><span class="pl"><span>${esc(k.e)}${p === P ? ' · teraz' : ''}</span>` +
     `<span class="pr${w ? ' w' : ''}">${i ? ileTxt(p) : ''}</span></span>` +
-    (k.e !== p ? `<small>${esc(p)}</small>` : '') + (i ? `<span class="pbar"><i style="width:${proc}%"></i></span>` : '') + '</button>';
+    (wPotencjale(p) ? (zostaloTxt(p) ? `<small>${zostaloTxt(p)}</small>` : '') : k.e !== p ? `<small>${esc(p)}</small>` : '') + (i ? `<span class="pbar"><i style="width:${proc}%"></i></span>` : '') + '</button>';
 }
 function liczTxt(otw, zak) {
   return (otw ? `<b>otwarte: ${otw}</b>` : 'otwartych brak') + (zak ? ` · ukończone: ${zak}` : '');
@@ -532,8 +579,9 @@ function renderDrzewo() {
       : '<p class="pusto">Nic nie pasuje. Wpisz np. nazwę powiatu bez polskich liter („wloclawski”).</p>';
     return;
   }
-  const kol = DZIALY.map(([d]) => d);
+  const kol = DZIALY.map(([d]) => d).filter(d => d !== 'dod'), teraz = terazPot();
   const dz = kol.map(d => {
+    if (d === 'pot') return dzialPotencjal(teraz, naz);
     const ps = PARTS.filter(p => KLAS[p].d === d);
     if (!ps.length) return null;
     const woj = [...new Set(ps.map(p => KLAS[p].w))].map(w => {
@@ -543,14 +591,21 @@ function renderDrzewo() {
     const otw = woj.reduce((s, x) => s + x.otw.length, 0), zak = woj.reduce((s, x) => s + x.zak.length, 0);
     return { d, woj, otw, zak };
   }).filter(Boolean).sort((a, b) => (!!b.otw - !!a.otw) || kol.indexOf(a.d) - kol.indexOf(b.d));
-  $('drzewo').innerHTML = dz.map(x => details('d:' + x.d, `<span class="t">${esc(DZN[x.d])}</span><span class="c">${liczTxt(x.otw, x.zak)}</span>`,
+  const gora = teraz.length ? '<div class="teraz"><h3>Teraz</h3>' + teraz.map(p => przycisk(p).replace('<small>',
+    `<small>${esc(wojNazwa(KLAS[p].w))}${KLAS[p].d === 'dod' ? ' · dodatkowe' : ''} · `)).join('') + '</div>' : '';
+  $('drzewo').innerHTML = gora + (dz.map(x => x.html || details('d:' + x.d, `<span class="t">${esc(DZN[x.d])}</span><span class="c">${liczTxt(x.otw, x.zak)}</span>`,
     x.woj.map(y => details(`w:${x.d}:${y.w}`, `<span class="t">${esc(wojNazwa(y.w))}</span><span class="c">${liczTxt(y.otw.length, y.zak.length)}</span>`,
       y.otw.map(przycisk).join('') +
       (y.zak.length ? details(`z:${x.d}:${y.w}`, `<span class="t">Ukończone (${y.zak.length})</span>`, y.zak.map(przycisk).join('')) : '')
-    )).join(''))).join('') || '<p class="pusto">Nie ma jeszcze żadnej partii do oceniania.</p>';
+    )).join(''))).join('') || (gora ? '' : '<p class="pusto">Nie ma jeszcze żadnej partii do oceniania.</p>'));
 }
 function otworzSciezke(p) {   // rozwija dział i województwo bieżącej partii (i „Ukończone”, jeśli w nich jest)
   const k = KLAS[p] || klasyfikuj(p);
+  if (wPotencjale(p)) {   // strona z „Teraz” jest już na górze – nic nie rozwijamy
+    if (terazPot().includes(p)) return;
+    OTW.add('d:pot'); OTW.add('w:pot:' + k.w); if (k.d === 'dod' && !zakonczona(p)) OTW.add('x:pot:' + k.w);
+    zapiszOtw(); return;
+  }
   OTW.add('d:' + k.d); OTW.add(`w:${k.d}:${k.w}`); if (zakonczona(p)) OTW.add(`z:${k.d}:${k.w}`);
   zapiszOtw();
 }
