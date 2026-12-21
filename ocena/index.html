@@ -453,12 +453,12 @@ async function policz(tab) {
   res.forEach(r => r.data.forEach(x => n[x.partia] = (n[x.partia] || 0) + 1));
   return n;
 }
-// Od 21.12: liczniki liczy baza (funkcja ocena_liczniki, sql/27) – jedna mała odpowiedź zamiast całej kolumny „partia”.
+// Od 21.12: liczniki liczy baza (funkcja ocena_liczniki, sql/28) – jedna mała odpowiedź zamiast całej kolumny „partia”.
 // Gdy funkcji jeszcze nie ma w bazie (albo zwróci błąd) – liczenie po staremu.
 async function liczniki(parts) {
   const n = {};
   const r = await sb.rpc('ocena_liczniki');
-  if (!r.error && r.data && typeof r.data === 'object') { parts.forEach(p => { const x = r.data[p] || [0, 0]; n[p] = [Number(x[0]) || 0, Number(x[1]) || 0]; }); return n; }
+  if (!r.error && r.data && typeof r.data === 'object' && !Array.isArray(r.data)) { parts.forEach(p => { const x = r.data[p] || [0, 0]; n[p] = [Number(x[0]) || 0, Number(x[1]) || 0]; }); return n; }
   const [d, o] = await Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]);
   parts.forEach(p => n[p] = [d[p] || 0, o[p] || 0]); return n;
 }
