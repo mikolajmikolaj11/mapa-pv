@@ -52,6 +52,15 @@
   .sb.zad.on{background:#0f766e;border-color:#0f766e;color:#fff}
   .sb.zap.on{background:#9a3412;border-color:#9a3412;color:#fff}
   .nav{display:flex;gap:8px;margin-top:10px}
+  .nav #cof{flex:1.2;font-weight:700;border-color:#111827}.nav #cof:disabled{opacity:.4;font-weight:400;border-color:#d1d5db}
+  .tempo{font-size:13px;color:var(--mut);margin:-4px 0 8px}.tempo:empty{display:none}
+  /* powiększenie zdjęcia (21.12): dotknięcie – cały ekran, przewijanie w bok, drugie dotknięcie zamyka */
+  .imgs{cursor:zoom-in}
+  #zoom{display:none;position:fixed;inset:0;z-index:20;background:#000;overflow:auto;-webkit-overflow-scrolling:touch;cursor:zoom-out}
+  #zoom.vis{display:flex;align-items:center}
+  #zoomi{flex:none;width:max(200vw,min(200vh,2400px));aspect-ratio:2/1;background-size:100% 1000%;background-repeat:no-repeat}
+  #zoomx{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:21;display:none;border:0;border-radius:999px;background:rgba(255,255,255,.92);font-weight:700;padding:10px 14px;font-size:15px}
+  #zoom.vis+#zoomx{display:block}
   .nav button{flex:1;border:1px solid #d1d5db;background:#fff;border-radius:10px;padding:10px 6px;font-size:14px;cursor:pointer}
   .help{font-size:13px;color:var(--mut);margin-top:12px;line-height:1.45}
   #msg{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:#111827;color:#fff;padding:9px 13px;border-radius:10px;font-size:14px;display:none;max-width:92%;text-align:center;z-index:9}
@@ -116,6 +125,7 @@
     </header>
     <div class="prog" id="prog">Ładowanie…</div>
     <div class="bar"><div id="barfill"></div></div>
+    <div class="tempo" id="tempo"></div>
     <div class="card" id="card">
       <div class="imgs"><div id="img" role="img" aria-label="Zdjęcie lotnicze domu"></div></div>
       <div class="cap"><span class="c2">Zbliżenie na dom</span><span class="c2">Okolica – dom na czerwono, jego budynki na żółto</span><span class="c3"><span>B – przed 04.2022</span><span>A – od 04.2022</span><span>TERAZ</span></span></div>
@@ -157,6 +167,7 @@
         </div>
       </div>
       <div class="nav">
+        <button id="cof" disabled>↶ Cofnij ocenę</button>
         <button id="prev">← Poprzedni</button>
         <button id="next">Następny →</button>
         <button id="first">Pierwszy nieoceniony</button>
@@ -179,6 +190,7 @@
     <div id="drzewo"></div>
   </div>
 </div>
+<div id="zoom"><div id="zoomi"></div></div><button id="zoomx" type="button">Zamknij ✕</button>
 <div id="msg"></div>
 <script src="../lib/supabase.js"></script>
 <script src="../config.js?v=2026120301"></script>
@@ -244,8 +256,41 @@ function render() {
   document.querySelectorAll('.sb').forEach(b => b.classList.toggle('on', b.dataset.st === st));
   document.querySelectorAll('.b').forEach(b => b.classList.toggle('on', (arch ? b.dataset.a : b.dataset.k) === kk));
   renderPow(s);
+  $('cof').disabled = !COF.length; renderTempo();
   preload(pos);
 }
+
+// ---------- Cofnij, tempo, powiększenie (C13, 21.12.2026) ----------
+// Cofnij: wraca do domu ocenionego przed chwilą. Jeśli dom miał wcześniej inną ocenę – przywraca ją (zwykłym zapisem);
+// jeśli to była pierwsza ocena – zostawia ją zaznaczoną do poprawy jednym dotknięciem (wiersza z bazy nie kasujemy).
+let COF = [];          // ostatnie oceny tej sesji: { partia, id, prev }
+let TEMPO = [];        // czasy ocen z tej sesji (ms)
+function cofnij() {
+  const c = COF.pop(); if (!c) return;
+  if (c.partia !== P) { COF = []; render(); return; }
+  let i = view.findIndex(x => x.id === c.id);
+  if (i < 0) { $('filtr').value = ''; rebuild(); i = view.findIndex(x => x.id === c.id); }
+  if (i >= 0) pos = i;
+  TEMPO.pop(); powId = null;
+  if (c.prev) {
+    const r = Object.assign({}, c.prev, { partia: P, id: c.id, czas: new Date().toISOString() });
+    O[c.id] = r; msg('Cofnięto – wróciła poprzednia ocena tego domu.', 2500); render(); save(r);
+  } else { msg('Wróciłem do poprzedniego domu – wybierz właściwą ocenę.', 3000); render(); }
+  try { liczBiezaca(); listaPartii(); } catch (e) {}
+}
+function renderTempo() {
+  const n = TEMPO.length; if (!n) { $('tempo').textContent = ''; return; }
+  const t = Date.now(), ost = TEMPO.filter(x => t - x < 5 * 60000), okno = Math.max(1, Math.min(5, (t - TEMPO[0]) / 60000));
+  const naMin = ost.length / okno, zost = L.filter(s => !O[s.id]).length;
+  $('tempo').textContent = `W tej sesji: ${n}` + (n >= 5 ? ` · tempo ok. ${Math.round(naMin)} na minutę` + (zost && naMin >= 1 ? ` · do końca partii ok. ${Math.max(1, Math.round(zost / naMin))} min` : '') : '');
+}
+function zoomOtworz(e) {
+  const s = view[pos]; if (!s || !imgUrl(s)) return;
+  const z = $('zoom'), i = $('zoomi'), r = $('img').getBoundingClientRect(), fx = (e.clientX - r.left) / Math.max(1, r.width);
+  i.style.backgroundImage = $('img').style.backgroundImage; i.style.backgroundPosition = $('img').style.backgroundPosition;
+  z.classList.add('vis'); z.scrollLeft = Math.max(0, fx * i.offsetWidth - z.clientWidth / 2); z.scrollTop = 0;
+}
+const zoomZamknij = () => $('zoom').classList.remove('vis');
 
 // Pasek powodu: dla bieżącego domu, jeśli ma „Jest PV, ukryj”; inaczej dla domu ocenionego przed chwilą
 function powCel(s) {
@@ -347,12 +392,15 @@ async function rate(k) {
     if (st !== undefined) r.stan_posesji = st;
     delete STP[s.id];
   }
+  COF.push({ partia: P, id: s.id, prev: O[s.id] || null }); if (COF.length > 30) COF.shift();
+  TEMPO.push(Date.now());
   O[s.id] = r;
   powId = k === 'jukr' ? s.id : null;
   const next = view.findIndex((x, i) => i > pos && !O[x.id]);
   pos = next >= 0 ? next : Math.min(pos + 1, view.length - 1);
   render();
   if (L.every(x => O[x.id])) msg('Wszystkie domy ocenione – dziękuję!', 5000);
+  else if (TEMPO.length % 200 === 0) msg(`${TEMPO.length} ocen bez przerwy – zrób kilka minut przerwy, zmęczenie psuje oceny.`, 7000);
   try { liczBiezaca(); listaPartii(); } catch (e) {}   // licznik listy partii nigdy nie blokuje zapisu oceny
   await save(r);
 }
@@ -367,7 +415,7 @@ async function loadPartia(p) {
     const { data, error } = await sb.from('ocena_pinezki').select('id,nr,lat,lon,na_mapie,adres,miejscowosc,sp,si,grupa').eq('partia', p).order('nr').range(from, from + 999);
     if (error) throw error; rows.push(...data); if (data.length < 1000) break; from += 1000;
   }
-  L = rows; O = {}; powId = null; STP = {};
+  L = rows; O = {}; powId = null; STP = {}; COF = [];
   from = 0;
   let pola = isArch(p) ? 'id,o,s,powod,archiwum' : stanKol ? 'id,o,s,powod,stan_posesji' : 'id,o,s,powod';
   for (;;) {
@@ -404,6 +452,15 @@ async function policz(tab) {
   for (const r of await Promise.all(reszta)) { if (r.error) throw r.error; res.push(r); }
   res.forEach(r => r.data.forEach(x => n[x.partia] = (n[x.partia] || 0) + 1));
   return n;
+}
+// Od 21.12: liczniki liczy baza (funkcja ocena_liczniki, sql/27) – jedna mała odpowiedź zamiast całej kolumny „partia”.
+// Gdy funkcji jeszcze nie ma w bazie (albo zwróci błąd) – liczenie po staremu.
+async function liczniki(parts) {
+  const n = {};
+  const r = await sb.rpc('ocena_liczniki');
+  if (!r.error && r.data && typeof r.data === 'object') { parts.forEach(p => { const x = r.data[p] || [0, 0]; n[p] = [Number(x[0]) || 0, Number(x[1]) || 0]; }); return n; }
+  const [d, o] = await Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]);
+  parts.forEach(p => n[p] = [d[p] || 0, o[p] || 0]); return n;
 }
 function liczBiezaca() {   // licznik bieżącej partii z tego, co widać na stronie (także oceny czekające w telefonie)
   if (ILE && P) ILE[P] = [L.length, L.filter(s => O[s.id]).length];
@@ -586,7 +643,7 @@ async function start() {
   PARTS = parts; GRUPA = {}; lst.forEach(r => GRUPA[r.partia] = r.grupa || ''); KLAS = {};
   $('prog').textContent = 'Liczę postęp partii…';
   const [ile] = await Promise.all([
-    Promise.all([policz('ocena_pinezki'), policz('ocena_oceny')]).then(([d, o]) => { const n = {}; parts.forEach(p => n[p] = [d[p] || 0, o[p] || 0]); return n; })
+    liczniki(parts)
       .catch(() => null),   // bez liczników – lista wszystkich partii bez postępu
     wojZBazy(parts).catch(() => {})   // bez próbki – partie bez województwa w nazwie idą do „Kilka województw”
   ]);
@@ -616,6 +673,8 @@ document.querySelectorAll('.b').forEach(b => b.onclick = () => rate(b.dataset.a 
 document.querySelectorAll('.pb').forEach(b => b.onclick = () => setPowod(b.dataset.p));
 document.querySelectorAll('.sb').forEach(b => b.onclick = () => setStan(b.dataset.st));
 $('powx').onclick = () => { powId = null; render(); };
+$('cof').onclick = cofnij;
+$('img').parentNode.onclick = zoomOtworz; $('zoom').onclick = zoomZamknij; $('zoomx').onclick = zoomZamknij;
 $('prev').onclick = () => { pos--; render(); };
 $('next').onclick = () => { pos++; render(); };
 $('first').onclick = () => { pos = firstUnrated(); render(); };
@@ -631,12 +690,14 @@ $('drzewo').addEventListener('toggle', e => {   // zapamiętanie rozwiniętych d
 }, true);
 document.addEventListener('keydown', e => {
   if (menuOtwarte()) { if (e.key === 'Escape' && P) menuZamknij(); return; }   // przy otwartej liście klawisze nie oceniają
+  if ($('zoom').classList.contains('vis')) { zoomZamknij(); if (e.key === 'Escape') return; }
   if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
   const k = e.key.toLowerCase();
   if (isArch(P) && k >= '1' && k <= '5' && k.length === 1) rate(AK[+k - 1]);
   else if (k === '1') rate('pot'); else if (k === '2') rate('jest'); else if (k === '3') rate('jukr');
   else if (k === '4') rate('nie'); else if (k === '5') rate('nw');
   else if (POWK[k]) setPowod(POWK[k]);
+  else if (k === 'backspace') cofnij();
   else if (k === 'z') setStan('zadbane'); else if (k === 'x') setStan('zapuszczone');
   else if (k === 'arrowleft') { pos--; render(); } else if (k === 'arrowright') { pos++; render(); }
 });
