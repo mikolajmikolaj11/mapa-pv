@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122201';
+const WERSJA_APP = '2026122202';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -343,6 +343,9 @@ async function loadMe() {
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) throw error;
   ME = data || { id: user.id, email: user.email, rola: null };
+  pokazMe();
+}
+function pokazMe() {   // konto na ekranie (po pobraniu z bazy albo z migawki bez internetu – C6)
   document.body.classList.remove('role-admin', 'role-manager', 'role-handlowiec');
   if (ME.rola) document.body.classList.add('role-' + ME.rola);
   const n = fullName(ME);
@@ -365,6 +368,43 @@ async function wykryjPowrot() {
     localStorage.setItem('pv_powrot', POWROT ? '1' : '0');
   } catch (e) {}
 }
+// ---------- Start bez internetu (C6, 21.12.2026) ----------
+// Po każdym udanym wczytaniu z bazy telefon zapisuje migawkę (IndexedDB 'pv_offline': konto, zespół, tereny, domy).
+// Gdy aplikacja startuje bez zasięgu (pliki aplikacji daje wtedy service worker z pamięci telefonu), mapa pokazuje domy
+// z migawki z napisem „Bez internetu – dane z GG:MM”. Zmiany idą do kolejki telefonu (jak dotąd) i wysyłają się same;
+// po powrocie internetu aplikacja wczytuje się od nowa z bazy. Wylogowanie kasuje migawkę.
+let OFFLINE = null;   // czas migawki (ms), gdy aplikacja działa z danych zapisanych w telefonie
+const OFF_MAX = 80000;   // większych zbiorów (administrator przy dużym obszarze) nie zapisujemy
+function offDb() { return new Promise((ok, no) => { const r = indexedDB.open('pv_offline', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('s', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); }
+async function offQ(mode, fn) { const db = await offDb(); return new Promise((ok, no) => {
+  const t = db.transaction('s', mode), r = fn(t.objectStore('s')); t.oncomplete = () => { ok(r && r.result); db.close(); }; t.onerror = () => { no(t.error); db.close(); }; }); }
+function offZapisz() {
+  clearTimeout(offZapisz.h); offZapisz.h = setTimeout(() => {
+    if (!ME || OFFLINE || !P.length || P.length > OFF_MAX || !window.indexedDB) return;
+    const s = { id: ME.id, t: Date.now(), ME, USERS, TER, P, ADM: isAdmin() ? ADM : {}, POT: [...POT] };
+    offQ('readwrite', st => st.put(s)).catch(e => zapiszBlad('migawka bez internetu', (e && e.message) || String(e)));
+  }, 1500);
+}
+const offCzytaj = uid => window.indexedDB ? offQ('readonly', st => st.get(uid)).catch(() => null) : Promise.resolve(null);
+const offUsun = () => window.indexedDB ? offQ('readwrite', st => st.clear()).catch(() => {}) : Promise.resolve();
+function tokenUid() {   // konto z zapamiętanego logowania (gdy bez internetu nie da się odnowić sesji)
+  try { const k = Object.keys(localStorage).find(x => /^sb-.+-auth-token$/.test(x)), v = k && JSON.parse(localStorage.getItem(k));
+    return (v && v.user && v.user.id) || null; } catch (e) { return null; }
+}
+async function startOffline(uid) {
+  const s = uid && await offCzytaj(uid); if (!s || !s.ME || !Array.isArray(s.P)) return false;
+  ME = s.ME; USERS = s.USERS || {}; TER = s.TER || []; ADM = s.ADM || {}; POT = new Set(s.POT || []);
+  pokazMe(); tLoad(); renderTer();
+  P = s.P; byId = Object.fromEntries(P.map(p => [p.id, p])); OFFLINE = s.t;
+  if (viewMode()) { GLOBAL = true; LOADED = onCats(); VIEWB = null; }
+  applyQueue(); render(); renderStats();
+  started = true; GOTOWE = true; $('login').style.display = 'none'; startGps(false);
+  msg('Bez internetu – pokazuję dane zapisane w telefonie. Zmiany wyślę, gdy wróci zasięg.', 5000);
+  window.addEventListener('online', poOffline, { once: true });
+  return true;
+}
+async function poOffline() { if (!OFFLINE) return; OFFLINE = null; started = false; await start(); renderStats(); }
 async function loadTeam() {
   const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select('id,user_id,nazwa,poly,teryt').order('id')]);
   if (u.error) throw u.error; if (t.error) throw t.error;
@@ -491,6 +531,7 @@ async function loadAllGen(gen, opts) {
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
+  offZapisz();   // C6: migawka do startu bez internetu
 }
 // Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
 async function fetchMissing(ponow) {
@@ -559,6 +600,7 @@ function sessionLost() {
   $('login').style.display = 'flex'; $('loginerr').textContent = 'Sesja wygasła – zaloguj się ponownie.';
 }
 async function reload(quiet, opts) {
+  if (OFFLINE) { if (navigator.onLine) poOffline(); return; }   // C6: dane z migawki – wczytanie z bazy po powrocie internetu
   if ((await ensureSession()) === 'brak') { sessionLost(); return; }
   try { await loadAll(opts); if (!quiet) msg('Dane odświeżone (' + P.length + ' pinezek)'); }
   catch (e) {
@@ -578,6 +620,7 @@ function renderStats() {
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
   if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
+  if (OFFLINE) h += `<span class="chip cntstale">Bez internetu – dane z ${new Date(OFFLINE).toLocaleString('pl-PL', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>`;   // C6
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
@@ -3624,7 +3667,7 @@ map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { s
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
 // Wyloguj – tylko to urządzenie (13.12: domyślne signOut() wylogowywało wszystkie urządzenia i narzędzia na tym koncie)
-const wyloguj = async scope => { try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) localStorage.removeItem('pv_moje_' + ME.id); } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+const wyloguj = async scope => { await offUsun(); try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) localStorage.removeItem('pv_moje_' + ME.id); } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
@@ -3644,7 +3687,10 @@ let started = false;
 async function start(fresh) {
   if (started) return; started = true;
   try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot()]); }
-  catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
+  catch (e) {
+    if (isNet(e) && await startOffline((ME && ME.id) || tokenUid())) return;   // C6: bez zasięgu – dane z telefonu
+    msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000);
+  }
   await reload(true);
   loadGranice();
   if (ME) { mojeLoadLocal(); if (MQ.length) mojeWyslij(); dokSync(); }   // umowy dopisane bez internetu – wyślij
@@ -3662,15 +3708,18 @@ async function start(fresh) {
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
+  if (OFFLINE) { if (navigator.onLine) poOffline(); return; }   // C6
   if ((await ensureSession()) === 'brak') { sessionLost(); return; }   // po uśpieniu: najpierw ważny token
   sledzenie();   // powrót do aplikacji: w godzinach 8–20 śledzenie po cichu
   try { await loadTeam(); } catch (e) {} reload(true, { adm: true });
 });
 (async () => {
   if (!cfg.url || cfg.url.startsWith('WSTAW')) { $('stats').textContent = 'Brak konfiguracji bazy (config.js).'; return; }
-  const { data } = await sb.auth.getSession();
-  if (data && data.session) start(); else $('login').style.display = 'flex';
+  let data = null; try { ({ data } = await sb.auth.getSession()); } catch (e) {}
+  if (data && data.session) start();
+  else if (!navigator.onLine && await startOffline(tokenUid())) return;   // C6: bez internetu sesji nie da się odnowić – migawka
+  else $('login').style.display = 'flex';
 })();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026121715').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js?v=2026122202').catch(() => {});
 })();
