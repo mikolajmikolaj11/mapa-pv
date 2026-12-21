@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122110';
+const WERSJA_APP = '2026122201';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -270,7 +270,13 @@ const Pin = L.CircleMarker.extend({
 });
 
 // ---------- Pomocnicze ----------
-function msg(t, ms) { const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500); }
+// msg.brak (22.12): w pamięci telefonu nie ma miejsca na kolejkę zmian – zmiana jest tylko w otwartej aplikacji (oqSave). Dopóki tak
+// jest, żaden komunikat nie mówi „zapisano” i każdy ostrzega przed zamknięciem aplikacji.
+const BRAK = 'Telefon nie ma miejsca na zapis zmian – nie zamykaj aplikacji, dopóki się nie wyślą.';
+function msg(t, ms) {
+  if (msg.brak) { t = t === BRAK || /^(Zapisano|Notatka zapisana|Dodano|Status wyczyszczony|Wyczyszczono)/.test(t) ? BRAK : t + ' ' + BRAK; ms = ms === 0 ? 0 : Math.max(ms || 0, 8000); }
+  const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500);
+}
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`;   // jazda autem (13.12)
 // Kod pocztowy (pins.kod_pocztowy z PRG, sql/25, 17.12): „ul. X 5, 26-200 Końskie”; wieś „Niziny 159, 28-142”. Bez kodu – jak dawniej.
@@ -544,7 +550,8 @@ function renderStats() {
   const chip = (k, label, n) => `<span class="chip"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></span>`;
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
-  if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
+  if (msg.brak) h += `<button class="chip wait" id="qchip">${ic('refresh')}Nie zamykaj aplikacji – niezapisane zmiany <b>${OQ.filter(moj).length}</b></button>`;
+  else if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
   const spor = OQ.filter(x => x.konflikt && moj(x)).length;
   if (spor) h += `<button class="chip wait" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
@@ -776,7 +783,7 @@ async function addPin(lat, lon) {
   RECENT.set(p.id, { t: Date.now(), f: {}, ins: { ...p } });
   if (ME) p.zmienil = ME.id;
   P.push(p); byId[p.id] = p; render(); open(p);
-  msg(navigator.onLine ? 'Dodano dom z PV' + (p.adres ? ': ' + p.adres : '') : 'Dom zapisany w telefonie – wyślę go, gdy wróci internet.', 3500);
+  msg(navigator.onLine ? 'Dodano dom z PV' + (p.adres ? ': ' + p.adres : '') : msg.brak ? 'Brak internetu.' : 'Dom zapisany w telefonie – wyślę go, gdy wróci internet.', 3500);
   syncQueue();
 }
 const editing = () => !!tool && (tool.mode === 'pick' || tool.mode === 'draw');
@@ -1309,26 +1316,36 @@ const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet')
 const PO = new Map(), poKl = (id, z) => id + '|' + czasK(z);
 function dojdz(id, z) { if (z === undefined) return z; for (let i = 0; i < 200 && PO.has(poKl(id, z)); i++) z = PO.get(poKl(id, z)); return z; }
 
-const oqCzytaj = () => { try { const a = JSON.parse(localStorage.getItem('pv_queue') || '[]'); return Array.isArray(a) ? a.filter(x => x && x.id && x.row) : []; } catch (e) { return []; } };
+// Kolejka ma nową nazwę (22.12): wersje sprzed 21.12 zapisują całe „pv_queue” od nowa, więc stare okno aplikacji otwarte obok
+// kasowało zmiany z nowego. „pv_queue” tylko przejmujemy przy starcie (wpisy bez „v” – ocenStary), nigdy do niej nie piszemy.
+const OQK = 'pv_kolejka', OQK_DAWNA = 'pv_queue';
+const oqCzytaj = k => { try { const a = JSON.parse(localStorage.getItem(k || OQK) || '[]'); return Array.isArray(a) ? a.filter(x => x && x.id && x.row) : []; } catch (e) { return []; } };
 const oqKl = x => x.id + '|' + (x.row.zmieniono || '');
 const moj = x => !x.uid || !ME || x.uid === ME.id;
-let OQ = oqCzytaj(), oqZnane = new Set(OQ.map(oqKl));   // oqZnane – wpisy, które ta karta przeglądarki widziała w pamięci telefonu
+let OQ = oqCzytaj();
+try {
+  const d = localStorage.getItem(OQK_DAWNA), s = new Set(OQ.map(oqKl)), n = oqCzytaj(OQK_DAWNA).filter(x => !s.has(oqKl(x)));
+  if (n.length) { OQ.push(...n); localStorage.removeItem(OQK_DAWNA); try { localStorage.setItem(OQK, JSON.stringify(OQ)); } catch (e) { localStorage.setItem(OQK_DAWNA, d); } }   // brak miejsca – zostaje pod starą nazwą
+  else if (d !== null) localStorage.removeItem(OQK_DAWNA);
+} catch (e) {}
+let oqZnane = new Set(oqCzytaj().map(oqKl));   // oqZnane – wpisy, które ta karta przeglądarki widziała w pamięci telefonu
 // Ta sama kolejka bywa otwarta dwa razy (aplikacja z ikony i karta przeglądarki): nie kasujemy cudzych wpisów i nie wysyłamy
 // drugi raz tego, co druga karta już załatwiła.
 function oqZgraj() {
-  if (localStorage.getItem('pv_queue') === null) return;
+  if (localStorage.getItem(OQK) === null) return;
   const s = new Set(oqCzytaj().map(oqKl)); OQ = OQ.filter(x => x === wLocie || !oqZnane.has(oqKl(x)) || s.has(oqKl(x)));
 }
 function oqSave() {
   try {
     oqZgraj(); const tu = new Set(OQ.map(oqKl));
     const s = JSON.stringify([...oqCzytaj().filter(x => !tu.has(oqKl(x)) && !oqZnane.has(oqKl(x))), ...OQ]);
-    try { localStorage.setItem('pv_queue', s); } catch (e) { localStorage.removeItem(PCACHE); localStorage.setItem('pv_queue', s); }   // brak miejsca: ważniejsze są zmiany
+    try { localStorage.setItem(OQK, s); } catch (e) { localStorage.removeItem(PCACHE); localStorage.setItem(OQK, s); }   // brak miejsca: ważniejsze są zmiany
     tu.forEach(k => oqZnane.add(k));
-  } catch (e) { zapiszBlad('kolejka zmian', e); msg('Telefon nie ma miejsca na zapis zmian – nie zamykaj aplikacji, dopóki się nie wyślą.', 8000); }
+    if (msg.brak) { msg.brak = false; msg(OQ.length ? 'Zmiany są już zapisane w telefonie.' : 'Wszystkie zmiany załatwione – można zamknąć aplikację.'); }
+  } catch (e) { zapiszBlad('kolejka zmian', e); msg.brak = OQ.length > 0; if (msg.brak) msg(BRAK); }   // zmiana zostaje w OQ i wysyła się, dopóki aplikacja jest otwarta
   renderStats();
 }
-window.addEventListener('storage', e => { if (e.key === 'pv_queue' && e.newValue !== null) { oqZgraj(); renderStats(); } });
+window.addEventListener('storage', e => { if (e.key === OQK && e.newValue !== null) { oqZgraj(); renderStats(); } });
 const OQ_SWIEZY = 6000;
 const oqCzeka = () => OQ.filter(x => moj(x) && !x.konflikt && (!navigator.onLine || !x.t || Date.now() - x.t > OQ_SWIEZY)).length;
 function enqueue(p, zm, baza, prev) {   // zm – zmienione pola, baza – wersja domu, na której pracował użytkownik
@@ -1377,7 +1394,7 @@ async function odrzucony(it, powod) {
   const q = byId[it.id]; if (!q) return;
   if (w) { Object.assign(q, w); delete q._lite; } else if (it.prev) Object.assign(q, it.prev);
   for (const x of OQ) if (x.id === it.id && !x.konflikt) Object.assign(q, x.row);
-  render(); if (cur && cur.id === it.id && !$('sheet').classList.contains('form')) open(cur);
+  render(); if (cur && cur.id === it.id && kartaCzysta()) open(cur);   // pisanej właśnie notatki nie kasujemy
 }
 // Błąd chwilowy (brak sieci, baza przeciążona, blokada tabeli) – zmiana czeka i idzie ponownie; każdy inny = odmowa bazy.
 const chwilowy = e => isNet(e) || e.status === 0 || e.status >= 500 || e.status === 408 || e.status === 429 || /^(08|40|53|55|57)...$/.test(e.code || '') || /^PGRST00\d$/.test(e.code || '');
@@ -1443,7 +1460,8 @@ function odlozKonflikt(it, w) {   // ktoś zmienił dom: nic nie nadpisujemy, zm
   for (const n of OQ.filter(x => x !== it && x.id === it.id && moj(x) && !x.konflikt)) { Object.assign(it.row, n.row); it.moje.push(...(n.moje || [])); oqUsun(n); }
   const st = OQ.find(x => x !== it && x.id === it.id && moj(x) && x.konflikt);
   if (st) { Object.assign(st.row, it.row); st.moje.push(...it.moje); oqUsun(it); it = st; }
-  it.konflikt = { w: wDlaKonf(w), t: Date.now() }; if (it.baza !== undefined) PO.delete(poKl(it.id, it.baza)); it.moje.forEach(m => PO.delete(poKl(it.id, m)));
+  it.konflikt = { w: wDlaKonf(w), t: Date.now() };
+  for (const k of [...PO.keys()]) if (k.startsWith(it.id + '|')) PO.delete(k);   // nic z naszych zapisów na tej wersji nie doszło – także to, co dopisało konfMoja()
   RECENT.delete(it.id); konfPozniej.delete(it.id); oqSave(); $('msg').style.display = 'none';   // „Zapisano…” nie jest już prawdą
   if (COFNIJ && COFNIJ.id === it.id) $('qundo').hidden = true;   // „Zapisano … [Cofnij]” nie jest już prawdą
   const p = byId[it.id]; if (p && w) { const czysta = cur === p && kartaCzysta(); Object.assign(p, w); delete p._lite; render(); if (czysta) open(p); }
@@ -1474,7 +1492,7 @@ async function syncQ() {
       break;
     }
     if (r.error && chwilowy(r.error)) {
-      if (!it.inf) { it.inf = 1; oqSave(); msg(isNet(r.error) ? 'Brak internetu – zmiana zapisana w telefonie, wyślę ją automatycznie.' : 'Baza chwilowo nie odpowiada – zmiana zapisana w telefonie, wyślę ją automatycznie.', 4000); }
+      if (!it.inf) { it.inf = 1; oqSave(); msg((isNet(r.error) ? 'Brak internetu' : 'Baza chwilowo nie odpowiada') + (msg.brak ? '.' : ' – zmiana zapisana w telefonie, wyślę ją automatycznie.'), 4000); }
       if (isNet(r.error) || ++chw >= 3) break;
       czeka.add(it.id); continue;   // błąd po stronie bazy przy jednym domu nie zatrzymuje pozostałych
     }
@@ -1508,7 +1526,7 @@ const kfLinie = (o, pola) => pola.map(f => `<div><span>${KF_POLE[f]}:</span> ${e
 const kfCzas = z => z ? new Date(z).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '';
 const konfPozniej = new Set();   // odłożone w tej sesji – nie wyskakują same (zostaje chip)
 function konfAuto() {
-  if (!$('konf').hidden || !$('pyt').hidden || document.visibilityState !== 'visible' || $('sheet').classList.contains('form') || $('login').style.display === 'flex') return;
+  if (!$('konf').hidden || !$('pyt').hidden || document.visibilityState !== 'visible' || $('sheet').classList.contains('form') || $('login').style.display === 'flex' || !MIC.stop) return;
   const it = OQ.find(x => x.konflikt && moj(x) && !konfPozniej.has(x.id)); if (it) konfRysuj(it);
 }
 async function konfOtworz(it) {   // z chipa: najpierw świeży stan z bazy (gdy jest internet)
@@ -1524,9 +1542,13 @@ async function konfOtworz(it) {   // z chipa: najpierw świeży stan z bazy (gdy
   if (OQ.includes(it)) konfRysuj(it);
 }
 function konfRysuj(it) {
+  if (!it.konflikt.powod && cur && cur.id === it.id && notaZmieniona()) {   // notatka pisana, gdy pojawia się okno, należy do tej samej zmiany: widać ją w oknie i wystarcza jedno pytanie
+    const t = $('note').value.trim() || null, z = nowyCzas(); Object.assign(it.row, { notatka: t, zmieniono: z }); it.moje.push(z);
+    KARTA = { ...KARTA, v: { ...KARTA.v, notatka: t } }; oqSave(); if (!msg.brak) szkUsun(it.id); $('note').blur();   // wyjście z pola już niczego osobno nie zapisuje
+  }
   const w = it.konflikt.w, powod = it.konflikt.powod, pola = POLA.filter(f => f in it.row && (it.op === 'update' || it.row[f])), kol = ['status', ...CLIENT, 'powrot', 'notatka', 'pv', 'przypisany', 'ukryta_admin'];
   $('konft').textContent = powod ? 'Baza nie przyjęła Twojej zmiany' : w ? 'Ten dom zmienił się w bazie' : 'Nie widzisz już tego domu w bazie';
-  $('konfs').textContent = it.label + '. ' + (powod ? powod + ' Zmiana czeka w telefonie, nic nie przepadło.' : w ? 'Zapisano tu inne dane, zanim wysłała się Twoja zmiana. Nic nie zostało nadpisane – wybierz, co ma zostać.'
+  $('konfs').textContent = it.label + '. ' + (powod ? powod + (msg.brak ? ' ' + BRAK : ' Zmiana czeka w telefonie, nic nie przepadło.') : w ? 'Zapisano tu inne dane, zanim wysłała się Twoja zmiana. Nic nie zostało nadpisane – wybierz, co ma zostać.'
     : 'Został usunięty, ukryty albo jest poza Twoim terenem. Twoja zmiana nie jest zapisana w bazie.');
   const uw = [];   // co zniknie z bazy po zapisaniu zmiany użytkownika
   if (w && 'status' in it.row && DEALS.includes(w.status) && it.row.status !== w.status) uw.push(`Twoja zmiana zdejmie status „${STAT[w.status].label}”${clientName(w) ? ' (klient: ' + clientName(w) + ')' : ''}.`);
@@ -1540,9 +1562,10 @@ function konfRysuj(it) {
   $('konf').onclick = e => {
     const b = e.target.closest('[data-kf]'); if (!b) return; $('konf').hidden = true; const co = b.dataset.kf;   // dotknięcie obok okna nic nie robi
     if (!OQ.includes(it)) return;
-    if (co === 'pozniej') { konfPozniej.add(it.id); msg('Zmiana czeka w telefonie. Wrócisz do niej z paska „Do wyjaśnienia”.', 3500); }
+    if (co === 'pozniej') { konfPozniej.add(it.id); msg((msg.brak ? '' : 'Zmiana czeka w telefonie. ') + 'Wrócisz do niej z paska „Do wyjaśnienia”.', 3500); }
     else if (co === 'baza') { oqUsun(it); oqSave(); msg(w && !powod ? 'Zostawiono dane z bazy.' : 'Zmiana usunięta.', 2500); }
     else konfMoja(it);
+    if (co !== 'moja' && cur && cur.id === it.id && kartaCzysta()) open(cur);   // karta wraca do stanu z bazy
     setTimeout(konfAuto, 400);
   };
 }
@@ -1610,7 +1633,7 @@ async function save(p0, patch, wid) {
   if (p0 !== p) Object.assign(p0, zm, { zmieniono: p.zmieniono, zmienil: p.zmienil });
   if ('notatka' in patch) szkUsun(p.id);
   render(); if (cur === p) open(p);
-  if (zalegle || !navigator.onLine) msg('Zapisano w telefonie – wyślę, gdy wróci internet.', 3500);
+  if (zalegle || !navigator.onLine) msg(msg.brak ? 'Brak internetu.' : 'Zapisano w telefonie – wyślę, gdy wróci internet.', 3500);
   syncQueue();   // w tle – nie czekamy
   return true;
 }
@@ -1694,7 +1717,7 @@ $('delask').addEventListener('click', e => {
 });
 document.querySelectorAll('.pvb').forEach(b => b.onclick = async () => {
   if (!cur) return; const p = cur; const v = (KARTA && KARTA.id === p.id ? KARTA.v.pv : p.pv) === b.dataset.v ? null : b.dataset.v;
-  if (await save(p, { pv: v })) msg(v === 'jest' ? 'Zapisano: jest PV' : v === 'nie' ? 'Zapisano: nie ma PV' : 'Wyczyszczono informację o PV');
+  if (await save(p, { pv: v, ...(cur === p && notaZmieniona() ? { notatka: notaKarty(p) } : {}) })) msg(v === 'jest' ? 'Zapisano: jest PV' : v === 'nie' ? 'Zapisano: nie ma PV' : 'Wyczyszczono informację o PV');
 });
 $('note').addEventListener('change', async () => {
   if (!cur) return; const n = $('note').value.trim() || null; if (((KARTA && KARTA.id === cur.id ? KARTA.v.notatka : cur.notatka) || null) === n) return;
@@ -3670,7 +3693,7 @@ const wyloguj = async scope => {
     await Promise.race([syncQueue(), kon]); if (OQ.some(x => moj(x) && !x.konflikt && !x.inf)) await Promise.race([syncQueue(), kon]);
   }
   const n = OQ.filter(moj).length;
-  if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
+  if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
   try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) localStorage.removeItem('pv_moje_' + ME.id); } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
