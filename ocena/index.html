@@ -484,12 +484,13 @@ function powiatPl(t) {   // 'garwolinski' → 'garwoliński', 'brzeski_opolskie'
 }
 function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze pod spodem)
   let m;
+  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + powiatPl(m[1]);   // zastępuje regułę pot_dod niżej (zostawiona, żeby scalenie z ulepszenia-c było bez konfliktu)
   if ((m = p.match(/^pot_ort\d+_(.+)$/))) return 'powiat ' + powiatPl(m[1]) + ' – nowe domy';
   if (/^pot_wyb_[a-z]+\d*$/.test(p)) return 'najlepsze domy z całego województwa';
   if ((m = p.match(/^pot_pow\d\d[a-z]?_(.+?)_(najlepsze|reszta)(?:_([a-z]))?$/))) return 'powiat ' + powiatPl(m[1]) + ' – ' + m[2] + (m[3] ? ' (' + m[3] + ')' : '');
   if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + powiatPl(m[2]) + (m[1] ? ' (' + m[1] + ')' : '');
   if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
-  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + powiatPl(m[1]);
+  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ');
   if ((m = p.match(/^egz_[a-z]+_(\d+)$/))) return 'egzamin – część ' + m[1];
   if (/^egz_[a-z]+$/.test(p)) return 'egzamin';
   if ((m = p.match(/^kontrola_mapy_\d\d_(\d+)$/))) return 'kontrola mapy nr ' + m[1];
