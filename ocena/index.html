@@ -419,7 +419,7 @@ const zakonczona = p => !!(ILE && ILE[p] && ILE[p][0] > 0 && ILE[p][1] >= ILE[p]
 // 20.12: „Dodatkowe (potencjał)” – partie pot_dod* (dodatkowe domy z województwa, od 20.12 podzielone na powiaty
 // pot_dodWW_X). Województwo z cyfr WW w nazwie (wojZNazwy), jak w „Potencjał”.
 // 21.12: na liście jeden dział „Potencjał” – pot_dod* w swoim województwie, w zwiniętej sekcji na dole (dzialPotencjal).
-const DZIALY = [['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['pot', 'Potencjał'], ['dod', 'Potencjał – dodatkowe'], ['inne', 'Inne']];
+const DZIALY = [['pot', 'Potencjał'], ['dod', 'Potencjał – dodatkowe'], ['egz', 'Egzaminy i kontrole'], ['nauka', 'Oceny do nauki'], ['inne', 'Inne']];
 const DZN = Object.fromEntries(DZIALY);
 // kod, nazwa, punkt środka (podpis z granice_woj.json) – do przypisania partii bez województwa w nazwie
 const WOJ = [['02', 'dolnośląskie', 51.0887, 16.4112], ['04', 'kujawsko-pomorskie', 53.0716, 18.49], ['06', 'lubelskie', 51.2167, 22.9031],
@@ -474,13 +474,22 @@ function wojZPunktow(pts) {   // najbliższy środek województwa dla każdego d
   const [k, v] = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
   return v / pts.length >= 0.6 ? k : KILKA;
 }
+// nazwy powiatów z polskimi literami i łącznikiem (z kod/powiaty_teryt.json; tylko te, które różnią się od zapisu w nazwie partii)
+const POWIATY_PL = Object.fromEntries('bełchatowski,białobrzeski,białogardzki,białostocki,bieruńsko-lędziński,biłgorajski,bocheński,bolesławiecki,brzeziński,będziński,chełmiński,chełmski,choszczeński,cieszyński,czarnkowsko-trzcianecki,częstochowski,człuchowski,działdowski,dzierżoniowski,dąbrowski,dębicki,elbląski,ełcki,garwoliński,gdański,giżycki,gnieźnieński,golubsko-dobrzyński,gostyniński,gostyński,gołdapski,grudziądzki,gryfiński,grójecki,górowski,głogowski,głubczycki,inowrocławski,iławski,jarociński,jarosławski,jędrzejowski,kamiennogórski,kamieński,kolneński,koniński,koszaliński,kołobrzeski,kościański,kościerski,kraśnicki,krotoszyński,krośnieński,kwidzyński,kędzierzyńsko-kozielski,kępiński,kętrzyński,kłobucki,kłodzki,leszczyński,leżajski,lubański,lubiński,lwówecki,lęborski,mikołowski,międzychodzki,międzyrzecki,miński,mogileński,mrągowski,myślenicki,myśliborski,mławski,namysłowski,niżański,nowosądecki,oleśnicki,olsztyński,opoczyński,ostrołęcki,ostródzki,oławski,oświęcimski,pajęczański,piaseczyński,pińczowski,poddębicki,poznański,pszczyński,puławski,pułtuski,płocki,płoński,radomszczański,radzyński,ropczycko-sędziszowski,rypiński,sejneński,skarżyski,sokołowski,sokólski,strzelecko-drezdenecki,strzeliński,strzyżowski,sulęciński,szczycieński,szydłowiecki,sępoleński,sławieński,słubicki,słupecki,słupski,tarnogórski,tatrzański,toruński,wałbrzyski,wałecki,wieluński,wodzisławski,wolsztyński,wołomiński,wołowski,wrocławski,wrzesiński,wąbrzeski,wągrowiecki,węgorzewski,węgrowski,włocławski,włodawski,włoszczowski,zawierciański,zduńskowolski,zielonogórski,zwoleński,ząbkowicki,złotoryjski,złotowski,łaski,łańcucki,łobeski,łomżyński,łosicki,łowicki,łukowski,łódzki wschodni,łęczycki,łęczyński,średzki,śremski,świdnicki,świdwiński,świebodziński,świecki,żagański,żarski,żniński,żuromiński,żyrardowski,żywiecki'
+  .split(',').map(n => [bezPl(n).replace(/-/g, ' '), n]));
+function powiatPl(t) {   // 'garwolinski' → 'garwoliński', 'brzeski_opolskie' → 'brzeski (opolskie)'; bez dopasowania – jak w nazwie partii
+  const n = t.replace(/_/g, ' '), i = n.lastIndexOf(' '), w = i > 0 && WOJ_SLOWA[n.slice(i + 1)];
+  if (POWIATY_PL[n]) return POWIATY_PL[n];
+  return w && bezPl(WOJN[w]) === n.slice(i + 1) ? (POWIATY_PL[n.slice(0, i)] || n.slice(0, i)) + ' (' + WOJN[w] + ')' : n;
+}
 function etykieta(p) {   // krótka nazwa do listy (pełna nazwa partii zawsze pod spodem)
   let m;
-  if ((m = p.match(/^pot_ort\d+_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ') + ' – nowe domy';
-  if ((m = p.match(/^pot_pow\d\d[a-z]?_(.+?)_(najlepsze|reszta)(?:_([a-z]))?$/))) return 'powiat ' + m[1].replace(/_/g, ' ') + ' – ' + m[2] + (m[3] ? ' (' + m[3] + ')' : '');
-  if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + m[2].replace(/_/g, ' ') + (m[1] ? ' (' + m[1] + ')' : '');
+  if ((m = p.match(/^pot_ort\d+_(.+)$/))) return 'powiat ' + powiatPl(m[1]) + ' – nowe domy';
+  if (/^pot_wyb_[a-z]+\d*$/.test(p)) return 'najlepsze domy z całego województwa';
+  if ((m = p.match(/^pot_pow\d\d[a-z]?_(.+?)_(najlepsze|reszta)(?:_([a-z]))?$/))) return 'powiat ' + powiatPl(m[1]) + ' – ' + m[2] + (m[3] ? ' (' + m[3] + ')' : '');
+  if ((m = p.match(/^pot_pow\d\d([a-z]?)_(.+)$/))) return 'powiat ' + powiatPl(m[2]) + (m[1] ? ' (' + m[1] + ')' : '');
   if ((m = p.match(/^pot_dod\d\d$/))) return 'dodatkowe domy z całego województwa';
-  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + m[1].replace(/_/g, ' ');
+  if ((m = p.match(/^pot_dod\d\d_(.+)$/))) return 'powiat ' + powiatPl(m[1]);
   if ((m = p.match(/^egz_[a-z]+_(\d+)$/))) return 'egzamin – część ' + m[1];
   if (/^egz_[a-z]+$/.test(p)) return 'egzamin';
   if ((m = p.match(/^kontrola_mapy_\d\d_(\d+)$/))) return 'kontrola mapy nr ' + m[1];
@@ -513,8 +522,9 @@ async function wojZBazy(parts) {
 
 // Zamknięte egzaminy (decyzja użytkownika 21.12.2026: zastępuje je egzamin krajowy A5) – 30 partii niewidocznych na liście
 // i niedostępnych z linku ?p=. W bazie zostają bez zmian (domy i ewentualne oceny); pliki egzaminów też.
-// Tak samo (prośba użytkownika 21.12.2026) stare i testowe strony potencjału: pot_duze06/14/18, pot_kontrola18, pot_swk*, pot_pn*, pot_wyb*.
-const UKRYTE = /^(egz_(kujawskie|warminskie|wielkopolskie)_(0[1-9]|10)|pot_duze(06|14|18)|pot_kontrola18|pot_(swk|pn|wyb).*)$/;
+// Tak samo (prośba użytkownika 21.12.2026) stare i testowe strony potencjału: jawna lista,
+// bez wzorców, żeby nic nieocenionego nie zniknęło: ukończone (stan 21.12) i trzy celowo ukryte nieocenione pot_duze06/14/18.
+const UKRYTE = /^(egz_(kujawskie|warminskie|wielkopolskie)_(0[1-9]|10)|pot_(duze06|duze14|duze18|kontrola18|pn1|pn2|swk1|swk2|swk3|wyb1|wyb2|wyb3|wyb4|wyb5|wyb_maz1))$/;
 const MK = 'ocena_menu_otwarte', OK = 'ocena_ostatnia';
 const OTW = new Set((() => { try { return JSON.parse(localStorage.getItem(MK) || '[]'); } catch (e) { return []; } })());
 const zapiszOtw = () => { try { localStorage.setItem(MK, JSON.stringify([...OTW])); } catch (e) {} };
@@ -538,7 +548,8 @@ function zostaloTxt(p) {
 }
 function dzialPotencjal(teraz, naz) {   // null = nie ma nic do pokazania
   const ps = PARTS.filter(p => wPotencjale(p) && !zakonczona(p) && !teraz.includes(p));
-  const kol = (a, b) => (zaczeta(b) - zaczeta(a)) || naz(a, b);
+  const wyb = p => /^pot_wyb_/.test(p);   // strona z całego województwa – nad powiatami
+  const kol = (a, b) => (wyb(b) - wyb(a)) || (zaczeta(b) - zaczeta(a)) || naz(a, b);
   const woj = [...new Set(ps.map(p => KLAS[p].w))].sort((a, b) => ((a === KILKA) - (b === KILKA)) || wojNazwa(a).localeCompare(wojNazwa(b), 'pl')).map(w => {
     const wp = ps.filter(p => KLAS[p].w === w).sort(kol);
     return { w, gl: wp.filter(p => KLAS[p].d === 'pot'), dod: wp.filter(p => KLAS[p].d === 'dod') };
@@ -576,7 +587,7 @@ function renderDrzewo() {
       .sort((a, b) => (zakonczona(a) - zakonczona(b)) || naz(a, b));
     $('drzewo').innerHTML = hit.length ? hit.map(p => przycisk(p).replace('</button>',
       `<small>${esc(DZN[KLAS[p].d])} · ${esc(wojNazwa(KLAS[p].w))}${zakonczona(p) ? ' · ukończona' : ''}</small></button>`)).join('')
-      : '<p class="pusto">Nic nie pasuje. Wpisz np. nazwę powiatu bez polskich liter („wloclawski”).</p>';
+      : '<p class="pusto">Nic nie pasuje. Wpisz np. nazwę powiatu („włocławski” albo „wloclawski”).</p>';
     return;
   }
   const kol = DZIALY.map(([d]) => d).filter(d => d !== 'dod'), teraz = terazPot();
