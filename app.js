@@ -3167,8 +3167,25 @@ function tenSamAdres(a, b) {   // prawda = ten sam dom (nowego nie dodajemy); pu
   return !ma || !mb || ma === mb;
 }
 $('updbtn').onclick = () => { if (isAdmin()) $('updfile').click(); };
+// Od 21.12.2026 (warunek kontrolera do „potencjał od kliknięcia”, sql/26): gdy w bazie działa automat zapisujący status
+// „potencjał” przy ocenianiu (jest tabela pin_admin_dziennik), ten przycisk jest WYŁĄCZONY – usuwałby pinezki według
+// prywatnych statusów wczytanych przy otwarciu strony i mógłby skasować dom ze statusem klikniętym chwilę wcześniej.
+// Powiaty wgrywa wtedy tylko narzędzie (wgraj.py – jedna transakcja z blokadą). Nie da się sprawdzić = też wyłączony.
+async function automatPotencjal() {
+  try {
+    const { error } = await sb.from('pin_admin_dziennik').select('nr').limit(1);
+    if (!error) return 'tak';
+    return (error.code === 'PGRST205' || error.code === '42P01') ? 'nie' : 'nie_wiadomo';   // brak tabeli = automat nie działa
+  } catch (e) { return 'nie_wiadomo'; }
+}
 $('updfile').onchange = async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file || !isAdmin()) return;
+  const automat = await automatPotencjal();
+  if (automat !== 'nie') {
+    msg(automat === 'tak' ? 'Aktualizacja powiatu z pliku jest wyłączona – powiaty wgrywa teraz narzędzie. Nic nie zmieniono.'
+      : 'Nie udało się sprawdzić, czy wolno aktualizować powiat z pliku (brak połączenia?). Nic nie zmieniono.', 8000);
+    return;
+  }
   try {
     const rows = JSON.parse(await file.text()).map(normalize).filter(Boolean);
     const areas = [...new Set(rows.map(r => r.obszar).filter(Boolean))];
