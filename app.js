@@ -69,12 +69,17 @@ const STAT = {
   spotkanie:{ label: 'Spotkanie umówione',    short: 'Spotkania', color: '#7c3aed', on: true, icon: 'meet',  big: true },
   umowa:    { label: 'Umowa',                 short: 'Umowy',     color: '#2563eb', on: true, icon: 'deal',  big: true },
   potencjal:{ label: 'Potencjał',             short: 'Potencjał', color: '#db2777', on: true, icon: 'star',  big: true, who: 'admin' },
+  // C9 (21.12.2026): domy, które właściciel oznaczył u siebie jako „potencjał” – widzi je tylko konto, któremu administrator
+  // włączył „Widzi najlepsze domy”. To nie jest status do ustawienia: lista przychodzi z bazy (funkcja pv_potencjal).
+  polecane: { label: 'Najlepsze domy',        short: 'Najlepsze', color: '#db2777', on: true, icon: 'star',  big: true, who: 'polecane' },
   nie:      { label: 'Nie zainteresowany',    color: '#dc2626', on: false, icon: 'no' },
   // BZK/BIK (17.12.2026): brak zdolności kredytowej albo wpis w BIK – z obowiązkową notatką; brązowy, ikona karty
   bzk:      { label: 'BZK/BIK',               short: 'BZK/BIK',   color: '#92400e', on: true, icon: 'bzk' },
   usun:     { label: 'Usunięte (tylko u mnie)', color: '#374151', on: false, who: 'admin' }
 };
-const forMe = k => !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
+let POT = new Set();   // id domów „najlepszych” dla tego konta (puste, gdy konto nie ma włączonego podglądu)
+const widziPot = () => !!ME && !isAdmin() && ME.widzi_potencjal === true;
+const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
 const TILES = ['nikogo', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
@@ -277,6 +282,7 @@ function cat(p) {
   if (isAdmin() && (p.ukryta_admin || (a && a.status === 'ukryj'))) return 'usun';
   if (p.status && STAT[p.status]) return p.status;
   if (a && a.status === 'potencjal') return 'potencjal';
+  if (POT.has(p.id) && widziPot()) return 'polecane';
   if (p.zrodlo === 'reczne') return 'reczne';
   if (!isAdmin()) return 'nowe';
   return p.zrodlo === 'stare' || p.pewnosc === 'pewne' ? 'nowe_p' : 'nowe_m';
@@ -393,7 +399,7 @@ function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.se
 //  usun – ukryta_admin albo status 'usun' w pins, albo prywatny status 'ukryj' (pin_admin);
 //  statusy sprzedażowe – status w pins (bez ukrytych); potencjal – status w pins albo prywatny 'potencjal';
 //  reczne / nowe_p / nowe_m – bez statusu i nieukryte (+ źródło/pewność).
-const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team');
+const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team' && STAT[k].who !== 'polecane');
 const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal', 'bzk'];
 const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
 function areaFilter(cats) {
@@ -430,11 +436,19 @@ async function loadAll(opts) {
   try { await loadAllGen(gen, opts); } finally { if (gen === GEN) LOADING = false; }
   if (gen === GEN && viewMode()) fetchMissing();   // filtry zmienione w trakcie pobierania
 }
+// Zwraca zbiór id albo null (zostaje poprzednia lista). Baza oddaje wyłącznie id domów, które to konto i tak widzi
+// na mapie – bez statusów „ukryj” i bez niczego więcej z prywatnych ocen właściciela.
+async function loadPot() {
+  if (!widziPot()) return new Set();
+  try { const r = await sb.rpc('pv_potencjal'); if (r.error) throw r.error; return new Set(Array.isArray(r.data) ? r.data : []); }
+  catch (e) { zapiszBlad('najlepsze domy', e.message || String(e)); return null; }
+}
 async function loadAllGen(gen, opts) {
   const t0 = Date.now();
   const withAdm = isAdmin() && (!ADM_OK || !!(opts && opts.adm));
   const admJob = withAdm ? loadAdm().catch(e => msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000)) : null;
   let np;
+  const potJob = loadPot();   // lista „najlepszych domów” – tylko konto z włączonym podglądem; błąd nie blokuje mapy
   if (!viewMode()) np = await fetchWhere(q => q, '*', true);   // zespół: jak dotąd (pełne wiersze, jedno zapytanie)
   else {
     // bez zapamiętanych liczników (pierwsze uruchomienie) najpierw pytamy bazę – to jedno szybkie zapytanie
@@ -447,7 +461,9 @@ async function loadAllGen(gen, opts) {
     np = mergePins(area, deals);
   }
   if (admJob) await admJob;
+  const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
+  if (pot) POT = pot;
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
@@ -541,7 +557,7 @@ function renderStats() {
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
-    ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
+    ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
 }
 $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(OQ.length + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
@@ -944,6 +960,8 @@ function fillTeam() {
         `<div class="cr"><label>Rola ${roleSel(u)}</label>` + (u.rola === 'handlowiec' ? `<label>Menedżer ${mgrSel(u)}</label>` : '') + '</div>' +
         (u.rola === 'manager' ? `<small>${team.length ? 'Handlowcy: ' + esc(team.join(', ')) : 'Nie ma jeszcze handlowców – wybierz menedżera w karcie handlowca.'}</small>` : '') +
         (u.rola === 'handlowiec' && !u.manager_id ? '<small class="warn">Bez menedżera handlowiec nie widzi żadnych domów.</small>' : '') +
+        (u.rola !== 'admin' && 'widzi_potencjal' in u ? `<label class="tog wp"><input type="checkbox" class="sw" data-f="widzi_potencjal" ${u.widzi_potencjal ? 'checked' : ''}>` +
+          '<span>Widzi najlepsze domy<small>domy z Twoim prywatnym statusem „Potencjał” – tylko w jego terenie</small></span></label>' : '') +
         (u.rola !== 'admin' ? terList(u.id, true) + assignBtns() : '') +
         (u.id !== ME.id ? `<div class="accrow">${u.zablokowany ? '<span class="blocked">Konto zablokowane</span>' : ''}` +
           `<button data-a="pass">Nowe hasło</button><button data-a="block" class="${u.zablokowany ? '' : 'red'}">${u.zablokowany ? 'Odblokuj' : 'Zablokuj'}</button></div>` +
@@ -1028,6 +1046,7 @@ async function setProfile(id, patch) {
 $('teambody').addEventListener('change', e => {
   if (e.target.closest('#accform')) return;
   const f = e.target.dataset.f, card = e.target.closest('[data-u]'); if (!f || !card || !isAdmin()) return;
+  if (f === 'widzi_potencjal') { setProfile(card.dataset.u, { widzi_potencjal: !!e.target.checked }); return; }
   const v = e.target.value.trim(); setProfile(card.dataset.u, { [f]: v || null });
 });
 $('teambody').addEventListener('click', async e => {
@@ -1133,6 +1152,22 @@ function renderKlient(p) {
   };
 }
 const canAssign = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
+// Przekazanie zwykłego domu (C9, 21.12.2026): dom bez leada/spotkania/umowy też można przekazać osobie z zespołu
+// („idź tam”). Baza pozwalała na to od początku (administrator – każdemu; menedżer – sobie i swoim handlowcom);
+// brakowało tylko pola na karcie. Dom z danymi klienta ma „Prowadzi” w ramce klienta – tu go nie powtarzamy.
+function renderPrzek(p) {
+  const b = $('przek'), zKlientem = DEALS.includes(p.status) || p.status === 'bzk';
+  if (zKlientem || (p._lite && !('przypisany' in p))) { b.hidden = true; b.innerHTML = ''; return; }
+  if (canAssign()) {
+    const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
+    let ppl = isAdmin() ? Object.values(USERS).filter(u => !u.zablokowany && (u.rola === 'manager' || u.rola === 'handlowiec')).sort(byName) : [ME, ...teamOf(ME.id)];
+    if (p.przypisany && !ppl.some(u => u.id === p.przypisany)) ppl = ppl.concat(USERS[p.przypisany] || { id: p.przypisany });
+    b.hidden = false;
+    b.innerHTML = `<label>${ic('user')}Przekaż dom <select id="przeksel">${o('', 'nikomu')}${ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('')}</select></label>`;
+    $('przeksel').onchange = async e => { const v = e.target.value || null; if (await save(p, { przypisany: v })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie'); };
+  } else if (p.przypisany && ME && p.przypisany === ME.id) { b.hidden = false; b.innerHTML = `<span>${ic('user')}Ten dom został przekazany Tobie</span>`; }
+  else { b.hidden = true; b.innerHTML = ''; }
+}
 function assignOptions(p) {
   const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
   let ppl;
@@ -1190,9 +1225,9 @@ function open(p) {
   cur = p;
   $('t').textContent = title(p);
   const src = p.zrodlo === 'reczne' ? 'Dodany ręcznie'
-    : !isAdmin() ? 'Dom z fotowoltaiką'
+    : !isAdmin() ? (cat(p) === 'polecane' ? 'Najlepszy dom – wskazany przez właściciela' : 'Dom z fotowoltaiką')
     : p.zrodlo === 'stare' ? 'Twoja wcześniejsza pinezka' : 'Wykryty automatycznie' + (p.pewnosc ? ', ' + p.pewnosc : '');
-  renderKlient(p); renderDok(p);
+  renderKlient(p); renderPrzek(p); renderDok(p);
   const adm = isAdmin() && ADM[p.id];
   const admTxt = adm && adm.status ? 'Twój status: ' + (adm.status === 'potencjal' ? 'Potencjał' : 'Ukryta') : '';
   $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', okolicaKarta(p), me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
@@ -1204,7 +1239,7 @@ function open(p) {
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
   $('saved').textContent = savedLine(p);
-  if (p._lite) ensureFull(p).then(() => { if (cur === p) { $('t').textContent = title(p); renderKlient(p); renderDok(p); $('saved').textContent = savedLine(p); } });
+  if (p._lite) ensureFull(p).then(() => { if (cur === p) { $('t').textContent = title(p); renderKlient(p); renderPrzek(p); renderDok(p); $('saved').textContent = savedLine(p); } });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
@@ -1396,7 +1431,7 @@ async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skas
   if (!(await save(p, { status: s, ...patch0 }))) return false;
   tPo(p, s);
   // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
-  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie');
+  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && cur !== p);   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
   return true;
 }
 // „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
@@ -1539,7 +1574,10 @@ $('me').onclick = () => startGps(true);
 // ---------- Lista najbliższych ----------
 function fillList() {
   const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]).slice(0, 40);
+  const naj = widziPot() && localStorage.getItem('pv_najpierw') !== '0';   // „Najpierw najlepsze”: domy wskazane przez właściciela na górze listy
+  $('listnaj').hidden = !widziPot(); $('listnajsw').checked = naj;
+  const ws = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
+  const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
   $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + ', według filtrów';
   $('ul').innerHTML = vis.map(([d, p]) =>
     `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}${pieszo(p) ? 'Idź' : 'Jedź'}</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
@@ -1936,6 +1974,7 @@ document.addEventListener('change', e => {
   };
   document.addEventListener('pointerup', kon); document.addEventListener('pointercancel', kon);
 })();
+$('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
   close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
@@ -2289,7 +2328,8 @@ async function renderDok(p, bezPobierania) {
     (czeka ? '<span class="dq">czeka</span>' : d.user_id && d.user_id !== ME.id ? '' : `<button class="dx" data-dokx="${esc(d.id)}" aria-label="Usuń">${ic('close')}</button>`) + '</div>';
   q.forEach(x => { if (x.m && !x._u) x._u = URL.createObjectURL(x.m); });
   const all = DOK.list.map(d => tile(d, d.miniatura && DOK.urls[d.miniatura])).concat(q.map(x => tile(x, x._u, 1)));
-  box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}</small></div>` +
+  const czyje = [...new Set(DOK.list.map(d => d.user_id).filter(u => u && u !== ME.id))].map(uname);   // pliki zespołu (menedżer, administrator) – bez „Usuń”
+  box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}${czyje.length ? ' · dodał(a): ' + esc(czyje.join(', ')) : ''}</small></div>` +
     (all.length ? `<div class="dg">${all.join('')}</div>` : '') +
     `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button>` +
     `<button type="button" id="dokmzbtn">${ic('map')}Zdjęcie z góry</button><button type="button" id="dokpdfbtn">${ic('import')}Dodaj PDF</button></div>` +
@@ -3205,7 +3245,8 @@ $('updfile').onchange = async e => {
     const areas = [...new Set(rows.map(r => r.obszar).filter(Boolean))];
     if (!rows.length || !areas.length) { msg('Plik nie wygląda na plik powiatu.'); return; }
     const ALL = await fetchAllPins(), byAll = Object.fromEntries(ALL.map(p => [p.id, p]));   // pełne dane, nie tylko widoczny obszar
-    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || (ADM[p.id] && ADM[p.id].status));   // prywatne statusy też chronią pinezkę
+    // prywatne statusy też chronią pinezkę; od 21.12 także przekazanie domu (przypisany) – jak w narzedzia/wgraj_powiaty.py
+    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || p.przypisany || (ADM[p.id] && ADM[p.id].status));
     const inArea = ALL.filter(p => areas.includes(p.obszar));
     const newIds = new Set(rows.map(r => r.id));
     const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
