@@ -525,6 +525,9 @@
   .odmb{display:flex;flex-wrap:wrap;gap:6px}
   .odm .odmb button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:10px 13px;font-size:14px;font-weight:650}
   .odm .odmb button.on{background:#dc2626;border-color:#dc2626;color:#fff}
+  .powr small b{color:var(--ink)}.odm.powr .odmb button.on{background:#2563eb;border-color:#2563eb}
+  .powr .pwd{border:1.5px solid var(--line);border-radius:999px;padding:8px 10px;font-size:14px;background:#fff;color:var(--ink);font-family:inherit}
+  #grafikseg button[hidden]{display:none}.slot.late .tm b{color:#dc2626}.day.late{color:#dc2626}
   #pyt{position:fixed;inset:0;z-index:2700;background:rgba(15,23,42,.45);display:flex;align-items:flex-end;justify-content:center;padding:12px 12px calc(16px + var(--bot))}
   #pyt[hidden]{display:none}
   .pytb{background:#fff;border-radius:22px;padding:18px 16px 14px;width:100%;max-width:480px;box-shadow:var(--sh)}
@@ -722,6 +725,7 @@
   </div>
   <div class="tiles" id="tiles"></div>
   <div class="odm" id="odm" hidden></div>
+  <div class="odm powr" id="powr" hidden></div>
   <div class="micw"><textarea class="note" id="note" placeholder="Notatka, np. wrócić w sobotę po 16"></textarea><button type="button" class="mic" data-mic="note" aria-label="Dyktuj notatkę"><svg class="ic"><use href="#i-mic"/></svg></button></div>
   <div class="foot">
     <small id="saved"></small>
@@ -754,7 +758,7 @@
 <div id="grafik" class="sheet">
   <header><div class="grab"></div><b>Grafik spotkań</b><small id="grafiksub"></small>
     <button class="x" id="grafikclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
-    <div class="seg" id="grafikseg" style="margin:10px 0 0"><button data-p="0" class="on">Nadchodzące</button><button data-p="1">Minione</button></div>
+    <div class="seg" id="grafikseg" style="margin:10px 0 0"><button data-p="0" class="on">Nadchodzące</button><button data-p="1">Minione</button><button data-p="2" hidden>Powroty</button></div>
     <div class="whorow only-team" id="grafikwho"></div>
   </header>
   <ul id="grafikul"></ul>

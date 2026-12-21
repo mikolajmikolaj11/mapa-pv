@@ -352,6 +352,19 @@ async function loadMe() {
   updTrackInfo(); flushTrack();
   renderTiles();
 }
+// ---------- Termin powrotu „Wróć o…” (C4, 21.12.2026) ----------
+// Kolumna pins.powrot (sql/31). Bez niej (baza przed zmianą schematu) wybór terminu i lista „Powroty” są ukryte,
+// a zapis nie wysyła pola. Wynik sprawdzenia zapamiętany w telefonie – start bez internetu działa tak samo.
+let POWROT = localStorage.getItem('pv_powrot') === '1';
+async function wykryjPowrot() {
+  try {
+    const r = await sb.from('pins').select('id,powrot').limit(1);
+    if (!r.error) POWROT = true;
+    else if (r.error.code === '42703' || /powrot/.test(r.error.message || '')) POWROT = false;
+    else return;
+    localStorage.setItem('pv_powrot', POWROT ? '1' : '0');
+  } catch (e) {}
+}
 async function loadTeam() {
   const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select('id,user_id,nazwa,poly,teryt').order('id')]);
   if (u.error) throw u.error; if (t.error) throw t.error;
@@ -467,8 +480,9 @@ async function loadAllGen(gen, opts) {
     if (wantGlobal()) { glob = true; ld = onCats(); areaJob = fetchArea(null, ld); }
     else if (map.getZoom() >= MINZ) { vb = map.getBounds().pad(0.3); ld = onCats(); areaJob = fetchArea(vb, ld); }
     GLOBAL = glob; VIEWB = vb; LOADED = ld;
-    const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob]);   // bzk – lista w „Klienci”
-    np = mergePins(area, deals);
+    const powJob = POWROT ? fetchWhere(q => q.not('powrot', 'is', null), LITE + ',powrot,zmienil,autor_statusu,przypisany').then(r => r.map(asLite)).catch(() => []) : Promise.resolve([]);
+    const [deals, area, pow] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob, powJob]);   // bzk – lista w „Klienci”
+    np = mergePins(mergePins(area, pow), deals);   // C4: domy z terminem powrotu – zawsze (zwykle kilka–kilkadziesiąt)
   }
   if (admJob) await admJob;
   const pot = await potJob;
@@ -566,6 +580,7 @@ function renderStats() {
   if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
+  const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
     ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
@@ -573,6 +588,7 @@ function renderStats() {
 $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(OQ.length + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
+  if (e.target.closest('#powchip')) { grafPow = true; openGrafik(); }
   if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 function render() {
@@ -1245,7 +1261,7 @@ function open(p) {
   $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
-  renderOdm(p);
+  renderOdm(p); renderPowr(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
@@ -1319,6 +1335,7 @@ function oqSave() { try { localStorage.setItem('pv_queue', JSON.stringify(OQ)); 
 function pinRow(p) {
   const row = { status: p.status ?? null, notatka: p.notatka ?? null, pv: p.pv || null, zmieniono: p.zmieniono };
   for (const f of ['przypisany', ...CLIENT]) if (!p._lite || f in p) row[f] = p[f] ?? null;
+  if (POWROT && (!p._lite || 'powrot' in p)) row.powrot = p.powrot ?? null;   // C4: termin powrotu (kolumna z sql/31)
   if (isAdmin()) row.ukryta_admin = !!p.ukryta_admin;
   return row;
 }
@@ -1412,7 +1429,9 @@ async function save(p, patch) {
   // dwa dotknięcia tego samego kafelka pod rząd (drżący palec) – drugie zignorowane, inaczej skasowałoby status
   if ('status' in patch && ostZapis.id === p.id && Date.now() - ostZapis.t < 400) return false;
   if ('status' in patch) ostZapis = { id: p.id, t: Date.now() };
-  const FIELDS = ['status', 'notatka', 'pv', 'zmieniono', 'zmienil', 'ukryta_admin', 'przypisany', 'autor_statusu', ...CLIENT];
+  // C4: termin powrotu ma sens tylko przy „Odwiedzić ponownie” – inna zmiana statusu go czyści (Cofnij przywraca)
+  if (POWROT && 'status' in patch && patch.status !== 'ponownie' && p.powrot && !('powrot' in patch)) patch = { ...patch, powrot: null };
+  const FIELDS = ['status', 'notatka', 'pv', 'zmieniono', 'zmienil', 'ukryta_admin', 'przypisany', 'autor_statusu', 'powrot', ...CLIENT];
   const had = FIELDS.filter(f => f in p), prev = Object.fromEntries(had.map(f => [f, p[f]]));
   if ('status' in patch && patch.status !== prev.status) p.autor_statusu = patch.status ? (ME && ME.id) : null;
   Object.assign(p, patch, { zmieniono: new Date().toISOString(), zmienil: ME ? ME.id : p.zmienil });
@@ -1430,7 +1449,7 @@ async function save(p, patch) {
 // poprzedni status, notatkę i dane klienta zwykłym zapisem (ta sama droga co każda zmiana – kolejka bez internetu).
 // Gdy dom ma status z danymi klienta (lead, spotkanie, umowa), a ktoś jednym dotknięciem chce go zmienić albo skasować –
 // najpierw pytanie „na pewno?”. Dane klienta zostają w bazie także po zmianie statusu (jak dotąd).
-const SNAP = ['status', 'notatka', 'pv', ...CLIENT];
+const SNAP = ['status', 'notatka', 'pv', 'powrot', ...CLIENT];
 const migawka = p => Object.fromEntries(SNAP.filter(f => f in p).map(f => [f, p[f] ?? null]));
 const teraz = p => byId[p.id] || p;   // wczytanie danych podmienia obiekty domów – bierzemy aktualny
 function pytaj(tytul, opis, tak) {
@@ -1446,17 +1465,20 @@ async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: stat
     (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
       : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
 }
-function cofnijPasek(p, prev, napis, odmowa) {
+function cofnijPasek(p, prev, napis, odmowa, powrot) {
   const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
-  ch.hidden = !odmowa; if (odmowa) odmowaChipy(ch, p);
+  ch.hidden = !odmowa && !powrot; if (odmowa) odmowaChipy(ch, p); else if (powrot) powrotChipy(ch, p, true);
   const zgas = ms => { clearTimeout(cofnijPasek.h); cofnijPasek.h = setTimeout(() => { t.hidden = true; }, ms); };
   t.onclick = async e => {
+    const pw = e.target.closest('[data-pw]');
+    if (pw) { if (await powrotKlik(p, pw.dataset.pw)) { powrotChipy(ch, teraz(p), true); zgas(4000); } return; }
     const od = e.target.closest('[data-od]');
     if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
     if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
+    ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
     const q = teraz(p); if (await save(q, prev)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
   };
-  zgas(odmowa ? 12000 : 6000);
+  zgas(odmowa || powrot ? 12000 : 6000);
 }
 const notaKarty = p => cur === p ? ($('note').value.trim() || null) : (p.notatka ?? null);   // niezapisany tekst z pola notatki idzie razem ze statusem
 async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
@@ -1465,7 +1487,7 @@ async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skas
   if (!(await save(p, { status: s, ...patch0 }))) return false;
   tPo(p, s);
   // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
-  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && cur !== p);   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
+  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && cur !== p, POWROT && s === 'ponownie' && cur !== p);   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
   return true;
 }
 // „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
@@ -1475,7 +1497,7 @@ async function nikogo(p) {
   if (!(await save(p, { status: 'ponownie', notatka: n }))) return false;
   tPo(p, 'ponownie');
   const proby = (n.match(/(^|\n)Nikogo nie było /g) || []).length;
-  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu');
+  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu', false, POWROT && cur !== p);
   return true;
 }
 // Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
@@ -1493,6 +1515,41 @@ function renderOdm(p) {
   b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>'; odmowaChipy(b.querySelector('.odmb'), p);
 }
 $('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
+// C4: „Wróć o…” – szybkie terminy (dziś wieczorem / jutro rano / sobota) albo dowolna data; drugie dotknięcie = bez terminu
+function powrotOpcje() {
+  const n = new Date(), d = (dd, h) => { const x = new Date(n); x.setDate(x.getDate() + dd); x.setHours(h, 0, 0, 0); return x; };
+  let wiecz = d(0, 18); if (wiecz - n < 30 * 60000) wiecz = new Date(Math.ceil((n.getTime() + 3600000) / 900000) * 900000);
+  const o = [];
+  if (wiecz.getDate() === n.getDate() && wiecz.getHours() < 22) o.push(['Dziś wieczorem', wiecz]);
+  o.push(['Jutro rano', d(1, 10)]);
+  const dni = (6 - n.getDay() + 7) % 7 || 7; if (dni > 1) o.push(['Sobota', d(dni, 10)]);
+  return o;
+}
+const fmtPowrot = iso => new Date(iso).toLocaleString('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const lokalnaData = d => { const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+const tenSam = (a, b) => !!a && !!b && Math.abs(new Date(a) - new Date(b)) < 60000;
+function powrotChipy(el, p, bezDaty) {
+  el.innerHTML = powrotOpcje().map(([l, d]) => `<button type="button" data-pw="${d.toISOString()}" class="${tenSam(p.powrot, d) ? 'on' : ''}">${l}</button>`).join('') +
+    (bezDaty ? '' : `<input type="datetime-local" class="pwd" data-pwd aria-label="Inna data powrotu" value="${p.powrot ? lokalnaData(new Date(p.powrot)) : ''}">`) +
+    (p.powrot ? '<button type="button" data-pw="">Bez terminu</button>' : '');
+}
+async function powrotKlik(p0, iso) {
+  const p = teraz(p0), nv = iso && !tenSam(p.powrot, iso) ? new Date(iso).toISOString() : null;
+  if (!(await save(p, { powrot: nv }))) return false;
+  msg(nv ? 'Wróć: ' + fmtPowrot(nv) : 'Termin powrotu usunięty', 1800); return true;
+}
+function renderPowr(p) {
+  const b = $('powr'); b.hidden = !POWROT || p.status !== 'ponownie'; if (b.hidden) { b.innerHTML = ''; return; }
+  b.innerHTML = `<small>Wróć o… ${p.powrot ? '<b>' + esc(fmtPowrot(p.powrot)) + '</b>' : '(nieobowiązkowe)'}</small><div class="odmb"></div>`;
+  powrotChipy(b.querySelector('.odmb'), p);
+}
+$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur) powrotKlik(cur, b.dataset.pw); });
+$('powr').addEventListener('change', e => { const i = e.target.closest('[data-pwd]'); if (i && cur && i.value) { const d = new Date(i.value); if (!isNaN(d)) powrotKlik(cur, d.toISOString()); } });
+const mojPowrot = p => !ME || p.zmienil === ME.id || owner(p) === ME.id;
+function powrotyDzis() {
+  if (!POWROT) return 0; const k = new Date(); k.setHours(23, 59, 59, 999);
+  return P.filter(p => p.status === 'ponownie' && p.powrot && new Date(p.powrot) <= k && mojPowrot(p)).length;
+}
 async function setStatus(s0, clear) {
   if (!cur) return; const p = cur;
   if (s0 === 'nikogo') { nikogo(p); return; }
@@ -3132,7 +3189,7 @@ $('mojebody').addEventListener('click', e => {
 window.addEventListener('online', () => { if (started && ME && (localStorage.getItem(mQKey()) || '[]') !== '[]') { mojeLoadLocal(); mojeWyslij(); } });
 
 // ---------- Grafik spotkań ----------
-let grafPast = false;
+let grafPast = false, grafPow = false;
 const dayKey = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 function dayLabel(d) {
   const t = new Date(); t.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0);
@@ -3141,13 +3198,16 @@ function dayLabel(d) {
 }
 function openGrafik() { closeSheets(); fillGrafik(); $('grafik').classList.add('open'); }
 function fillGrafik() {
+  const pb = $('grafikseg').querySelector('[data-p="2"]'); pb.hidden = !POWROT; $('grafikseg').style.gridTemplateColumns = POWROT ? '1fr 1fr 1fr' : '';
+  if (!POWROT) grafPow = false;
+  if (grafPow) return fillPowroty();
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const all = P.filter(p => p.status === 'spotkanie' && byWho(p) && (!ME || ME.rola !== 'handlowiec' || owner(p) === ME.id));
   const noDate = all.filter(p => !p.termin);
   const list = all.filter(p => p.termin && (grafPast ? new Date(p.termin) < t0 : new Date(p.termin) >= t0))
     .sort((a, b) => (grafPast ? -1 : 1) * (new Date(a.termin) - new Date(b.termin)));
   $('grafikwho').innerHTML = whoSelect();
-  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', (b.dataset.p === '1') === grafPast));
+  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', b.dataset.p === (grafPast ? '1' : '0')));
   $('grafiksub').textContent = grafPast ? 'Spotkania, które już się odbyły' : 'Umówione spotkania od dziś';
   const lead = ME && ME.rola !== 'handlowiec';
   const slot = p => {
@@ -3168,9 +3228,32 @@ function fillGrafik() {
   if (!grafPast && noDate.length) h += '<li class="day">Bez terminu (dopisz go w karcie domu)</li>' + noDate.map(slot).join('');
   $('grafikul').innerHTML = h || `<li class="empty">${grafPast ? 'Brak minionych spotkań.' : 'Brak umówionych spotkań. Pojawią się tu same po nadaniu statusu „Spotkanie umówione”.'}</li>`;
 }
-$('grafikbtn').onclick = openGrafik;
+function fillPowroty() {   // C4: domy „Odwiedzić ponownie” z terminem powrotu – zaległe, potem po dniach
+  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', b.dataset.p === '2'));
+  $('grafikwho').innerHTML = whoSelect();
+  $('grafiksub').textContent = 'Domy „Odwiedzić ponownie” z terminem powrotu';
+  const lead = ME && ME.rola !== 'handlowiec', n = Date.now();
+  const list = P.filter(p => p.status === 'ponownie' && p.powrot && byWho(p) && (!ME || ME.rola !== 'handlowiec' || mojPowrot(p)))
+    .sort((a, b) => new Date(a.powrot) - new Date(b.powrot));
+  const slot = p => { const d = new Date(p.powrot), nota = (p.notatka || '').split('\n').pop();
+    return `<li class="slot${d < n ? ' late' : ''}" data-id="${esc(p.id)}"><div class="tm"><b>${d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</b>` +
+      `<small>${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })}</small></div><div class="bd"><b>${esc(title(p))}</b>` +
+      (p.gmina ? `<div>gm. ${esc(p.gmina)}</div>` : '') + (nota ? `<div>${esc(nota)}</div>` : '') +
+      `<div class="d4"><small>${lead && p.zmienil ? 'Ustawił(a): ' + esc(uname(p.zmienil)) : ''}</small>` +
+      `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></div></li>`; };
+  let h = '', last = '';
+  const late = list.filter(p => new Date(p.powrot) < n);
+  if (late.length) h += '<li class="day late">Zaległe</li>' + late.map(slot).join('');
+  for (const p of list.filter(p => new Date(p.powrot) >= n)) {
+    const d = new Date(p.powrot), k = dayKey(d);
+    if (k !== last) { last = k; h += `<li class="day${k === dayKey(new Date()) ? ' today' : ''}">${esc(dayLabel(d))}</li>`; }
+    h += slot(p);
+  }
+  $('grafikul').innerHTML = h || '<li class="empty">Brak terminów powrotu. Ustawisz je w karcie domu ze statusem „Odwiedzić ponownie” albo po „Nikogo nie ma”.</li>';
+}
+$('grafikbtn').onclick = () => { grafPow = false; openGrafik(); };
 $('grafikclose').onclick = () => $('grafik').classList.remove('open');
-$('grafikseg').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { grafPast = b.dataset.p === '1'; fillGrafik(); } });
+$('grafikseg').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { grafPow = b.dataset.p === '2'; if (!grafPow) grafPast = b.dataset.p === '1'; fillGrafik(); } });
 $('grafikul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;
   const p = byId[li.dataset.id]; if (!p) return;
@@ -3280,7 +3363,7 @@ $('updfile').onchange = async e => {
     if (!rows.length || !areas.length) { msg('Plik nie wygląda na plik powiatu.'); return; }
     const ALL = await fetchAllPins(), byAll = Object.fromEntries(ALL.map(p => [p.id, p]));   // pełne dane, nie tylko widoczny obszar
     // prywatne statusy też chronią pinezkę; od 21.12 także przekazanie domu (przypisany) – jak w narzedzia/wgraj_powiaty.py
-    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || p.przypisany || (ADM[p.id] && ADM[p.id].status));
+    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || p.przypisany || p.powrot || (ADM[p.id] && ADM[p.id].status));   // C4: także termin powrotu
     const inArea = ALL.filter(p => areas.includes(p.obszar));
     const newIds = new Set(rows.map(r => r.id));
     const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
@@ -3463,7 +3546,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await loadTeam(); }
+  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   loadGranice();
