@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122203';
+const WERSJA_APP = '2026122301';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -79,13 +79,20 @@ const STAT = {
   spotkanie:{ label: 'Spotkanie umówione',    short: 'Spotkania', color: '#7c3aed', on: true, icon: 'meet',  big: true },
   umowa:    { label: 'Umowa',                 short: 'Umowy',     color: '#2563eb', on: true, icon: 'deal',  big: true },
   potencjal:{ label: 'Potencjał',             short: 'Potencjał', color: '#db2777', on: true, icon: 'star',  big: true, who: 'admin' },
+  // C9 (21.12.2026): domy, które właściciel oznaczył u siebie jako „potencjał” – widzi je tylko konto, któremu administrator
+  // włączył „Widzi najlepsze domy”. To nie jest status do ustawienia: lista przychodzi z bazy (funkcja pv_potencjal).
+  polecane: { label: 'Najlepsze domy',        short: 'Najlepsze', color: '#db2777', on: true, icon: 'star',  big: true, who: 'polecane' },
   nie:      { label: 'Nie zainteresowany',    color: '#dc2626', on: false, icon: 'no' },
   // BZK/BIK (17.12.2026): brak zdolności kredytowej albo wpis w BIK – z obowiązkową notatką; brązowy, ikona karty
   bzk:      { label: 'BZK/BIK',               short: 'BZK/BIK',   color: '#92400e', on: true, icon: 'bzk' },
   usun:     { label: 'Usunięte (tylko u mnie)', color: '#374151', on: false, who: 'admin' }
 };
-const forMe = k => !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
-const TILES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];   // kolejność na karcie domu
+let POT = new Set();   // id domów „najlepszych” dla tego konta (puste, gdy konto nie ma włączonego podglądu)
+const widziPot = () => !!ME && !isAdmin() && ME.widzi_potencjal === true;
+const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
+// kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
+const TILES = ['nikogo', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];
+const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
 try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
@@ -278,7 +285,10 @@ function msg(t, ms) {
   const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500);
 }
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=driving`;   // jazda autem (13.12)
+// Nawigacja: autem (13.12); pieszo, gdy telefon zna pozycję, a dom jest bliżej niż NAV_PIESZO metrów (21.12 – między domami na jednej ulicy).
+const NAV_PIESZO = 400;
+const pieszo = p => !!me && dist(me, p) < NAV_PIESZO;
+const navUrl = p => `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lon}&travelmode=${pieszo(p) ? 'walking' : 'driving'}`;
 // Kod pocztowy (pins.kod_pocztowy z PRG, sql/25, 17.12): „ul. X 5, 26-200 Końskie”; wieś „Niziny 159, 28-142”. Bez kodu – jak dawniej.
 // Kod jest w pełnym wierszu (handlowcy, umowy, karta domu po otwarciu); lekkie kolumny administratora (LITE) go nie mają – egress.
 const kodP = p => /^\d{2}-\d{3}$/.test(p.kod_pocztowy || '') ? p.kod_pocztowy : '';
@@ -288,6 +298,7 @@ function cat(p) {
   if (isAdmin() && (p.ukryta_admin || (a && a.status === 'ukryj'))) return 'usun';
   if (p.status && STAT[p.status]) return p.status;
   if (a && a.status === 'potencjal') return 'potencjal';
+  if (POT.has(p.id) && widziPot()) return 'polecane';
   if (p.zrodlo === 'reczne') return 'reczne';
   if (!isAdmin()) return 'nowe';
   return p.zrodlo === 'stare' || p.pewnosc === 'pewne' ? 'nowe_p' : 'nowe_m';
@@ -348,6 +359,19 @@ async function loadMe() {
   renderTiles();
   if (OQ.some(x => !x.uid)) { OQ.forEach(x => { x.uid = x.uid || ME.id; }); oqSave(); }   // kolejka z dawnej wersji nie miała konta
 }
+// ---------- Termin powrotu „Wróć o…” (C4, 21.12.2026) ----------
+// Kolumna pins.powrot (sql/31). Bez niej (baza przed zmianą schematu) wybór terminu i lista „Powroty” są ukryte,
+// a zapis nie wysyła pola. Wynik sprawdzenia zapamiętany w telefonie na następny start.
+let POWROT = localStorage.getItem('pv_powrot') === '1';
+async function wykryjPowrot() {
+  try {
+    const r = await sb.from('pins').select('id,powrot').limit(1);
+    if (!r.error) POWROT = true;
+    else if (r.error.code === '42703' || /powrot/.test(r.error.message || '')) POWROT = false;
+    else return;
+    localStorage.setItem('pv_powrot', POWROT ? '1' : '0');
+  } catch (e) {}
+}
 async function loadTeam() {
   const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select('id,user_id,nazwa,poly,teryt').order('id')]);
   if (u.error) throw u.error; if (t.error) throw t.error;
@@ -406,7 +430,7 @@ function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.se
 //  usun – ukryta_admin albo status 'usun' w pins, albo prywatny status 'ukryj' (pin_admin);
 //  statusy sprzedażowe – status w pins (bez ukrytych); potencjal – status w pins albo prywatny 'potencjal';
 //  reczne / nowe_p / nowe_m – bez statusu i nieukryte (+ źródło/pewność).
-const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team');
+const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team' && STAT[k].who !== 'polecane');
 const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal', 'bzk'];
 const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
 function areaFilter(cats) {
@@ -443,11 +467,19 @@ async function loadAll(opts) {
   try { await loadAllGen(gen, opts); } finally { if (gen === GEN) LOADING = false; }
   if (gen === GEN && viewMode()) fetchMissing();   // filtry zmienione w trakcie pobierania
 }
+// Zwraca zbiór id albo null (zostaje poprzednia lista). Baza oddaje wyłącznie id domów, które to konto i tak widzi
+// na mapie – bez statusów „ukryj” i bez niczego więcej z prywatnych ocen właściciela.
+async function loadPot() {
+  if (!widziPot()) return new Set();
+  try { const r = await sb.rpc('pv_potencjal'); if (r.error) throw r.error; return new Set(Array.isArray(r.data) ? r.data : []); }
+  catch (e) { zapiszBlad('najlepsze domy', e.message || String(e)); return null; }
+}
 async function loadAllGen(gen, opts) {
   const t0 = Date.now();
   const withAdm = isAdmin() && (!ADM_OK || !!(opts && opts.adm));
   const admJob = withAdm ? loadAdm().catch(e => msg('Nie udało się pobrać Twoich statusów: ' + (e.message || e), 5000)) : null;
   let np;
+  const potJob = loadPot();   // lista „najlepszych domów” – tylko konto z włączonym podglądem; błąd nie blokuje mapy
   if (!viewMode()) np = await fetchWhere(q => q, '*', true);   // zespół: jak dotąd (pełne wiersze, jedno zapytanie)
   else {
     // bez zapamiętanych liczników (pierwsze uruchomienie) najpierw pytamy bazę – to jedno szybkie zapytanie
@@ -456,11 +488,14 @@ async function loadAllGen(gen, opts) {
     if (wantGlobal()) { glob = true; ld = onCats(); areaJob = fetchArea(null, ld); }
     else if (map.getZoom() >= MINZ) { vb = map.getBounds().pad(0.3); ld = onCats(); areaJob = fetchArea(vb, ld); }
     GLOBAL = glob; VIEWB = vb; LOADED = ld;
-    const [deals, area] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob]);   // bzk – lista w „Klienci”
-    np = mergePins(area, deals);
+    const powJob = POWROT ? fetchWhere(q => q.not('powrot', 'is', null), LITE + ',powrot,zmienil,autor_statusu,przypisany').then(r => r.map(asLite)).catch(() => []) : Promise.resolve([]);
+    const [deals, area, pow] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob, powJob]);   // bzk – lista w „Klienci”
+    np = mergePins(mergePins(area, pow), deals);   // C4: domy z terminem powrotu – zawsze (zwykle kilka–kilkadziesiąt)
   }
   if (admJob) await admJob;
+  const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
+  if (pot) POT = pot;
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
@@ -556,14 +591,16 @@ function renderStats() {
   if (spor) h += `<button class="chip wait" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
+  const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
-    ['ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
+    ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
 }
 $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(oqCzeka() + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('#kchip')) konfPokaz(OQ.find(x => x.konflikt && moj(x)), true);
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
+  if (e.target.closest('#powchip')) { grafPow = true; openGrafik(); }
   if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 function render() {
@@ -593,7 +630,6 @@ function render() {
   $('cnt_grafik').textContent = P.filter(p => p.status === 'spotkanie' && p.termin && new Date(p.termin) >= today0).length || '';
   { const nl = $('cnt_lead').textContent, ns = $('cnt_spotkanie').textContent;   // podpis zwiniętej grupy w menu
     $('sprzgrpsum').textContent = [nl && 'leady ' + nl, ns && 'spotkania ' + ns].filter(Boolean).join(' · '); }
-  $('produkty').innerHTML = [...new Set(P.map(p => p.produkt).filter(Boolean))].sort().map(v => `<option value="${esc(v)}">`).join('');
   renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
@@ -604,7 +640,7 @@ $('filters').addEventListener('change', e => {
   try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
   render(); fetchMissing();
 });
-$('menubtn').onclick = () => $('panel').classList.toggle('open');
+$('menubtn').onclick = $('menubtn2').onclick = () => $('panel').classList.toggle('open');
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -959,6 +995,8 @@ function fillTeam() {
         `<div class="cr"><label>Rola ${roleSel(u)}</label>` + (u.rola === 'handlowiec' ? `<label>Menedżer ${mgrSel(u)}</label>` : '') + '</div>' +
         (u.rola === 'manager' ? `<small>${team.length ? 'Handlowcy: ' + esc(team.join(', ')) : 'Nie ma jeszcze handlowców – wybierz menedżera w karcie handlowca.'}</small>` : '') +
         (u.rola === 'handlowiec' && !u.manager_id ? '<small class="warn">Bez menedżera handlowiec nie widzi żadnych domów.</small>' : '') +
+        (u.rola !== 'admin' && 'widzi_potencjal' in u ? `<label class="tog wp"><input type="checkbox" class="sw" data-f="widzi_potencjal" ${u.widzi_potencjal ? 'checked' : ''}>` +
+          '<span>Widzi najlepsze domy<small>domy z Twoim prywatnym statusem „Potencjał” – tylko w jego terenie</small></span></label>' : '') +
         (u.rola !== 'admin' ? terList(u.id, true) + assignBtns() : '') +
         (u.id !== ME.id ? `<div class="accrow">${u.zablokowany ? '<span class="blocked">Konto zablokowane</span>' : ''}` +
           `<button data-a="pass">Nowe hasło</button><button data-a="block" class="${u.zablokowany ? '' : 'red'}">${u.zablokowany ? 'Odblokuj' : 'Zablokuj'}</button></div>` +
@@ -1043,6 +1081,7 @@ async function setProfile(id, patch) {
 $('teambody').addEventListener('change', e => {
   if (e.target.closest('#accform')) return;
   const f = e.target.dataset.f, card = e.target.closest('[data-u]'); if (!f || !card || !isAdmin()) return;
+  if (f === 'widzi_potencjal') { setProfile(card.dataset.u, { widzi_potencjal: !!e.target.checked }); return; }
   const v = e.target.value.trim(); setProfile(card.dataset.u, { [f]: v || null });
 });
 $('teambody').addEventListener('click', async e => {
@@ -1079,8 +1118,8 @@ $('teambody').addEventListener('click', async e => {
 // Statusy z danymi klienta: przed zapisem trzeba wypełnić formularz (baza też tego pilnuje).
 const DEALS = ['lead', 'spotkanie', 'umowa'];
 const FORM = {
-  lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 1, 'area']],
-  spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 1, 'area']],
+  lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 0, 'area']],
+  spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 0, 'area']],
   bzk:       [['klient_imie', 'Imię', 0], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],   // dane osoby – niewymagane (17.12 wieczór)
   umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
@@ -1148,6 +1187,22 @@ function renderKlient(p) {
   };
 }
 const canAssign = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
+// Przekazanie zwykłego domu (C9, 21.12.2026): dom bez leada/spotkania/umowy też można przekazać osobie z zespołu
+// („idź tam”). Baza pozwalała na to od początku (administrator – każdemu; menedżer – sobie i swoim handlowcom);
+// brakowało tylko pola na karcie. Dom z danymi klienta ma „Prowadzi” w ramce klienta – tu go nie powtarzamy.
+function renderPrzek(p) {
+  const b = $('przek'), zKlientem = DEALS.includes(p.status) || p.status === 'bzk';
+  if (zKlientem || (p._lite && !('przypisany' in p))) { b.hidden = true; b.innerHTML = ''; return; }
+  if (canAssign()) {
+    const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
+    let ppl = isAdmin() ? Object.values(USERS).filter(u => !u.zablokowany && (u.rola === 'manager' || u.rola === 'handlowiec')).sort(byName) : [ME, ...teamOf(ME.id)];
+    if (p.przypisany && !ppl.some(u => u.id === p.przypisany)) ppl = ppl.concat(USERS[p.przypisany] || { id: p.przypisany });
+    b.hidden = false;
+    b.innerHTML = `<label>${ic('user')}Przekaż dom <select id="przeksel">${o('', 'nikomu')}${ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('')}</select></label>`;
+    $('przeksel').onchange = async e => { const v = e.target.value || null; if (await save(p, { przypisany: v, ...notaPole(teraz(p)) })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie'); };
+  } else if (p.przypisany && ME && p.przypisany === ME.id) { b.hidden = false; b.innerHTML = `<span>${ic('user')}Ten dom został przekazany Tobie</span>`; }
+  else { b.hidden = true; b.innerHTML = ''; }
+}
 function assignOptions(p) {
   const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
   let ppl;
@@ -1159,10 +1214,10 @@ function assignOptions(p) {
 function openForm(k) {
   if (!cur) return; const p = cur, st = STAT[k];
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
-    FORM[k].map(([f, label, req, type, list]) => {
+    FORM[k].map(([f, label, req, type]) => {
       const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
       const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
-        : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}${list ? ` list="${list}"` : ''}>`;
+        : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
@@ -1192,11 +1247,13 @@ $('formview').addEventListener('submit', async e => {
   }
   if (bad) { if (bad.type !== 'hidden') bad.focus(); else bad.closest('.fld').scrollIntoView({ block: 'center' }); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
-  if (await save(p, patch, openForm.wid && openForm.wid.id === p.id ? openForm.wid : null)) { closeForm(); msg('Zapisano: ' + STAT[k].label); tPo(p, k); }
+  const prev = migawka(p);
+  if (await save(p, patch, openForm.wid && openForm.wid.id === p.id ? openForm.wid : null)) { closeForm(); tPo(p, k); cofnijPasek(p, prev, 'Zapisano: ' + STAT[k].label); }
 });
 function renderTiles() {
-  const list = TILES.filter(forMe);
-  $('tiles').innerHTML = list.map((k, i) => `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${STAT[k].color}">${ic(STAT[k].icon)}${STAT[k].label}</button>`).join('');
+  const list = TILES.filter(k => k === 'nikogo' || forMe(k));
+  $('tiles').innerHTML = list.map((k, i) => { const s = k === 'nikogo' ? NIKOGO : STAT[k];
+    return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
 function open(p) {
   if (cur && cur !== p) { micOdlacz(); notaDyk(); }
@@ -1204,15 +1261,17 @@ function open(p) {
   cur = p;
   $('t').textContent = title(p);
   const src = p.zrodlo === 'reczne' ? 'Dodany ręcznie'
-    : !isAdmin() ? 'Dom z fotowoltaiką'
+    : !isAdmin() ? (cat(p) === 'polecane' ? 'Najlepszy dom – wskazany przez właściciela' : 'Dom z fotowoltaiką')
     : p.zrodlo === 'stare' ? 'Twoja wcześniejsza pinezka' : 'Wykryty automatycznie' + (p.pewnosc ? ', ' + p.pewnosc : '');
-  renderKlient(p); renderDok(p);
+  renderKlient(p); renderPrzek(p); renderDok(p);
   const adm = isAdmin() && ADM[p.id];
   const admTxt = adm && adm.status ? 'Twój status: ' + (adm.status === 'potencjal' ? 'Potencjał' : 'Ukryta') : '';
   $('sub').innerHTML = [src, admTxt, p.gmina ? 'gm. ' + p.gmina : '', okolicaKarta(p), me ? fmtDist(dist(me, p)) + ' stąd' : ''].filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
-  $('nav').href = navUrl(p);
+  $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
+  $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;   // C8: widok z ulicy przed wizytą
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
+  renderOdm(p); renderPowr(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || '';
@@ -1222,7 +1281,7 @@ function open(p) {
     if (cur !== p) return;
     const inne = KARTA && ['status', 'notatka', 'pv', 'ukryta_admin'].some(f => !rowne(f, KARTA.v[f], p[f]));
     if (inne) { render(); if (kartaCzysta() && !p._lite) { open(p); return; } }   // dom zmienił się od wczytania mapy
-    $('t').textContent = title(p); renderKlient(p); renderDok(p); $('saved').textContent = savedLine(p); if (!inne) KARTA = widok(p);
+    $('t').textContent = title(p); renderKlient(p); renderPrzek(p); renderDok(p); $('saved').textContent = savedLine(p); if (!inne) KARTA = widok(p);
   });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   tCard(p);
@@ -1276,7 +1335,7 @@ async function loadHist(p) {
     if (error) throw error; if (cur !== p) return;
     $('histn').textContent = data.length ? '(' + data.length + ')' : '';
     $('histul').innerHTML = data.map(h => `<li><small>${esc(new Date(h.czas).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }))}${h.user_id ? ', ' + esc(uname(h.user_id)) : ''}</small>` +
-      `<div>${esc(histLine(h))}</div></li>`).join('') || '<li><div>Brak wpisów. Historia zapisuje się od teraz przy każdej zmianie.</div></li>';
+      `<div>${esc(histLine(h))}</div></li>`).join('') || '<li><div>Brak wpisów.</div></li>';
   } catch (e) { $('histul').innerHTML = '<li><div>Historia jest dostępna z internetem.</div></li>'; }
 }
 $('close').onclick = close;
@@ -1692,7 +1751,13 @@ async function szkPrzywroc() {   // po starcie: notatka pisana w chwili zamknię
 $('note').addEventListener('input', szkZapisz);
 document.addEventListener('visibilitychange', () => { if (document.hidden && MIC.stop) notaDyk(); });
 window.addEventListener('pagehide', () => notaDyk());
-// ---------- Pytanie przed zmianą umowy, spotkania i leada (21.12.2026, audyt pkt 10) ----------
+// ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania i „Cofnij” (C1, 21.12.2026) ----------
+// Każda zmiana statusu (karta, koło, formularz) pokazuje na kilka sekund pasek „Zapisano: … [Cofnij]”. Cofnij przywraca
+// poprzedni status, notatkę i dane klienta zwykłym zapisem (ta sama droga co każda zmiana – kolejka bez internetu).
+// Gdy dom ma status z danymi klienta (lead, spotkanie, umowa), a ktoś jednym dotknięciem chce go zmienić albo skasować –
+// najpierw pytanie „na pewno?”. Dane klienta zostają w bazie także po zmianie statusu (jak dotąd).
+const SNAP = ['status', 'notatka', 'pv', 'powrot', ...CLIENT];
+const migawka = p => Object.fromEntries(SNAP.filter(f => f in p).map(f => [f, p[f] ?? null]));
 const teraz = p => byId[p.id] || p;   // wczytanie danych podmienia obiekty domów – bierzemy aktualny
 function pytaj(tytul, opis, tak) {
   return new Promise(res => {
@@ -1702,25 +1767,120 @@ function pytaj(tytul, opis, tak) {
 }
 async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: status, null (skasowanie) albo 'nikogo'
   if (!DEALS.includes(p.status) || nowy === p.status) return true;
-  const st = STAT[p.status], kl = clientName(p), na = nowy === 'nikogo' ? 'Nikogo nie ma' : nowy ? STAT[nowy].label : '';
+  const st = STAT[p.status], kl = clientName(p), na = nowy === 'nikogo' ? NIKOGO.label : nowy ? STAT[nowy].label : '';
   return pytaj(nowy ? `Zmienić „${st.label}” na „${na}”?` : `Usunąć status „${st.label}”?`,
     (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
       : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
 }
+function cofnijPasek(p, prev, napis, odmowa, powrot) {
+  const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
+  ch.hidden = !odmowa && !powrot; if (odmowa) odmowaChipy(ch, p); else if (powrot) powrotChipy(ch, p, true);
+  COFNIJ = widok(teraz(p));   // stan po zapisie – Cofnij nie może nadpisać tego, co ktoś zmienił później
+  const zgas = ms => { clearTimeout(cofnijPasek.h); cofnijPasek.h = setTimeout(() => { t.hidden = true; }, ms); };
+  t.onclick = async e => {
+    const pw = e.target.closest('[data-pw]');
+    if (pw) { if (await powrotKlik(p, pw.dataset.pw)) { powrotChipy(ch, teraz(p), true); zgas(4000); } return; }
+    const od = e.target.closest('[data-od]');
+    if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
+    if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
+    ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
+    const q = teraz(p); if (await save(q, prev, COFNIJ)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
+  };
+  zgas(odmowa || powrot ? 12000 : 6000);
+}
 const notaKarty = p => cur === p ? ($('note').value.trim() || null) : (p.notatka ?? null);   // niezapisany tekst z pola notatki idzie razem ze statusem
+async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
+  if (!(await potwierdzZmiane(p, s))) return false;
+  const prev = { ...migawka(p), ...patch0 };   // tekst wpisany w pole tuż przed dotknięciem to osobna praca – „Cofnij” go nie kasuje
+  if (!(await save(p, { status: s, ...patch0 }))) return false;
+  tPo(p, s);
+  // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
+  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && cur !== p, POWROT && s === 'ponownie' && cur !== p);   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
+  return true;
+}
+// Skróty, które dopisują linię do notatki („Nikogo nie ma”, powód odmowy), najpierw kończą dyktowanie i czekają na ostatnie słowa (do 2 s) –
+// inaczej rozpoznawanie mowy, które pisze do pola od nowa całą notatkę, skasowałoby dopisaną linię. Bez nagrywania nic nie robi.
+const dyktuje = p => !!cur && cur.id === p.id && !!MIC.pole && MIC.pole.id === 'note';
+async function dykKoniec(p) {
+  if (!dyktuje(p)) return; micStop();
+  for (let i = 0; i < 20 && dyktuje(p); i++) await new Promise(r => setTimeout(r, 100));
+  if (dyktuje(p)) micOdlacz();
+}
+const notaPole = p => cur === p && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
+// „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
+async function nikogo(p) {
+  if (dyktuje(p)) { await dykKoniec(p); p = teraz(p); }
+  const n0 = notaKarty(p), n = qsNotatka(p, n0);
+  if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
+  const prev = { ...migawka(p), notatka: n0 };   // „Cofnij” zdejmuje tylko dopisek, nie tekst wpisany przed dotknięciem
+  if (!(await save(p, { status: 'ponownie', notatka: n }))) return false;
+  tPo(p, 'ponownie');
+  const proby = (n.match(/(^|\n)Nikogo nie było /g) || []).length;
+  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu', false, POWROT && cur !== p);
+  return true;
+}
+// Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
+const ODMOWA = ['ma już magazyn', 'za drogo', 'nie teraz', 'nie chce rozmawiać', 'najemca'];
+const odmowaZ = n => { const m = String(n || '').match(/(?:^|\n)Odmowa: ([^\n]*)/); return m ? m[1] : null; };
+const odmowaUstaw = (n, v) => [String(n || '').split('\n').filter(l => !/^Odmowa: /.test(l)).join('\n').trim(), v ? 'Odmowa: ' + v : ''].filter(Boolean).join('\n') || null;
+function odmowaChipy(el, p) { const v = odmowaZ(p.notatka); el.innerHTML = ODMOWA.map(o => `<button type="button" data-od="${esc(o)}" class="${o === v ? 'on' : ''}">${esc(o)}</button>`).join(''); }
+async function odmowaKlik(p0, v) {   // drugie dotknięcie tego samego powodu = usuń powód
+  if (dyktuje(p0)) await dykKoniec(p0);
+  const p = teraz(p0), nv = odmowaZ(p.notatka) === v ? null : v;
+  if (!(await save(p, { notatka: odmowaUstaw(notaKarty(p), nv) }))) return false;
+  msg(nv ? 'Powód odmowy: ' + nv : 'Powód odmowy usunięty', 1800); return true;
+}
+function renderOdm(p) {
+  const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
+  b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>'; odmowaChipy(b.querySelector('.odmb'), p);
+}
+$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
+// C4: „Wróć o…” – szybkie terminy (dziś wieczorem / jutro rano / sobota) albo dowolna data; drugie dotknięcie = bez terminu
+function powrotOpcje() {
+  const n = new Date(), d = (dd, h) => { const x = new Date(n); x.setDate(x.getDate() + dd); x.setHours(h, 0, 0, 0); return x; };
+  let wiecz = d(0, 18); if (wiecz - n < 30 * 60000) wiecz = new Date(Math.ceil((n.getTime() + 3600000) / 900000) * 900000);
+  const o = [];
+  if (wiecz.getDate() === n.getDate() && wiecz.getHours() < 22) o.push(['Dziś wieczorem', wiecz]);
+  o.push(['Jutro rano', d(1, 10)]);
+  const dni = (6 - n.getDay() + 7) % 7 || 7; if (dni > 1) o.push(['Sobota', d(dni, 10)]);
+  return o;
+}
+const fmtPowrot = iso => new Date(iso).toLocaleString('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+const lokalnaData = d => { const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`; };
+const tenSam = (a, b) => !!a && !!b && Math.abs(new Date(a) - new Date(b)) < 60000;
+function powrotChipy(el, p, bezDaty) {
+  el.innerHTML = powrotOpcje().map(([l, d]) => `<button type="button" data-pw="${d.toISOString()}" class="${tenSam(p.powrot, d) ? 'on' : ''}">${l}</button>`).join('') +
+    (bezDaty ? '' : `<input type="datetime-local" class="pwd" data-pwd aria-label="Inna data powrotu" value="${p.powrot ? lokalnaData(new Date(p.powrot)) : ''}">`) +
+    (p.powrot ? '<button type="button" data-pw="">Bez terminu</button>' : '');
+}
+async function powrotKlik(p0, iso) {
+  const p = teraz(p0), nv = iso && !tenSam(p.powrot, iso) ? new Date(iso).toISOString() : null;
+  if (!(await save(p, { powrot: nv, ...notaPole(p) }))) return false;
+  msg(nv ? 'Wróć: ' + fmtPowrot(nv) : 'Termin powrotu usunięty', 1800); return true;
+}
+function renderPowr(p) {
+  const b = $('powr'); b.hidden = !POWROT || p.status !== 'ponownie'; if (b.hidden) { b.innerHTML = ''; return; }
+  b.innerHTML = `<small>Wróć o… ${p.powrot ? '<b>' + esc(fmtPowrot(p.powrot)) + '</b>' : '(nieobowiązkowe)'}</small><div class="odmb"></div>`;
+  powrotChipy(b.querySelector('.odmb'), p);
+}
+$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur) powrotKlik(cur, b.dataset.pw); });
+$('powr').addEventListener('change', e => { const i = e.target.closest('[data-pwd]'); if (i && cur && i.value) { const d = new Date(i.value); if (!isNaN(d)) powrotKlik(cur, d.toISOString()); } });
+const mojPowrot = p => !ME || p.zmienil === ME.id || owner(p) === ME.id;
+function powrotyDzis() {
+  if (!POWROT) return 0; const k = new Date(); k.setHours(23, 59, 59, 999);
+  return P.filter(p => p.status === 'ponownie' && p.powrot && new Date(p.powrot) <= k && mojPowrot(p)).length;
+}
 async function setStatus(s0, clear) {
-  if (!cur) return; if (!forMe(s0)) return;
-  const p = cur;
+  if (!cur) return; const p = cur;
+  if (s0 === 'nikogo') { nikogo(p); return; }
+  if (!forMe(s0)) return;
   if (FORM[s0] && !clear) {   // formularz (dane klienta, notatka BZK) – najpierw pełny wiersz
     if (!(await potwierdzZmiane(p, s0))) return;
     if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
     if (cur === p) openForm(s0); return;
   }
-  const byl = KARTA && KARTA.id === p.id ? KARTA.v.status : p.status, s = byl === s0 ? null : s0;   // status widoczny na karcie
-  if (!(await potwierdzZmiane(p, s))) return;
-  if (!(await save(p, { status: s, notatka: notaKarty(p) }))) return;
-  msg(s ? 'Zapisano: ' + STAT[s].label : 'Status wyczyszczony');
-  tPo(p, s);
+  const byl = KARTA && KARTA.id === p.id ? KARTA.v.status : p.status;   // status widoczny na karcie
+  await ustawStatus(p, byl === s0 ? null : s0, { notatka: notaKarty(p) });
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
@@ -1826,10 +1986,13 @@ $('me').onclick = () => startGps(true);
 // ---------- Lista najbliższych ----------
 function fillList() {
   const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
-  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]).slice(0, 40);
+  const naj = widziPot() && localStorage.getItem('pv_najpierw') !== '0';   // „Najpierw najlepsze”: domy wskazane przez właściciela na górze listy
+  $('listnaj').hidden = !widziPot(); $('listnajsw').checked = naj;
+  const ws = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
+  const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
   $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + ', według filtrów';
   $('ul').innerHTML = vis.map(([d, p]) =>
-    `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
+    `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}${pieszo(p) ? 'Idź' : 'Jedź'}</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
 }
 $('listbtn').onclick = () => { fillList(); $('list').classList.add('open'); close(); $('panel').classList.remove('open'); };
 $('listclose').onclick = () => $('list').classList.remove('open');
@@ -2209,8 +2372,23 @@ document.addEventListener('change', e => {
   if ($('deals').classList.contains('open')) fillDeals();
   if ($('grafik').classList.contains('open')) fillGrafik();
 });
+// Uchwyt u góry każdego arkusza: ściągnięcie palcem w dół (ponad 70 px) zamyka arkusz – tak samo jak przycisk ✕.
+(() => {
+  let g = null;
+  document.addEventListener('pointerdown', e => {
+    const u = e.target.closest && e.target.closest('.grab'), s = u && u.closest('.sheet'); if (!s) return;
+    g = { s, y: e.clientY, id: e.pointerId, dy: 0 }; s.style.transition = 'none';
+  });
+  document.addEventListener('pointermove', e => { if (!g || e.pointerId !== g.id) return; g.dy = Math.max(0, e.clientY - g.y); g.s.style.transform = `translateY(${g.dy}px)`; });
+  const kon = e => {
+    if (!g || e.pointerId !== g.id) return; const { s, dy } = g; g = null; s.style.transition = ''; s.style.transform = '';
+    if (e.type === 'pointerup' && dy > 70) { const x = s.querySelector('.x'); if (x) x.click(); }
+  };
+  document.addEventListener('pointerup', kon); document.addEventListener('pointercancel', kon);
+})();
+$('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
@@ -2329,8 +2507,7 @@ $('dealscsv').onclick = () => {
 const PROD = { pv: 'Instalacja PV', magazyn: 'Magazyn energii', pv_me: 'Instalacja PV + magazyn', pompa: 'Pompa ciepła', inne: 'Inne', brak: 'Bez wpisanego produktu' };
 // Od 17.12 (życzenie użytkownika): umowy liczą się SAME z domów oznaczonych statusem „Umowa” przez to konto (pins.autor_statusu),
 // data i godzina z historii (chwila nadania statusu), produkt z pola „Sprzedany produkt” (tekst – rozpoznawany po słowach).
-// Ręczne dopisywanie (tabela moje_umowy) wyłączone flagą – kod zostaje.
-const RECZNE_UMOWY = false;
+// Ręczne dopisywanie umów (tabela moje_umowy) i „skuteczność” były wyłączone flagami od 17.12 – kod usunięty 21.12 (historia w git).
 function produktKlasa(t) {
   const s = ' ' + String(t || '').toLowerCase().replace(/[^a-ząćęłńóśźż0-9.]+/g, ' ') + ' ';
   if (!s.trim()) return 'brak';
@@ -2340,10 +2517,7 @@ function produktKlasa(t) {
 const MIES = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 const MIES_D = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
 const MIES_K = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
-// Skuteczność (umowy na 100 domów ze statusem) – ukryta na start (decyzja użytkownika 17.12, przekazana przez selekcjonera);
-// kod zostaje, włączenie = true. Przy false funkcja pv_moja_aktywnosc nie jest wołana.
-const POKAZ_SKUTECZNOSC = false;
-let MOJE = { umowy: [], cel: null, akt: {}, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;
+let MOJE = { cel: null, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;   // MQ – kolejka zapisów bez internetu (cel miesięczny)
 const mKey = () => 'pv_moje_' + (ME && ME.id), mQKey = () => 'pv_moje_q_' + (ME && ME.id);
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const mOd = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - 11, 1); };   // początek okna 12 miesięcy
@@ -2356,13 +2530,8 @@ function mojeLoadLocal() {
   try { MQ = JSON.parse(localStorage.getItem(mQKey()) || '[]'); } catch (e) { MQ = []; }
 }
 function mojeSaveLocal() {
-  try { localStorage.setItem(mKey(), JSON.stringify({ umowy: MOJE.umowy, cel: MOJE.cel, akt: MOJE.akt, hist: MOJE.hist })); } catch (e) {}
+  try { localStorage.setItem(mKey(), JSON.stringify({ cel: MOJE.cel, hist: MOJE.hist })); } catch (e) {}
   try { if (MQ.length) localStorage.setItem(mQKey(), JSON.stringify(MQ)); else localStorage.removeItem(mQKey()); } catch (e) {}
-}
-function mojeApplyQ(list) {   // wpisy z kolejki nałożone na dane z bazy (żeby nie „znikały” do czasu wysłania)
-  const m = new Map(list.map(u => [u.id, u]));
-  for (const o of MQ) { if (o.op === 'del') m.delete(o.id); else if (o.op === 'up') m.set(o.row.id, { ...o.row, _wait: 1 }); }
-  return [...m.values()].sort((a, b) => b.data.localeCompare(a.data) || String(b.utworzono || '').localeCompare(String(a.utworzono || '')));
 }
 function mojeSync() {   // jedna wysyłka naraz (zdarzenie „online” bywa podwójne)
   if (!mojeSync.p) mojeSync.p = mojeSyncRaz().finally(() => { mojeSync.p = null; });
@@ -2372,10 +2541,12 @@ async function mojeSyncRaz() {   // wysyła kolejkę po kolei; błąd sieci = zo
   while (MQ.length) {
     const o = MQ[0]; let r;
     try {
+      // 'up' / 'del' – ręczne wpisy umów czekające w telefonie od wersji sprzed 17.12; wysyłamy je, żeby nie przepadły
       if (o.op === 'up') { const { _wait, ...row } = o.row; r = await sb.from('moje_umowy').upsert(row); }
       else if (o.op === 'del') r = await sb.from('moje_umowy').delete().eq('id', o.id);
       else if (o.op === 'cel') r = await sb.from('moj_cel').upsert({ user_id: ME.id, umowy: o.cel.umowy, wartosc: o.cel.wartosc });
     } catch (e) { return false; }
+    if (!r) { MQ.shift(); mojeSaveLocal(); continue; }   // nieznany wpis kolejki – pomijamy
     if (r.error) {
       if (!r.status || r.status >= 500 || r.status === 404 || /fetch|network/i.test(r.error.message || '')) return false;   // 404 – tabela jeszcze nie włączona: czeka
       zapiszBlad('moja sprzedaż – odrzucony zapis', r.error.message); msg('Nie udało się zapisać wpisu: ' + r.error.message, 5000);
@@ -2386,21 +2557,15 @@ async function mojeSyncRaz() {   // wysyła kolejkę po kolei; błąd sieci = zo
 }
 async function mojeFetch() {
   if (!(await mojeSync())) return 'siec';
-  const od = ymd(mOd());
   try {
-    const [u, c, a, hi] = await Promise.all([
-      RECZNE_UMOWY ? sb.from('moje_umowy').select('id,data,produkt,wartosc,pin_id,adres,notatka,utworzono').gte('data', od).order('data', { ascending: false }).limit(2000)
-                   : Promise.resolve({ data: [] }),
+    const [c, hi] = await Promise.all([
       sb.from('moj_cel').select('umowy,wartosc').maybeSingle(),
-      POKAZ_SKUTECZNOSC ? sb.rpc('pv_moja_aktywnosc', { p_od: od }) : Promise.resolve({ data: [] }),
       // chwila nadania statusu „Umowa” przez to konto (tylko własne wpisy; kilkadziesiąt bajtów na umowę)
       sb.from('historia').select('pin_id,czas').eq('rodzaj', 'status').eq('status_po', 'umowa').eq('user_id', ME.id)
         .order('czas', { ascending: false }).limit(5000)]);
-    if (u.error) throw u.error;
     if (c.error && (c.error.code === 'PGRST205' || c.error.code === '42P01')) throw c.error;
-    MOJE.umowy = u.data || []; MOJE.cel = c.error ? MOJE.cel : c.data; MOJE.ok = true;
+    MOJE.cel = c.error ? MOJE.cel : c.data; MOJE.ok = true;
     if (!hi.error) { MOJE.hist = {}; for (const r of hi.data || []) if (!MOJE.hist[r.pin_id]) MOJE.hist[r.pin_id] = r.czas; }
-    if (!a.error) { MOJE.akt = {}; for (const r of a.data || []) MOJE.akt[String(r.miesiac).slice(0, 7)] = Number(r.domy); }
     mojeSaveLocal(); return 'ok';
   } catch (e) {
     if (e && (e.code === '42P01' || e.code === 'PGRST205')) return 'brak';   // tabela jeszcze nie założona w bazie
@@ -2450,11 +2615,10 @@ function mojeAuto() {   // moje umowy z mapy: domy ze statusem „Umowa”, któ
   });
 }
 function fillMoje(info) {
-  const list = mojeAuto().concat(RECZNE_UMOWY ? mojeApplyQ(MOJE.umowy) : [])
-    .sort((a, b) => b.data.localeCompare(a.data) || String(b.czas || b.utworzono || '').localeCompare(String(a.czas || a.utworzono || ''))), [y, m] = mojeMies, now = new Date(), biez = y === now.getFullYear() && m === now.getMonth();
+  const list = mojeAuto().sort((a, b) => b.data.localeCompare(a.data) || String(b.czas || '').localeCompare(String(a.czas || ''))), [y, m] = mojeMies, now = new Date(), biez = y === now.getFullYear() && m === now.getMonth();
   const cur = mStat(y, m, list), pd = new Date(y, m - 1, 1), prev = mStat(pd.getFullYear(), pd.getMonth(), list);
   const od = mOd(), pierwszy = y === od.getFullYear() && m === od.getMonth();
-  $('mojesub').textContent = info || (RECZNE_UMOWY ? 'Widzisz ją tylko Ty' : 'Liczona sama z Twoich umów na mapie · widzisz ją tylko Ty') + (MQ.length ? ' · ' + MQ.length + ' czeka na wysłanie' : '');
+  $('mojesub').textContent = info || 'Liczona sama z Twoich umów na mapie · widzisz ją tylko Ty' + (MQ.length ? ' · ' + MQ.length + ' czeka na wysłanie' : '');
   if (mojeForm) { mFormHtml(); return; }
   let h = `<div class="mk mhero"><div class="mm"><button data-mm="-1" ${pierwszy ? 'disabled' : ''} aria-label="Poprzedni miesiąc">${ic('back')}</button>` +
     `<span>${MIES[m].charAt(0).toUpperCase() + MIES[m].slice(1)} ${y}${biez ? ' (ten miesiąc)' : ''}</span>` +
@@ -2468,81 +2632,120 @@ function fillMoje(info) {
   const bar = (v, c, lbl, f) => { const p = Math.min(100, Math.round(100 * v / c));
     return `<div class="mbar ${v >= c ? 'ok' : ''}"><div class="l"><span>${lbl}: ${f(v)} z ${f(c)}</span><small>${p}%</small></div><div class="t"><i style="width:${p}%"></i></div></div>`; };
   if (cel.umowy) h += bar(cur.n, cel.umowy, 'Cel umów', v => v);
-  const celZl = RECZNE_UMOWY && cel.wartosc;
-  if (celZl) h += bar(cur.zl, Number(cel.wartosc), 'Cel wartości', zl);
-  if (biez && (cel.umowy || celZl)) {
-    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel.umowy ? cel.umowy - cur.n : 0, brakZl = celZl ? Number(cel.wartosc) - cur.zl : 0;
-    h += brak <= 0 && brakZl <= 0 ? '<div class="mmot ok">Cel na ten miesiąc osiągnięty. Brawo!</div>'
-      : `<div class="mmot">Do celu brakuje ${[brak > 0 ? brak + ' ' + (brak === 1 ? 'umowy' : 'umów') : '', brakZl > 0 ? zl(brakZl) : ''].filter(Boolean).join(' i ')}` +
+  if (biez && cel.umowy) {
+    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel.umowy - cur.n;
+    h += brak <= 0 ? '<div class="mmot ok">Cel na ten miesiąc osiągnięty. Brawo!</div>'
+      : `<div class="mmot">Do celu brakuje ${brak + ' ' + (brak === 1 ? 'umowy' : 'umów')}` +
         ` – ${dni === 0 ? 'to ostatni dzień miesiąca' : 'zostało ' + dni + (dni === 1 ? ' dzień' : ' dni')}.</div>`;
   }
   const best = (() => { let b = null; for (let i = 0; i < 12; i++) { const q = new Date(od.getFullYear(), od.getMonth() + i, 1), s = mStat(q.getFullYear(), q.getMonth(), list);
     if (s.n && (!b || s.n > b.n)) b = { ...s, m: q.getMonth(), y: q.getFullYear() }; } return b; })();
   if (best && best.n > 1) h += `<div class="vs">Najlepszy miesiąc w ostatnim roku: ${MIES[best.m]} ${best.y} – ${best.n} ${umowWord(best.n)}.</div>`;
-  h += `<button class="mlink" id="mcelbtn">${cel.umowy || celZl ? 'Zmień cel miesięczny' : 'Ustaw cel miesięczny'}</button></div>`;
-  if (RECZNE_UMOWY) h += `<button class="madd" id="maddbtn">${ic('plus')}Dopisz umowę</button>`;
+  h += `<button class="mlink" id="mcelbtn">${cel.umowy ? 'Zmień cel miesięczny' : 'Ustaw cel miesięczny'}</button></div>`;
   if (cur.n) {
     h += '<div class="mk"><h3>Produkty</h3>';
     for (const k of Object.keys(PROD)) { const u = cur.u.filter(x => x.produkt === k); if (!u.length) continue;
-      const s = u.reduce((a, x) => a + (Number(x.wartosc) || 0), 0), mc = mMoc(u);
-      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b>${RECZNE_UMOWY ? `<small>${s ? zl(s) : '–'}</small>` : `<small>${mc}</small>`}</div>`; }
+      h += `<div class="mprod"><span>${PROD[k]}</span><b>${u.length}</b><small>${mMoc(u)}</small></div>`; }
     const mcAll = mMoc(cur.u); if (mcAll) h += `<div class="mprod msum"><span>Moc razem</span><small>${mcAll}</small></div>`;
     h += '</div>';
   }
-  const akt = MOJE.akt[cur.k];
-  if (POKAZ_SKUTECZNOSC && akt) h += `<div class="mk"><h3>Skuteczność</h3><div class="mprod"><span>Domy z Twoim statusem (z wizyt)</span><b>${akt}</b></div>` +
-    `<div class="mprod"><span>Umowy na 100 takich domów</span><b>${(100 * cur.n / akt).toLocaleString('pl-PL', { maximumFractionDigits: 1 })}</b></div></div>`;
   h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
-    const dd = new Date(u.data + 'T12:00:00');
-    if (u.auto) { const g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-      return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}<br>${g}</div>` +
-        `<div class="c">${PROD[u.produkt]}<small>${esc([u.opis, u.adres].filter(Boolean).join(' · '))}</small></div><div class="v">${ic('next')}</div></div>`; }
-    return `<div class="mrow ${u._wait ? 'wait' : ''}" data-mid="${esc(u.id)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}</div>` +
-      `<div class="c">${PROD[u.produkt] || esc(u.produkt)}${u.adres || u.notatka ? `<small>${esc([u.adres, u.notatka].filter(Boolean).join(' · '))}</small>` : ''}</div>` +
-      `<div class="v">${u.wartosc != null ? zl(Number(u.wartosc)) : ''}</div></div>`; }).join('')
-    : `<div class="mempty">Brak umów w tym miesiącu. ${RECZNE_UMOWY ? 'Stuknij „Dopisz umowę”, gdy podpiszesz następną.' : 'Umowa policzy się sama, gdy oznaczysz dom statusem „Umowa”.'}</div>`) + '</div>';
+    const dd = new Date(u.data + 'T12:00:00'), g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+    return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}<br>${g}</div>` +
+      `<div class="c">${PROD[u.produkt]}<small>${esc([u.opis, u.adres].filter(Boolean).join(' · '))}</small></div><div class="v">${ic('next')}</div></div>`; }).join('')
+    : '<div class="mempty">Brak umów w tym miesiącu. Umowa policzy się sama, gdy oznaczysz dom statusem „Umowa”.</div>') + '</div>';
   $('mojebody').innerHTML = h;
 }
-function mojePins() {   // moje domy ze statusem „Umowa” do powiązania wpisu z pinezką
-  return P.filter(p => p.status === 'umowa' && ME && (autor(p) === ME.id || p.przypisany === ME.id))
-    .sort((a, b) => String(b.zmieniono).localeCompare(String(a.zmieniono))).slice(0, 50);
-}
-function mFormHtml() {
+function mFormHtml() {   // formularz celu miesięcznego
   const f = mojeForm;
-  if (f.cel) {
-    $('mojebody').innerHTML = `<div class="mk mform"><h3>Cel miesięczny (ten sam co miesiąc)</h3><div class="mcel">` +
-      `<div class="fld"><label for="mcu">Liczba umów</label><input id="mcu" type="number" inputmode="numeric" min="0" max="1000" value="${f.umowy ?? ''}"></div>` +
-      (RECZNE_UMOWY ? `<div class="fld"><label for="mcw">Wartość w zł <em>(opcjonalnie)</em></label><input id="mcw" type="number" inputmode="numeric" min="0" value="${f.wartosc ?? ''}"></div>` : '') + '</div>' +
-      `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cel</button></div></div>`;
-    return;
-  }
-  const pins = mojePins();
-  $('mojebody').innerHTML = `<div class="mk mform"><h3>${f.id ? 'Popraw umowę' : 'Nowa umowa'}</h3>` +
-    `<div class="fld"><label>Produkt <i>*</i></label><div class="seg" id="mprodseg">${Object.entries(PROD).map(([k, v]) => `<button type="button" data-p="${k}" class="${f.produkt === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>` +
-    `<div class="fld"><label for="mdata">Data podpisania <i>*</i></label><input id="mdata" type="date" value="${esc(f.data)}" max="${ymd(new Date())}"></div>` +
-    `<div class="fld"><label for="mwart">Wartość umowy w zł <em>(opcjonalnie)</em></label><input id="mwart" type="number" inputmode="decimal" min="0" step="0.01" value="${f.wartosc ?? ''}"></div>` +
-    (pins.length ? `<div class="fld"><label for="mpin">Dom z mapy <em>(opcjonalnie)</em></label><select id="mpin"><option value="">– bez powiązania –</option>` +
-      pins.map(p => `<option value="${esc(p.id)}" ${f.pin_id === p.id ? 'selected' : ''}>${esc([clientName(p), title(p)].filter(Boolean).join(', '))}</option>`).join('') + '</select></div>' : '') +
-    `<div class="fld"><label for="madres">Adres lub klient <em>(opcjonalnie)</em></label><input id="madres" maxlength="200" value="${esc(f.adres || '')}"></div>` +
-    `<div class="fld"><label for="mnot">Notatka <em>(opcjonalnie)</em></label><textarea id="mnot" maxlength="500">${esc(f.notatka || '')}</textarea></div>` +
-    `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="zapisz">Zapisz</button></div>` +
-    (f.id ? `<div class="del"><button type="button" class="lnk red" data-f="usun">${ic('trash')}<span>Usuń ten wpis</span></button></div>` : '') + '</div>';
-  const sel = document.getElementById('mpin'); if (sel) sel.onchange = () => { const p = byId[sel.value]; if (p) $('madres').value = [clientName(p), title(p)].filter(Boolean).join(', '); };
-}
-function mojeZapisz() {
-  const f = mojeForm, data = $('mdata').value, w = $('mwart').value.trim().replace(',', '.');
-  if (!f.produkt) { msg('Wybierz produkt.'); return; }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data < '2020-01-01' || data > ymd(new Date())) { msg('Podaj datę podpisania (nie z przyszłości).'); return; }
-  if (w && !(Number(w) >= 0 && Number(w) <= 1e7)) { msg('Wartość umowy: liczba od 0 do 10 000 000 zł.'); return; }
-  const row = { id: f.id || uuid(), user_id: ME.id, data, produkt: f.produkt, wartosc: w ? Math.round(Number(w) * 100) / 100 : null,
-    pin_id: (document.getElementById('mpin') || {}).value || null, adres: $('madres').value.trim() || null, notatka: $('mnot').value.trim() || null, utworzono: f.utworzono || new Date().toISOString() };
-  MQ = MQ.filter(o => !(o.op === 'up' && o.row.id === row.id)); MQ.push({ op: 'up', row }); mojeSaveLocal();
-  const d = new Date(data + 'T12:00:00'); mojeMies = [d.getFullYear(), d.getMonth()]; mojeForm = null;
-  msg(f.id ? 'Poprawiono umowę.' : 'Dopisano umowę. Tak trzymaj!'); fillMoje(); mojeWyslij();
+  $('mojebody').innerHTML = `<div class="mk mform"><h3>Cel miesięczny (ten sam co miesiąc)</h3><div class="mcel">` +
+    `<div class="fld"><label for="mcu">Liczba umów</label><input id="mcu" type="number" inputmode="numeric" min="0" max="1000" value="${f.umowy ?? ''}"></div>` +
+    '</div>' +
+    `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cel</button></div></div>`;
 }
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
+
+// ---------- Podsumowanie dnia (C12, 21.12.2026) ----------
+// Z historii zmian (wyzwalacz pv_historia_zapis – bez zmian w bazie): ile domów odwiedzonych, „Nikogo nie ma”, ponownie,
+// odmowy (z powodami), leady, spotkania, umowy, BZK/BIK. Handlowiec – swój dzień; menedżer – on i jego handlowcy;
+// administrator – wszyscy. Dom liczy się raz, według ostatniego statusu nadanego tego dnia przez tę osobę; „Nikogo nie ma”
+// = dopiski „Nikogo nie było DD.MM GG:MM” z tego dnia w notatce (drugie „nikogo” nie zmienia statusu, więc liczone z notatki).
+// Zmiany zrobione bez internetu liczą się od chwili wysłania z datą zmiany (historia bierze czas zmiany).
+const DZ_KAT = [['nikogo', 'Nikogo nie ma'], ['ponownie', 'Odwiedzić ponownie'], ['nie', 'Nie zainteresowany'], ['lead', 'Lead zebrany'],
+  ['spotkanie', 'Spotkanie umówione'], ['umowa', 'Umowa'], ['bzk', 'BZK/BIK']];
+let dzienDni = 0, dzienTekst = '';
+function podsumDnia(rows, d0) {   // rows: historia (rodzaj status/notatka) z jednego dnia; d0 – początek dnia (Date)
+  const z = n => String(n).padStart(2, '0'), dzien = `${z(d0.getDate())}.${z(d0.getMonth() + 1)}`;
+  const re = new RegExp('(?:^|\n)Nikogo nie było ' + dzien.replace('.', '\\.') + ' (\\d\\d:\\d\\d)', 'g');
+  const U = {}, ost = {};   // ost – ostatnia notatka domu (dowolnej osoby): liczymy tylko dopiski NOWE w danym wpisie
+  const u = id => U[id] || (U[id] = { st: {}, nik: {}, nota: {} });
+  for (const r of [...rows].sort((a, b) => new Date(a.czas) - new Date(b.czas))) {
+    if (!r.user_id) continue; const x = u(r.user_id);
+    if (r.rodzaj === 'status') x.st[r.pin_id] = r.status_po || null;
+    else if (r.rodzaj === 'notatka' && r.opis) {
+      const bylo = new Set([...String(ost[r.pin_id] || '').matchAll(re)].map(m => m[1])); ost[r.pin_id] = r.opis;
+      x.nota[r.pin_id] = r.opis; const s = x.nik[r.pin_id] || (x.nik[r.pin_id] = new Set());
+      for (const m of r.opis.matchAll(re)) if (!bylo.has(m[1])) s.add(m[1]);
+    }
+  }
+  const wyn = {};
+  for (const id in U) {
+    const x = U[id], k = Object.fromEntries(DZ_KAT.map(([c]) => [c, 0])), pow = {}, domy = new Set();
+    for (const pin of new Set([...Object.keys(x.st), ...Object.keys(x.nik)])) {
+      const st = x.st[pin], nik = x.nik[pin] && x.nik[pin].size;
+      if (nik && (st === undefined || st === 'ponownie')) { k.nikogo++; domy.add(pin); continue; }
+      if (!st || !(st in k)) continue;
+      k[st]++; domy.add(pin);
+      if (st === 'nie') { const o = odmowaZ(x.nota[pin] !== undefined ? x.nota[pin] : byId[pin] && byId[pin].notatka); if (o) pow[o] = (pow[o] || 0) + 1; }
+    }
+    wyn[id] = { domy: domy.size, k, pow, proby: Object.values(x.nik).reduce((s, v) => s + v.size, 0) };
+  }
+  return wyn;
+}
+function dzienOkno(dni) { const a = new Date(); a.setHours(0, 0, 0, 0); a.setDate(a.getDate() - dni); const b = new Date(a); b.setDate(b.getDate() + 1); return [a, b]; }
+async function fillDzien() {
+  document.querySelectorAll('#dzienseg button').forEach(b => b.classList.toggle('on', b.dataset.d === String(dzienDni)));
+  const [a, b] = dzienOkno(dzienDni), kto = !ME ? [] : isAdmin() ? null : ME.rola === 'manager' ? [ME.id, ...teamOf(ME.id).map(x => x.id)] : [ME.id];
+  $('dziensub').textContent = a.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }) +
+    (isAdmin() ? ' · cały zespół' : ME && ME.rola === 'manager' ? ' · Ty i Twoi handlowcy' : '');
+  $('dzienbody').innerHTML = '<div class="dz"><small>Liczę…</small></div>'; dzienTekst = '';
+  let q = sb.from('historia').select('pin_id,czas,user_id,rodzaj,status_po,opis').in('rodzaj', ['status', 'notatka'])
+    .gte('czas', a.toISOString()).lt('czas', b.toISOString()).order('czas').limit(5000);
+  if (kto) q = q.in('user_id', kto);
+  let r; try { r = await q; } catch (e) { r = { error: e }; }
+  if (r.error) { $('dzienbody').innerHTML = `<div class="dz"><small>${navigator.onLine ? 'Nie udało się pobrać historii: ' + esc(r.error.message || String(r.error)) : 'Podsumowanie wymaga internetu – spróbuj, gdy wróci zasięg.'}</small></div>`; return; }
+  const W = podsumDnia(r.data || [], a), ids = Object.keys(W).filter(i => !kto || kto.includes(i))
+    .sort((x, y) => (x === ME.id ? -1 : y === ME.id ? 1 : W[y].domy - W[x].domy));
+  const dz = a.toLocaleDateString('pl-PL', { day: '2-digit', month: '2-digit' });
+  if (!ids.length) { $('dzienbody').innerHTML = `<div class="dz"><small>${dzienDni ? 'Wczoraj' : 'Dziś'} nie ma jeszcze żadnych wizyt w historii.</small></div>`;
+    dzienTekst = `Podsumowanie dnia ${dz}${ME ? ' – ' + fullName(ME) : ''}: brak wizyt.`; return; }
+  const sum = { domy: 0, k: Object.fromEntries(DZ_KAT.map(([c]) => [c, 0])), pow: {} };
+  const blok = (nazwa, w) => {
+    const pow = Object.entries(w.pow).sort((x, y) => y[1] - x[1]).map(([o, n]) => `${o} ${n}`).join(', ');
+    const html = `<div class="dz"><b class="n">${esc(nazwa)}</b><table><tr><td>Domy odwiedzone</td><td>${w.domy}</td></tr>` +
+      DZ_KAT.map(([c, l]) => `<tr data-k="${c}"><td>${l}</td><td>${w.k[c]}</td></tr>`).join('') + '</table>' +
+      (pow ? `<small>Powody odmowy: ${esc(pow)}</small>` : '') + '</div>';
+    const txt = [`${nazwa}: domy odwiedzone ${w.domy}`, ...DZ_KAT.filter(([c]) => w.k[c]).map(([c, l]) => `${l}: ${w.k[c]}${c === 'nie' && pow ? ' (' + pow + ')' : ''}`)].join('\n');
+    return [html, txt];
+  };
+  const czesci = ids.map(i => { const w = W[i]; sum.domy += w.domy; DZ_KAT.forEach(([c]) => { sum.k[c] += w.k[c]; });
+    for (const o in w.pow) sum.pow[o] = (sum.pow[o] || 0) + w.pow[o]; return blok(i === ME.id ? fullName(ME) + ' (Ty)' : uname(i), w); });
+  if (ids.length > 1) czesci.push(blok('Razem', sum));
+  $('dzienbody').innerHTML = czesci.map(c => c[0]).join('');
+  dzienTekst = `Podsumowanie dnia ${dz}\n\n` + czesci.map(c => c[1]).join('\n\n');
+}
+function openDzien() { closeSheets(); dzienDni = 0; $('dzien').classList.add('open'); fillDzien(); }
+$('dzienbtn').onclick = openDzien;
+$('dzienclose').onclick = () => $('dzien').classList.remove('open');
+$('dzienseg').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { dzienDni = +b.dataset.d; fillDzien(); } });
+$('dziensend').onclick = async () => {
+  if (!dzienTekst) return msg('Podsumowanie jeszcze się liczy.', 2000);
+  if (navigator.share) { try { await navigator.share({ text: dzienTekst }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(dzienTekst); msg('Skopiowano – wklej w SMS-ie albo WhatsAppie.', 3000); }
+  catch (e) { msg('Nie udało się skopiować. Zaznacz tekst ręcznie.', 3000); }
+};
 
 // ---------- Dokumentacja umowy (17.12.2026; baza: sql/24_dokumentacja.sql, prywatny kosz 'umowy') ----------
 // Zdjęcia (jedna galeria) i skany PDF przy domu z umową. Kompresja i składanie PDF w telefonie, bez bibliotek.
@@ -2617,7 +2820,8 @@ async function renderDok(p, bezPobierania) {
     (czeka ? '<span class="dq">czeka</span>' : d.user_id && d.user_id !== ME.id ? '' : `<button class="dx" data-dokx="${esc(d.id)}" aria-label="Usuń">${ic('close')}</button>`) + '</div>';
   q.forEach(x => { if (x.m && !x._u) x._u = URL.createObjectURL(x.m); });
   const all = DOK.list.map(d => tile(d, d.miniatura && DOK.urls[d.miniatura])).concat(q.map(x => tile(x, x._u, 1)));
-  box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}</small></div>` +
+  const czyje = [...new Set(DOK.list.map(d => d.user_id).filter(u => u && u !== ME.id))].map(uname);   // pliki zespołu (menedżer, administrator) – bez „Usuń”
+  box.innerHTML = `<div class="dh"><b>Dokumentacja</b><small>${DOK.list.length + q.length ? plikow(DOK.list.length + q.length) : 'brak plików'}${q.length ? ' · ' + q.length + ' czeka na internet' : ''}${czyje.length ? ' · dodał(a): ' + esc(czyje.join(', ')) : ''}</small></div>` +
     (all.length ? `<div class="dg">${all.join('')}</div>` : '') +
     `<div class="db"><button type="button" id="dokfotobtn">${ic('plus')}Zdjęcia</button><button type="button" id="dokskanbtn">${ic('import')}Skanuj dokument</button>` +
     `<button type="button" id="dokmzbtn">${ic('map')}Zdjęcie z góry</button><button type="button" id="dokpdfbtn">${ic('import')}Dodaj PDF</button></div>` +
@@ -2927,12 +3131,12 @@ function skanRys() {   // widok skanera: wyb (lista stron) / rogi (4 rogi z lup�
   document.querySelectorAll('#skanstage .sr').forEach((el, i) => { el.style.left = (c.offsetLeft + r[i][0]) + 'px'; el.style.top = (c.offsetTop + r[i][1]) + 'px'; });
 }
 function skanLupa(i) {   // lupa nad palcem: wycinek zdjęcia w pełnej rozdzielczości wokół przeciąganego rogu, krzyżyk w środku
-  const L = $('skanlupa'); if (i < 0) { L.hidden = true; return; } const c = $('skancan'), [u, v] = SKAN.rogi[i], R = 60, z = 120 / (2 * R) * 1.0;
+  const L = $('skanlupa'); if (i < 0) { L.hidden = true; return; } const c = $('skancan'), [u, v] = SKAN.rogi[i];
   L.hidden = false; L.width = L.height = 120; const x = L.getContext('2d'); x.fillStyle = '#000'; x.fillRect(0, 0, 120, 120);
   const s = Math.max(40, 120 / (3 * SKAN.k) / 2);   // promień wycinka w pikselach zdjęcia (ok. 3× powiększenia względem ekranu)
   x.drawImage(SKAN.img, u - s, v - s, 2 * s, 2 * s, 0, 0, 120, 120);
   x.strokeStyle = '#38bdf8'; x.lineWidth = 2; x.beginPath(); x.moveTo(60, 0); x.lineTo(60, 120); x.moveTo(0, 60); x.lineTo(120, 60); x.stroke();
-  const px = c.offsetLeft + u * SKAN.k, py = c.offsetTop + v * SKAN.k; L.style.left = Math.max(0, px - 60) + 'px'; L.style.top = Math.max(0, py - 190) + 'px'; void z;
+  const px = c.offsetLeft + u * SKAN.k, py = c.offsetTop + v * SKAN.k; L.style.left = Math.max(0, px - 60) + 'px'; L.style.top = Math.max(0, py - 190) + 'px';
 }
 async function skanWczytaj(img) {
   SKAN.img = img; SKAN.rogi = null; SKAN.ostr = skanOstrosc(img); SKAN.krok = 'rogi';
@@ -3094,6 +3298,18 @@ function mzZJpeg(u8) { for (let i = 2; i + 4 < u8.length && u8[i] === 0xFF;) { c
 async function mzDoJpeg(blob, dane) { const u8 = new Uint8Array(await blob.arrayBuffer()), t = new TextEncoder().encode('PVMZ1' + JSON.stringify(dane));
   if (t.length > 65000) return blob; const h = new Uint8Array([0xFF, 0xFE, (t.length + 2) >> 8, (t.length + 2) & 255]);
   return new Blob([u8.slice(0, 2), h, t, u8.slice(2)], { type: 'image/jpeg' }); }
+// C8 (21.12.2026): „Zdjęcie z góry” na każdej karcie (przed wizytą – pokazać klientowi dach). Przy umowie zapis idzie do
+// dokumentacji domu jak dotąd; bez umowy – zdjęcie zapisuje się w telefonie (pobranie albo „Udostępnij”), nic nie trafia do bazy.
+$('mzkbtn').onclick = () => { if (cur) mzOtworz(cur); };
+async function mzWTelefonie(bl, p) {
+  const nazwa = 'dach_' + (title(p) || p.id).replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_|_$/g, '').slice(0, 60) + '.jpg';
+  const f = typeof File === 'function' ? new File([bl], nazwa, { type: 'image/jpeg' }) : null;
+  if (f && navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: 'Zdjęcie z góry – ' + title(p) }); return 'udostępniono'; } catch (e) { if (e && e.name === 'AbortError') return null; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = nazwa; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'pobrano';
+}
 async function mzOtworz(p, stary) {
   if (!p || p.lat == null) return; if (!navigator.onLine) return msg('Zdjęcie z góry wymaga internetu – zrób je, gdy wróci zasięg.', 4000);
   Object.assign(MZ, { p, ks: [], hist: [], akt: null, sel: -1, drag: null, baza: null, stary: null });
@@ -3103,7 +3319,7 @@ async function mzOtworz(p, stary) {
     if (!dane || !Array.isArray(dane.ks)) { const w = window.open(URL.createObjectURL(r.data), '_blank'); if (!w) msg('Tego zdjęcia nie da się poprawiać (zapisane przed 17.12 wieczorem).', 4000); return; }
     MZ.ks = dane.ks; MZ.stary = stary;
   }
-  $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; mzNarz();
+  $('mz').hidden = false; $('mzinfo').textContent = 'Pobieram ortofotomapę…'; $('mzzap').textContent = dokMoje(p) || stary ? 'Zapisz' : 'Zapisz w telefonie'; mzNarz();
   const c = crs.projection.project(L.latLng(p.lat, p.lon)), h = MZ_M / 2, bb = `&BBOX=${(c.x - h).toFixed(2)},${(c.y - h).toFixed(2)},${(c.x + h).toFixed(2)},${(c.y + h).toFixed(2)}`;
   let img = null;
   // Tylko StandardResolution = to samo zdjęcie co mapa i model (20.12, DECYZJE pkt 4). HighResolution NIE: w ok. 43% domów pokazuje
@@ -3206,8 +3422,12 @@ function mzRozmiar(s, o, uch, p) {
 async function mzZapisz(b) {
   b.disabled = true;
   try { mzRys(true); const c = $('mzcan'), dane = { v: 1, ks: MZ.ks }, bl = await mzDoJpeg(await dokJpeg(c, 0.8), dane), m = await dokBlob(dokSkala(c, DOK_MIN), 0.6), p = MZ.p, st = MZ.stary;
+    if (!dokMoje(p) && !st) {   // C8: przed umową – do telefonu, nie do dokumentacji
+      const w = await mzWTelefonie(bl, p); if (w) { $('mz').hidden = true; MZ.baza = null; msg(w === 'pobrano' ? 'Zdjęcie z góry zapisane w telefonie (Pobrane)' : 'Zdjęcie z góry udostępnione', 2500); }
+      return;
+    }
     $('mz').hidden = true; MZ.baza = null; await dokDodaj(p, 'zdjecie', bl, m, null, true);
-    if (st) await dokUsun(p, st, true);
+    if (st) await dokUsun(p, st);
     msg(`${st ? 'Poprawiono' : 'Zapisano'} zdjęcie z góry (${Math.round(bl.size / 1024)} kB)`, 2500); }
   catch (er) { zapiszBlad('zdjęcie z góry – zapis', er.message || String(er)); msg('Nie udało się zapisać: ' + (er.message || er), 4000); } finally { b.disabled = false; }
 }
@@ -3225,17 +3445,17 @@ $('mz').addEventListener('click', async e => {
 
 // ---------- Szybki status (17.12.2026 wieczór, prośba użytkownika) ----------
 // Przytrzymanie pinezki ~0,5 s (lekka wibracja) -> koło statusów wokół palca. Przesunięcie palca na status i puszczenie
-// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 5 s. Statusy z danymi
+// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 6 s (od 21.12 to samo na karcie). Statusy z danymi
 // (spotkanie, BZK/BIK) otwierają kartę z formularzem jak dziś. Zapis tą samą drogą co przyciski karty (save: kolejka offline).
 // „Nikogo nie ma” = status „Odwiedzić ponownie” + dopisek w notatce (bez nowego statusu w bazie).
 // Ruch palca > 10 px albo drugi palec przed upływem 0,5 s = zwykłe przesuwanie / przybliżanie mapy (koło się nie pokazuje).
-const QS_MS = 500, QS_RUCH = 10, QS_R = 92;
-const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 'Nie zaint.', STAT.nie.color, 'no'], ['ponownie', 'Ponownie', STAT.ponownie.color, 'again'],
+const QS_MS = 500, QS_RUCH = 10, QS_R = 100;
+const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 'Nie zainte&shy;resowany', STAT.nie.color, 'no'], ['ponownie', 'Ponownie', STAT.ponownie.color, 'again'],
   ['spotkanie', 'Spotkanie', STAT.spotkanie.color, 'meet'], ['potencjal', 'Potencjał', STAT.potencjal.color, 'star'], ['bzk', 'BZK/BIK', STAT.bzk.color, 'bzk']]
   .filter(([k]) => k === 'nikogo' || forMe(k));
 const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null };
-const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
-  return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
+const qsNotatka = (p, baza) => { const d = new Date(), z = n => String(n).padStart(2, '0');
+  return [baza === undefined ? p.notatka : baza, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
 function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
   let best = null, bd = Infinity;
   layer.eachLayer(m => { if (!m._pvP) return; const c = map.latLngToContainerPoint(m.getLatLng()), d = Math.hypot(c.x - x, c.y - y);
@@ -3258,20 +3478,9 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
 async function qsWybierz(k) {
   const p = QS.p; qsZamknij(); if (!p) return;
   if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
-  const s = k === 'nikogo' ? 'ponownie' : k, patch = k === 'nikogo' ? { status: s, notatka: qsNotatka(p) } : { status: s };
-  if (k !== 'nikogo' && p.status === s) { msg('Już jest: ' + STAT[s].label, 2000); return; }
-  if (!(await potwierdzZmiane(p, k))) return;
-  const prev = { status: p.status ?? null, notatka: p.notatka ?? null };
-  if (!(await save(p, patch))) return;
-  tPo(p, s); qsCofnij(p, prev, k === 'nikogo' ? 'Nikogo nie ma (ponownie)' : STAT[s].label);
-}
-function qsCofnij(p, prev, napis) {
-  const t = $('qundo'); t.querySelector('span').textContent = 'Zapisano: ' + napis; t.hidden = false; clearTimeout(qsCofnij.h);
-  COFNIJ = widok(teraz(p));   // stan po zapisie – Cofnij nie może nadpisać tego, co ktoś zmienił później
-  t.onclick = async e => { if (!e.target.closest('button')) return; t.hidden = true; clearTimeout(qsCofnij.h);
-    ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
-    if (await save(p, prev, COFNIJ)) { tPo(p, prev.status); msg('Cofnięto', 1800); } };
-  qsCofnij.h = setTimeout(() => { t.hidden = true; }, 5000);
+  if (k === 'nikogo') { nikogo(p); return; }
+  if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
+  ustawStatus(p, k);   // pytanie przy umowie/leadzie/spotkaniu, zapis, „Cofnij” – jak na karcie
 }
 (() => {
   const el = map.getContainer();
@@ -3396,26 +3605,15 @@ $('mojebody').addEventListener('click', e => {
   const mm = e.target.closest('[data-mm]');
   if (mm) { const d = new Date(mojeMies[0], mojeMies[1] + Number(mm.dataset.mm), 1); mojeMies = [d.getFullYear(), d.getMonth()]; fillMoje(); return; }
   const ym = e.target.closest('[data-ym]'); if (ym) { const [a, b] = ym.dataset.ym.split('-').map(Number); mojeMies = [a, b]; fillMoje(); return; }
-  if (e.target.closest('#maddbtn')) { mojeForm = { data: ymd(new Date()), produkt: 'magazyn' }; fillMoje(); $('mojebody').scrollTop = 0; return; }
   if (e.target.closest('#mcelbtn')) { const c = MOJE.cel || {}; mojeForm = { cel: 1, umowy: c.umowy, wartosc: c.wartosc }; fillMoje(); return; }
   const pr = e.target.closest('[data-pin]');
   if (pr) { const p = byId[pr.dataset.pin]; if (p) { $('moje').classList.remove('open'); zListy(p, 14); } return; }
-  const row = e.target.closest('[data-mid]');
-  if (row) { const u = mojeApplyQ(MOJE.umowy).find(x => x.id === row.dataset.mid); if (u) { mojeForm = { ...u }; fillMoje(); $('mojebody').scrollTop = 0; } return; }
-  const pb = e.target.closest('[data-p]'); if (pb && mojeForm) { mojeForm.produkt = pb.dataset.p; document.querySelectorAll('#mprodseg button').forEach(b => b.classList.toggle('on', b === pb)); return; }
   const fb = e.target.closest('[data-f]'); if (!fb) return;
   const a = fb.dataset.f;
   if (a === 'anuluj') { mojeForm = null; fillMoje(); return; }
-  if (a === 'zapisz') { mojeZapisz(); return; }
-  if (a === 'usun') {
-    if (!fb.classList.contains('sure')) { fb.classList.add('sure'); fb.querySelector('span').textContent = 'Na pewno usunąć? Stuknij jeszcze raz'; return; }
-    const id = mojeForm.id; MQ = MQ.filter(o => !(o.op === 'up' && o.row.id === id));
-    if (MOJE.umowy.some(u => u.id === id)) MQ.push({ op: 'del', id });
-    MOJE.umowy = MOJE.umowy.filter(u => u.id !== id); mojeForm = null; mojeSaveLocal(); msg('Usunięto wpis.'); fillMoje(); mojeWyslij(); return;
-  }
   if (a === 'cel') {
-    const u = $('mcu').value.trim(), w = RECZNE_UMOWY ? $('mcw').value.trim().replace(',', '.') : String((MOJE.cel || {}).wartosc ?? '');
-    if ((u && !(Number(u) >= 0 && Number(u) <= 1000 && Number.isInteger(Number(u)))) || (w && !(Number(w) >= 0 && Number(w) <= 1e8))) { msg('Cel: liczba umów 0–1000, wartość w zł.'); return; }
+    const u = $('mcu').value.trim(), w = String((MOJE.cel || {}).wartosc ?? '');   // wartość w zł (dawne ręczne umowy) zostaje, jak była
+    if (u && !(Number(u) >= 0 && Number(u) <= 1000 && Number.isInteger(Number(u)))) { msg('Cel: liczba umów od 0 do 1000.'); return; }
     MOJE.cel = { umowy: u ? Number(u) : null, wartosc: w ? Number(w) : null };
     MQ = MQ.filter(o => o.op !== 'cel'); MQ.push({ op: 'cel', cel: MOJE.cel }); mojeForm = null; mojeSaveLocal(); msg('Zapisano cel.'); fillMoje(); mojeWyslij();
   }
@@ -3423,7 +3621,7 @@ $('mojebody').addEventListener('click', e => {
 window.addEventListener('online', () => { if (started && ME && (localStorage.getItem(mQKey()) || '[]') !== '[]') { mojeLoadLocal(); mojeWyslij(); } });
 
 // ---------- Grafik spotkań ----------
-let grafPast = false;
+let grafPast = false, grafPow = false;
 const dayKey = d => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
 function dayLabel(d) {
   const t = new Date(); t.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0);
@@ -3432,13 +3630,16 @@ function dayLabel(d) {
 }
 function openGrafik() { closeSheets(); fillGrafik(); $('grafik').classList.add('open'); }
 function fillGrafik() {
+  const pb = $('grafikseg').querySelector('[data-p="2"]'); pb.hidden = !POWROT; $('grafikseg').style.gridTemplateColumns = POWROT ? '1fr 1fr 1fr' : '';
+  if (!POWROT) grafPow = false;
+  if (grafPow) return fillPowroty();
   const t0 = new Date(); t0.setHours(0, 0, 0, 0);
   const all = P.filter(p => p.status === 'spotkanie' && byWho(p) && (!ME || ME.rola !== 'handlowiec' || owner(p) === ME.id));
   const noDate = all.filter(p => !p.termin);
   const list = all.filter(p => p.termin && (grafPast ? new Date(p.termin) < t0 : new Date(p.termin) >= t0))
     .sort((a, b) => (grafPast ? -1 : 1) * (new Date(a.termin) - new Date(b.termin)));
   $('grafikwho').innerHTML = whoSelect();
-  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', (b.dataset.p === '1') === grafPast));
+  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', b.dataset.p === (grafPast ? '1' : '0')));
   $('grafiksub').textContent = grafPast ? 'Spotkania, które już się odbyły' : 'Umówione spotkania od dziś';
   const lead = ME && ME.rola !== 'handlowiec';
   const slot = p => {
@@ -3459,9 +3660,32 @@ function fillGrafik() {
   if (!grafPast && noDate.length) h += '<li class="day">Bez terminu (dopisz go w karcie domu)</li>' + noDate.map(slot).join('');
   $('grafikul').innerHTML = h || `<li class="empty">${grafPast ? 'Brak minionych spotkań.' : 'Brak umówionych spotkań. Pojawią się tu same po nadaniu statusu „Spotkanie umówione”.'}</li>`;
 }
-$('grafikbtn').onclick = openGrafik;
+function fillPowroty() {   // C4: domy „Odwiedzić ponownie” z terminem powrotu – zaległe, potem po dniach
+  document.querySelectorAll('#grafikseg button').forEach(b => b.classList.toggle('on', b.dataset.p === '2'));
+  $('grafikwho').innerHTML = whoSelect();
+  $('grafiksub').textContent = 'Domy „Odwiedzić ponownie” z terminem powrotu';
+  const lead = ME && ME.rola !== 'handlowiec', n = Date.now();
+  const list = P.filter(p => p.status === 'ponownie' && p.powrot && byWho(p) && (!ME || ME.rola !== 'handlowiec' || mojPowrot(p)))
+    .sort((a, b) => new Date(a.powrot) - new Date(b.powrot));
+  const slot = p => { const d = new Date(p.powrot), nota = (p.notatka || '').split('\n').pop();
+    return `<li class="slot${d < n ? ' late' : ''}" data-id="${esc(p.id)}"><div class="tm"><b>${d.toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}</b>` +
+      `<small>${d.toLocaleDateString('pl-PL', { day: 'numeric', month: 'short' })}</small></div><div class="bd"><b>${esc(title(p))}</b>` +
+      (p.gmina ? `<div>gm. ${esc(p.gmina)}</div>` : '') + (nota ? `<div>${esc(nota)}</div>` : '') +
+      `<div class="d4"><small>${lead && p.zmienil ? 'Ustawił(a): ' + esc(uname(p.zmienil)) : ''}</small>` +
+      `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></div></li>`; };
+  let h = '', last = '';
+  const late = list.filter(p => new Date(p.powrot) < n);
+  if (late.length) h += '<li class="day late">Zaległe</li>' + late.map(slot).join('');
+  for (const p of list.filter(p => new Date(p.powrot) >= n)) {
+    const d = new Date(p.powrot), k = dayKey(d);
+    if (k !== last) { last = k; h += `<li class="day${k === dayKey(new Date()) ? ' today' : ''}">${esc(dayLabel(d))}</li>`; }
+    h += slot(p);
+  }
+  $('grafikul').innerHTML = h || '<li class="empty">Brak terminów powrotu. Ustawisz je w karcie domu ze statusem „Odwiedzić ponownie” albo po „Nikogo nie ma”.</li>';
+}
+$('grafikbtn').onclick = () => { grafPow = false; openGrafik(); };
 $('grafikclose').onclick = () => $('grafik').classList.remove('open');
-$('grafikseg').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { grafPast = b.dataset.p === '1'; fillGrafik(); } });
+$('grafikseg').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (b) { grafPow = b.dataset.p === '2'; if (!grafPow) grafPast = b.dataset.p === '1'; fillGrafik(); } });
 $('grafikul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;
   const p = byId[li.dataset.id]; if (!p) return;
@@ -3570,7 +3794,8 @@ $('updfile').onchange = async e => {
     const areas = [...new Set(rows.map(r => r.obszar).filter(Boolean))];
     if (!rows.length || !areas.length) { msg('Plik nie wygląda na plik powiatu.'); return; }
     const ALL = await fetchAllPins(), byAll = Object.fromEntries(ALL.map(p => [p.id, p]));   // pełne dane, nie tylko widoczny obszar
-    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || (ADM[p.id] && ADM[p.id].status));   // prywatne statusy też chronią pinezkę
+    // prywatne statusy też chronią pinezkę; od 21.12 także przekazanie domu (przypisany) – jak w narzedzia/wgraj_powiaty.py
+    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || p.przypisany || p.powrot || (ADM[p.id] && ADM[p.id].status));   // C4: także termin powrotu
     const inArea = ALL.filter(p => areas.includes(p.obszar));
     const newIds = new Set(rows.map(r => r.id));
     const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
@@ -3647,7 +3872,7 @@ $('exportbtn').onclick = async () => {
   const blob = new Blob([JSON.stringify(rows)], { type: 'application/json' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
   a.download = 'pv_weryfikacja_' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
-  msg('Wyeksportowano ' + rows.length + ' pinezek z Twoimi ocenami. Wyślij ten plik do Claude.', 5000);
+  msg('Wyeksportowano ' + rows.length + ' pinezek z Twoimi ocenami. Plik jest w folderze pobranych.', 5000);
 };
 
 // ---------- Szukaj adresu (14.12.2026) ----------
@@ -3762,7 +3987,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await loadTeam(); }
+  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
