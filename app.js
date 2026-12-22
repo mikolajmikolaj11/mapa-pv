@@ -640,7 +640,7 @@ $('filters').addEventListener('change', e => {
   try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
   render(); fetchMissing();
 });
-$('menubtn').onclick = $('menubtn2').onclick = () => $('panel').classList.toggle('open');
+$('menubtn').onclick = $('menubtn2').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -1212,7 +1212,8 @@ function assignOptions(p) {
   return o('', 'osoba, która zebrała') + ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('');
 }
 function openForm(k) {
-  if (!cur) return; const p = cur, st = STAT[k];
+  if (!cur) return; $('qundo').hidden = true;   // pasek „Cofnij” poprzedniej zmiany nie zasłania formularza
+  const p = cur, st = STAT[k];
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     FORM[k].map(([f, label, req, type]) => {
       const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
@@ -1772,6 +1773,17 @@ async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: stat
     (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
       : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
 }
+// „Cofnij” przywraca tylko to, co zmieniła cofana zmiana. Notatka dopisana albo poprawiona już po niej zostaje: znika z niej tylko
+// dopisek „Nikogo nie było …” i powód odmowy z tej zmiany.
+function cofnijPola(p, prev, po) {
+  const o = Object.fromEntries(Object.entries(prev).filter(([f, v]) => f !== 'notatka' && (f === 'powrot' || !rowne(f, v, po[f]))));
+  const byla = prev.notatka || '', zaraz = po.notatka || '', n0 = notaPole(p).notatka, n = (n0 === undefined ? p.notatka : n0) || '';
+  if (n === zaraz) { if (n !== byla) o.notatka = byla || null; return o; }
+  let t = n; const dop = zaraz.startsWith(byla) ? zaraz.slice(byla.length).trim() : '';
+  if (dop && t.includes(dop)) t = t.replace(dop, () => '').replace(/\n{2,}/g, '\n').trim();
+  if (odmowaZ(t) !== odmowaZ(byla)) t = odmowaUstaw(t, odmowaZ(byla)) || '';
+  o.notatka = t || null; return o;
+}
 function cofnijPasek(p, prev, napis, odmowa, powrot) {
   const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
   ch.hidden = !odmowa && !powrot; if (odmowa) odmowaChipy(ch, p); else if (powrot) powrotChipy(ch, p, true);
@@ -1784,7 +1796,7 @@ function cofnijPasek(p, prev, napis, odmowa, powrot) {
     if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
     if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
     ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
-    const q = teraz(p); if (await save(q, prev, COFNIJ)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
+    const q = teraz(p); if (await save(q, cofnijPola(q, prev, COFNIJ.v), COFNIJ)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
   };
   zgas(odmowa || powrot ? 12000 : 6000);
 }
@@ -1821,8 +1833,10 @@ async function nikogo(p) {
 }
 // Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
 const ODMOWA = ['ma już magazyn', 'za drogo', 'nie teraz', 'nie chce rozmawiać', 'najemca'];
-const odmowaZ = n => { const m = String(n || '').match(/(?:^|\n)Odmowa: ([^\n]*)/); return m ? m[1] : null; };
-const odmowaUstaw = (n, v) => [String(n || '').split('\n').filter(l => !/^Odmowa: /.test(l)).join('\n').trim(), v ? 'Odmowa: ' + v : ''].filter(Boolean).join('\n') || null;
+const odmowaZnana = t => ODMOWA.find(o => t.startsWith(o));
+const odmowaZ = n => { const m = String(n || '').match(/(?:^|\n)Odmowa: ([^\n]*)/); return m ? odmowaZnana(m[1]) || m[1] : null; };
+// zmiana powodu: znika tylko sam powód – to, co ktoś dopisał w tej samej linii („Odmowa: za drogo, wrócić wiosną”), zostaje w notatce
+const odmowaUstaw = (n, v) => [String(n || '').split('\n').flatMap(l => { if (!/^Odmowa: /.test(l)) return [l]; const t = l.slice(8), r = t.slice((odmowaZnana(t) || '').length).trim(); return r ? [r] : []; }).join('\n').trim(), v ? 'Odmowa: ' + v : ''].filter(Boolean).join('\n') || null;
 function odmowaChipy(el, p) { const v = odmowaZ(p.notatka); el.innerHTML = ODMOWA.map(o => `<button type="button" data-od="${esc(o)}" class="${o === v ? 'on' : ''}">${esc(o)}</button>`).join(''); }
 async function odmowaKlik(p0, v) {   // drugie dotknięcie tego samego powodu = usuń powód
   if (dyktuje(p0)) await dykKoniec(p0);
@@ -2388,6 +2402,7 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
+  $('qundo').hidden = true;   // otwiera się inne okno – pasek „Cofnij” by je zasłaniał
   close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
