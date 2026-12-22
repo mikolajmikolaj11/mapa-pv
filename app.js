@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122301';
+const WERSJA_APP = '2026122302';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1181,9 +1181,10 @@ function renderKlient(p) {
     (k ? `<div class="kown"><span>Zebrał(a): <b>${esc(uname(autor(p)) || '–')}</b></span>` +
       (canAssign() ? `<label>Prowadzi <select id="kassign">${assignOptions(p)}</select></label>`
                    : p.przypisany ? `<span>Prowadzi: <b>${esc(uname(p.przypisany))}</b></span>` : '') + '</div>' : '');
-  const b = document.getElementById('kedit'); if (b) b.onclick = () => openForm(k);
+  const wid = widok(p), b = document.getElementById('kedit');   // wid – stan, który pokazuje ta ramka
+  if (b) b.onclick = async () => { if (!cur) return; const id = cur.id, w = stanKarty(cur); await dykKoniec(cur); if (cur && cur.id === id) openForm(k, w); };
   const a = document.getElementById('kassign'); if (a) a.onchange = async () => {
-    const v = a.value || null; if (await save(p, { przypisany: v })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie');
+    const v = a.value || null; if (await save(p, { przypisany: v }, wid)) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie');
   };
 }
 const canAssign = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
@@ -1194,12 +1195,12 @@ function renderPrzek(p) {
   const b = $('przek'), zKlientem = DEALS.includes(p.status) || p.status === 'bzk';
   if (zKlientem || (p._lite && !('przypisany' in p))) { b.hidden = true; b.innerHTML = ''; return; }
   if (canAssign()) {
-    const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
+    const wid = widok(p), o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
     let ppl = isAdmin() ? Object.values(USERS).filter(u => !u.zablokowany && (u.rola === 'manager' || u.rola === 'handlowiec')).sort(byName) : [ME, ...teamOf(ME.id)];
     if (p.przypisany && !ppl.some(u => u.id === p.przypisany)) ppl = ppl.concat(USERS[p.przypisany] || { id: p.przypisany });
     b.hidden = false;
     b.innerHTML = `<label>${ic('user')}Przekaż dom <select id="przeksel">${o('', 'nikomu')}${ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('')}</select></label>`;
-    $('przeksel').onchange = async e => { const v = e.target.value || null; if (await save(p, { przypisany: v, ...notaPole(teraz(p)) })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie'); };
+    $('przeksel').onchange = async e => { const v = e.target.value || null; if (await save(p, { przypisany: v, ...notaPole(p) }, wid)) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie'); };
   } else if (p.przypisany && ME && p.przypisany === ME.id) { b.hidden = false; b.innerHTML = `<span>${ic('user')}Ten dom został przekazany Tobie</span>`; }
   else { b.hidden = true; b.innerHTML = ''; }
 }
@@ -1211,21 +1212,22 @@ function assignOptions(p) {
   if (p.przypisany && !ppl.some(u => u.id === p.przypisany)) ppl.push(USERS[p.przypisany] || { id: p.przypisany });
   return o('', 'osoba, która zebrała') + ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('');
 }
-function openForm(k) {
+function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, gdy wybierał (przed pytaniem i przed odświeżeniem danych)
   if (!cur) return; $('qundo').hidden = true;   // pasek „Cofnij” poprzedniej zmiany nie zasłania formularza
   const p = cur, st = STAT[k];
+  wid = stanPo(p, wid || stanKarty(p)); const w = { ...p, ...wid.v, ...notaPole(p) };   // z tekstem z pola notatki, którego nikt jeszcze nie zapisał
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     FORM[k].map(([f, label, req, type]) => {
-      const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
+      const v = f === 'termin' ? toLocalInput(w[f]) : (w[f] || '');
       const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
-    (p.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
-  openForm.wid = widok(p);   // stan domu, na którym użytkownik wypełnia formularz
+    (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
+  openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
-  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(p[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
+  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
 function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
@@ -1248,7 +1250,7 @@ $('formview').addEventListener('submit', async e => {
   }
   if (bad) { if (bad.type !== 'hidden') bad.focus(); else bad.closest('.fld').scrollIntoView({ block: 'center' }); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
-  const prev = migawka(p);
+  const prev = migawka(openForm.wid && openForm.wid.id === p.id ? stanPo(p, openForm.wid).v : p); Object.assign(prev, notaPole(p));
   if (await save(p, patch, openForm.wid && openForm.wid.id === p.id ? openForm.wid : null)) { closeForm(); tPo(p, k); cofnijPasek(p, prev, 'Zapisano: ' + STAT[k].label); }
 });
 function renderTiles() {
@@ -1275,7 +1277,7 @@ function open(p) {
   renderOdm(p); renderPowr(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
-  $('note').value = p.notatka || '';
+  $('note').value = p.notatka || ''; if (MIC.pole === $('note')) micPokaz();   // zapis w trakcie dyktowania nie kasuje podyktowanych słów z pola
   $('saved').textContent = savedLine(p);
   KARTA = widok(p);   // stan pokazany na karcie – do sprawdzenia przy zapisie, czy ktoś go w tym czasie nie zmienił
   if (p._lite) ensureFull(p).then(() => {
@@ -1287,6 +1289,7 @@ function open(p) {
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
+  if (COFNIJ && COFNIJ.id !== p.id) $('qundo').hidden = true; cofnijGdzie();   // „Cofnij” innego domu nie wisi nad tą kartą
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
@@ -1371,6 +1374,10 @@ const roznice = (row, w) => Object.fromEntries(POLA.filter(f => f in row && !(f 
 const widok = p => ({ id: p.id, z: 'zmieniono' in p ? p.zmieniono ?? null : undefined, v: Object.fromEntries(POLA.filter(f => f in p).map(f => [f, p[f]])) });
 let KARTA = null;   // widok pokazany na otwartej karcie
 let COFNIJ = null;  // widok po ostatnim zapisie, dla paska „Zapisano … [Cofnij]”
+const stanKarty = p => KARTA && KARTA.id === p.id ? KARTA : widok(p);
+// Pytanie, formularz albo lista osób potrafi wisieć, gdy dane się odświeżają (B2 kontrolera, 22.12). Zmiana odnosi się wtedy do stanu
+// sprzed odświeżenia: gdy od tamtej pory były tylko nasze zapisy – bierzemy stan aktualny, gdy dom zmienił ktoś inny – zostaje dawny (= okno konfliktu).
+const stanPo = (p, wid) => tenCzas(dojdz(p.id, wid.z), p.zmieniono) ? widok(p) : wid;
 const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet').classList.contains('form') && !notaZmieniona() && MIC.stop;
 // Nasze własne kolejne zapisy: wersja przed → wersja po. Dzięki temu karta albo „Cofnij” sprzed naszego zapisu to nie konflikt.
 const PO = new Map(), poKl = (id, z) => id + '|' + czasK(z);
@@ -1604,7 +1611,7 @@ async function konfAuto() {
 // internetu okna nie ma – zmiana czeka, a pytanie pojawi się po powrocie sieci. Zwraca true – okno na ekranie, null – brak połączenia.
 async function konfPokaz(it, zPaska) {
   if (!it) return false;
-  if (zPaska) { konfPozniej.delete(it.id); msg('Sprawdzam, co jest w bazie…', 10000); }
+  if (zPaska) { konfPozniej.delete(it.id); msg('Sprawdzam, co jest w bazie…', 10000); if (cur) await dykKoniec(cur); }
   if (konfPokaz.trwa) { konfPokaz.znow = !!zPaska || konfPokaz.znow; return false; }
   const inne = () => OQ.some(x => x !== it && x.id === it.id && moj(x) && !x.konflikt), form = () => !zPaska && ($('sheet').classList.contains('form') || !MIC.stop);
   konfPokaz.trwa = true;
@@ -1784,51 +1791,65 @@ function cofnijPola(p, prev, po) {
   if (odmowaZ(t) !== odmowaZ(byla)) t = odmowaUstaw(t, odmowaZ(byla)) || '';
   o.notatka = t || null; return o;
 }
+// Pasek „Zapisano … [Cofnij]” (B1 kontrolera, 22.12): przy otwartej karcie stoi u samej góry ekranu, nad kartą – nie leży na żadnym jej
+// przycisku, powodzie odmowy ani notatce i niczego nie przesuwa. Bez karty – na dole mapy. „Cofnij” działa dopiero po chwili od pokazania.
+function cofnijGdzie() {
+  const t = $('qundo'); if (t.hidden) return; const s = $('sheet'), g = s.classList.contains('open');
+  if (t.classList.contains('gora') !== g) { t.classList.toggle('gora', g); t.od = Date.now(); }
+  const st = document.querySelector('.bar').offsetTop;   // 10 px + miejsce na wcięcie ekranu
+  t.style.top = g ? Math.max(st - 7, Math.min(st, innerHeight - s.offsetHeight - t.offsetHeight - 3)) + 'px' : '';
+}
+if (window.ResizeObserver) new ResizeObserver(cofnijGdzie).observe($('sheet'));
+window.addEventListener('resize', cofnijGdzie);
 function cofnijPasek(p, prev, napis, odmowa, powrot) {
   const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
   ch.hidden = !odmowa && !powrot; if (odmowa) odmowaChipy(ch, p); else if (powrot) powrotChipy(ch, p, true);
   COFNIJ = widok(teraz(p));   // stan po zapisie – Cofnij nie może nadpisać tego, co ktoś zmienił później
   const zgas = ms => { clearTimeout(cofnijPasek.h); cofnijPasek.h = setTimeout(() => { t.hidden = true; }, ms); };
+  t.od = Date.now(); cofnijGdzie();
   t.onclick = async e => {
+    if (Date.now() - t.od < (t.classList.contains('gora') ? 400 : 700)) return;   // drugie dotknięcie z rozpędu
     const pw = e.target.closest('[data-pw]');
     if (pw) { if (await powrotKlik(p, pw.dataset.pw)) { powrotChipy(ch, teraz(p), true); zgas(4000); } return; }
     const od = e.target.closest('[data-od]');
     if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
     if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
     ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
-    const q = teraz(p); if (await save(q, cofnijPola(q, prev, COFNIJ.v), COFNIJ)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
+    const po = COFNIJ; await dykKoniec(p);   // trwające dyktowanie wpisałoby cofnięty dopisek z powrotem
+    const q = teraz(p); if (await save(q, cofnijPola(q, prev, po.v), po)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
   };
   zgas(odmowa || powrot ? 12000 : 6000);
 }
-const notaKarty = p => cur === p ? ($('note').value.trim() || null) : (p.notatka ?? null);   // niezapisany tekst z pola notatki idzie razem ze statusem
-async function ustawStatus(p, s, patch0) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
+const naKarcie = p => !!cur && cur.id === p.id;
+const notaKarty = p => cur && cur.id === p.id ? ($('note').value.trim() || null) : (p.notatka ?? null);
+const notaPole = p => cur && cur.id === p.id && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
+async function ustawStatus(p, s, wid) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
   if (!(await potwierdzZmiane(p, s))) return false;
-  const prev = { ...migawka(p), ...patch0 };   // tekst wpisany w pole tuż przed dotknięciem to osobna praca – „Cofnij” go nie kasuje
-  if (!(await save(p, { status: s, ...patch0 }))) return false;
+  const pole = notaPole(p), prev = { ...migawka(stanPo(teraz(p), wid).v), ...pole };   // tekst wpisany w pole tuż przed dotknięciem to osobna praca – „Cofnij” go nie kasuje
+  if (!(await save(p, { status: s, ...pole }, wid))) return false;
   tPo(p, s);
   // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
-  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && cur !== p, POWROT && s === 'ponownie' && cur !== p);   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
+  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on || naKarcie(p) ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && !naKarcie(p), POWROT && s === 'ponownie' && !naKarcie(p));   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
   return true;
 }
-// Skróty, które dopisują linię do notatki („Nikogo nie ma”, powód odmowy), najpierw kończą dyktowanie i czekają na ostatnie słowa (do 2 s) –
-// inaczej rozpoznawanie mowy, które pisze do pola od nowa całą notatkę, skasowałoby dopisaną linię. Bez nagrywania nic nie robi.
+// Formularz, „Nikogo nie ma” i powód odmowy zapisują własny tekst notatki – najpierw kończą dyktowanie i czekają na ostatnie słowa (do 2 s), inaczej
+// spóźniona mowa zastąpiłaby ten tekst (B3 kontrolera, 22.12). Bez nagrywania nic nie robi.
 const dyktuje = p => !!cur && cur.id === p.id && !!MIC.pole && MIC.pole.id === 'note';
 async function dykKoniec(p) {
   if (!dyktuje(p)) return; micStop();
   for (let i = 0; i < 20 && dyktuje(p); i++) await new Promise(r => setTimeout(r, 100));
   if (dyktuje(p)) micOdlacz();
 }
-const notaPole = p => cur === p && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
 // „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
-async function nikogo(p) {
-  if (dyktuje(p)) { await dykKoniec(p); p = teraz(p); }
-  const n0 = notaKarty(p), n = qsNotatka(p, n0);
-  if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
-  const prev = { ...migawka(p), notatka: n0 };   // „Cofnij” zdejmuje tylko dopisek, nie tekst wpisany przed dotknięciem
-  if (!(await save(p, { status: 'ponownie', notatka: n }))) return false;
+async function nikogo(p, wid = stanKarty(p)) {   // wid – stan, na który patrzył użytkownik w chwili dotknięcia
+  await dykKoniec(p);
+  if (!(await potwierdzZmiane(teraz(p), 'nikogo'))) return false;
+  const v = { ...stanPo(teraz(p), wid).v, ...notaPole(p) }, n = qsNotatka(v);
+  const prev = migawka(v);   // „Cofnij” zdejmuje tylko dopisek, nie tekst wpisany przed dotknięciem
+  if (!(await save(p, { status: 'ponownie', notatka: n }, wid))) return false;
   tPo(p, 'ponownie');
   const proby = (n.match(/(^|\n)Nikogo nie było /g) || []).length;
-  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu', false, POWROT && cur !== p);
+  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu', false, POWROT && !naKarcie(p));
   return true;
 }
 // Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
@@ -1846,7 +1867,7 @@ async function odmowaKlik(p0, v) {   // drugie dotknięcie tego samego powodu = 
 }
 function renderOdm(p) {
   const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
-  b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>'; odmowaChipy(b.querySelector('.odmb'), p);
+  b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>' + (STAT.nie.on ? '' : '<small>Pinezka jest ukryta na mapie – włączysz w Menu → Pokaż na mapie</small>'); odmowaChipy(b.querySelector('.odmb'), p);
 }
 $('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
 // C4: „Wróć o…” – szybkie terminy (dziś wieczorem / jutro rano / sobota) albo dowolna data; drugie dotknięcie = bez terminu
@@ -1885,24 +1906,25 @@ function powrotyDzis() {
   return P.filter(p => p.status === 'ponownie' && p.powrot && new Date(p.powrot) <= k && mojPowrot(p)).length;
 }
 async function setStatus(s0, clear) {
-  if (!cur) return; const p = cur;
-  if (s0 === 'nikogo') { nikogo(p); return; }
+  if (!cur) return;
+  if (s0 === 'nikogo') { nikogo(cur); return; }
   if (!forMe(s0)) return;
+  const p = cur, wid = stanKarty(p), ta = () => !!cur && cur.id === p.id;   // wid – stan widoczny na karcie w chwili dotknięcia, przed pytaniem
   if (FORM[s0] && !clear) {   // formularz (dane klienta, notatka BZK) – najpierw pełny wiersz
     if (!(await potwierdzZmiane(p, s0))) return;
-    if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
-    if (cur === p) openForm(s0); return;
+    await dykKoniec(p); if (!ta()) return;
+    if (cur._lite && !(await ensureFull(cur))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
+    if (ta()) openForm(s0, wid); return;
   }
-  const byl = KARTA && KARTA.id === p.id ? KARTA.v.status : p.status;   // status widoczny na karcie
-  await ustawStatus(p, byl === s0 ? null : s0, { notatka: notaKarty(p) });
+  await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
 // dzięki temu każda usunięta pinezka zostaje w eksporcie z informacją „jest / nie ma PV” dla modelu.
-async function hidePin(pv) {
+async function hidePin(pv, wid) {   // wid – stan z chwili dotknięcia „Usuń”
   const p = cur; if (!p) return; $('delask').hidden = true;
   const patch = { ukryta_admin: true }; if (pv) patch.pv = pv;
-  if (!(await save(p, patch))) return;
+  if (!(await save(p, patch, wid && wid.id === p.id ? wid : null))) return;
   tPo(p, 'usun');
   close(); msg('Pinezka zniknęła tylko u Ciebie – zespół nadal ją widzi. Przywrócisz ją w Menu → Usunięte.', 4500);
 }
@@ -1915,13 +1937,13 @@ $('delbtn').onclick = async () => {
     if (!p.ukryta_admin) { open(p); msg('Pinezka przywrócona'); return; }
   }
   if (p.ukryta_admin) { if (await save(p, { ukryta_admin: false })) msg('Pinezka przywrócona'); return; }
-  if (p.pv) { hidePin(null); return; }
+  hidePin.wid = stanKarty(p); if (p.pv) { hidePin(null, hidePin.wid); return; }
   $('delask').hidden = false; $('delask').scrollIntoView({ block: 'nearest' });
 };
 $('delask').addEventListener('click', e => {
   const b = e.target.closest('[data-pv]'); if (!b) return;
   if (b.dataset.pv === 'anuluj') { $('delask').hidden = true; return; }
-  hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv);
+  hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv, hidePin.wid);
 });
 document.querySelectorAll('.pvb').forEach(b => b.onclick = async () => {
   if (!cur) return; const p = cur; const v = (KARTA && KARTA.id === p.id ? KARTA.v.pv : p.pv) === b.dataset.v ? null : b.dataset.v;
@@ -3468,9 +3490,9 @@ const QS_MS = 500, QS_RUCH = 10, QS_R = 100;
 const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 'Nie zainte&shy;resowany', STAT.nie.color, 'no'], ['ponownie', 'Ponownie', STAT.ponownie.color, 'again'],
   ['spotkanie', 'Spotkanie', STAT.spotkanie.color, 'meet'], ['potencjal', 'Potencjał', STAT.potencjal.color, 'star'], ['bzk', 'BZK/BIK', STAT.bzk.color, 'bzk']]
   .filter(([k]) => k === 'nikogo' || forMe(k));
-const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null };
-const qsNotatka = (p, baza) => { const d = new Date(), z = n => String(n).padStart(2, '0');
-  return [baza === undefined ? p.notatka : baza, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
+const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null, wid: null };
+const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
+  return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
 function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
   let best = null, bd = Infinity;
   layer.eachLayer(m => { if (!m._pvP) return; const c = map.latLngToContainerPoint(m.getLatLng()), d = Math.hypot(c.x - x, c.y - y);
@@ -3478,9 +3500,9 @@ function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselac
   return best;
 }
 function qsAnuluj() { clearTimeout(QS.h); QS.h = null; }
-function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
+function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; QS.wid = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
 function qsOtworz(p) {
-  QS.otw = true; QS.p = p; QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
+  QS.otw = true; QS.p = p; QS.wid = widok(p); QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
   const L0 = QS_LISTA(), r = map.getContainer().getBoundingClientRect(), m = QS_R + 40;
   const cx = Math.max(r.left + m, Math.min(r.right - m, QS.x)), cy = Math.max(r.top + m + 20, Math.min(r.bottom - m, QS.y));
   $('qs').innerHTML = `<div class="qsc" style="left:${cx}px;top:${cy}px"><span class="qst">${esc(title(p))}</span>` + L0.map(([k, l, c, i], n) => {
@@ -3491,11 +3513,11 @@ function qsOtworz(p) {
 function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el && el.closest('[data-qs]');
   QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
 async function qsWybierz(k) {
-  const p = QS.p; qsZamknij(); if (!p) return;
+  const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
   if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
-  if (k === 'nikogo') { nikogo(p); return; }
+  if (k === 'nikogo') { nikogo(p, wid); return; }
   if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
-  ustawStatus(p, k);   // pytanie przy umowie/leadzie/spotkaniu, zapis, „Cofnij” – jak na karcie
+  ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis, „Cofnij” – jak na karcie
 }
 (() => {
   const el = map.getContainer();
@@ -3528,9 +3550,19 @@ function notaDyk() { const n = $('note'); if (n.dataset.dyk || notaZmieniona()) 
 // albo po ok. minucie – wtedy od razu startujemy je ponownie (przy błędach no-speech/network też, najwyżej 15 razy z rzędu
 // bez żadnego tekstu). Tekst dopisuje się na bieżąco; zatwierdzony fragment jednej sesji trafia do „gotowe” dopiero przy jej końcu,
 // więc po ponownym starcie nic się nie dubluje. Nagrywanie kończy się też przy zamknięciu karty/formularza i zgaszeniu ekranu.
-const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0 };
+const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0, pom: 0, reczne: false };
 const micLacz = (...a) => a.map(t => String(t || '').trim()).filter(Boolean).join(' ');
-function micPokaz() { const p = MIC.pole; if (!p) return; p.value = micLacz(MIC.baza, MIC.gotowe, MIC.fin, MIC.tmp); }
+// Tekst poprawiony albo dopisany ręcznie w trakcie nagrywania (B3 kontrolera, 22.12) staje się nową podstawą („baza”), a rozpoznane słowa
+// tylko się do niej dopisują. „pom” – ile słów bieżącej sesji jest już w tej podstawie (rozpoznawanie oddaje za każdym razem całą sesję od początku).
+const micSlowa = t => String(t || '').split(/\s+/).filter(Boolean);
+const micReszta = (s, ...a) => micSlowa(micLacz(...a)).slice(s.pom).join(' ');
+const micTekst = (s, ...a) => { const r = micLacz(s.gotowe, micReszta(s, ...a)); return r ? s.baza + (s.baza && !/\s$/.test(s.baza) ? ' ' : '') + r : s.baza; };
+function micPokaz() {
+  const p = MIC.pole, t = p && micTekst(MIC, MIC.fin, MIC.tmp); if (!p || p.value === t) return;
+  const a = p.selectionStart, b = p.selectionEnd; p.value = t;
+  if (MIC.reczne && document.activeElement === p) p.setSelectionRange(a, b);   // kursor zostaje tam, gdzie użytkownik pisze
+}
+document.addEventListener('input', e => { if (MIC.pole && e.target === MIC.pole) Object.assign(MIC, { baza: MIC.pole.value, gotowe: '', pom: micSlowa(micLacz(MIC.fin, MIC.tmp)).length, reczne: true }); });
 function micWynik(e) {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
   const fin = []; let tmp = '';
   for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (!e.results[i].isFinal) { tmp += ' ' + t; continue; }
@@ -3543,7 +3575,7 @@ function micSesja() {   // jedna sesja rozpoznawania; po jej końcu – nowa, do
   r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
       MIC.stop = true; msg(e.error === 'audio-capture' ? 'Mikrofon zajęty albo niedostępny.' : 'Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000); }
     else MIC.bledy++; };
-  r.onend = () => { MIC.gotowe = micLacz(MIC.gotowe, MIC.fin || MIC.tmp); MIC.fin = MIC.tmp = ''; MIC.r = null; micPokaz();
+  r.onend = () => { MIC.gotowe = micLacz(MIC.gotowe, micReszta(MIC, MIC.fin || MIC.tmp)); MIC.fin = MIC.tmp = ''; MIC.pom = 0; MIC.r = null; micPokaz();
     if (!MIC.stop && MIC.bledy < 15 && document.visibilityState === 'visible') { setTimeout(() => { if (!MIC.stop && !MIC.r) micSesja(); }, 120); return; }
     if (!MIC.stop) msg('Rozpoznawanie mowy przerwane – naciśnij mikrofon, żeby mówić dalej.', 3500);
     micKoniec(); };
@@ -3561,17 +3593,17 @@ function micStop() { if (MIC.stop && !MIC.r) return micKoniec(); MIC.stop = true
 function micOdlacz() {
   const r = MIC.r, p = MIC.pole && MIC.pole.id === 'note' ? cur : null;
   if (!p) return micStop();   // nic się nie nagrywa albo pole formularza
-  const przed = micLacz(MIC.baza, MIC.gotowe), byl = $('note').value.trim(); let nowy = null;
+  const przed = { baza: MIC.baza, gotowe: MIC.gotowe, pom: MIC.pom }, byl = $('note').value.trim(); let nowy = null;
   MIC.r = MIC.pole = null; MIC.stop = true; clearInterval(MIC.h); $('micbar').hidden = true; if (MIC.btn) MIC.btn.classList.remove('nagr'); MIC.btn = null;
   if (!r) return;
-  r.onerror = null; r.onresult = e => { nowy = micLacz(przed, ...micWynik(e)); };
+  r.onerror = null; r.onresult = e => { nowy = micTekst(przed, ...micWynik(e)).trim(); };
   r.onend = () => { const d = teraz(p); if (nowy && nowy !== byl && (d.notatka || '').trim() === byl && !(cur && cur.id === d.id && notaZmieniona())) save(d, { notatka: nowy }); };
   try { r.stop(); } catch (e) {}
 }
 function micStart(pole, btn) {
   if (!MIC.stop || MIC.r) { micStop(); return; }
   if (!SR) { pole.focus(); msg('Ta przeglądarka nie zamienia mowy na tekst – użyj mikrofonu na klawiaturze telefonu (ikonka nad literami).', 5000); return; }
-  Object.assign(MIC, { pole, btn, stop: false, t0: Date.now(), baza: pole.value.replace(/\s+$/, ''), gotowe: '', fin: '', tmp: '', bledy: 0 });
+  Object.assign(MIC, { pole, btn, stop: false, t0: Date.now(), baza: pole.value.replace(/\s+$/, ''), gotowe: '', fin: '', tmp: '', bledy: 0, pom: 0, reczne: false });
   btn.classList.add('nagr'); $('micbar').hidden = false;
   const zeg = () => { const s = Math.floor((Date.now() - MIC.t0) / 1000); $('micczas').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   zeg(); clearInterval(MIC.h); MIC.h = setInterval(zeg, 500); micSesja();

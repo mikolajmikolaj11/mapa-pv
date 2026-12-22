@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026122301">
+<meta name="pv-wersja" content="2026122302">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -526,8 +526,13 @@
   #qundo .odmb{flex-basis:100%;padding:0 8px 4px 0}#qundo .odmb[hidden]{display:none}
   #qundo .odmb button{background:rgba(255,255,255,.14);color:#fff;border:1.5px solid rgba(255,255,255,.35);font-weight:650;font-size:14px;border-radius:999px;padding:9px 12px}
   #qundo .odmb button.on{background:#fff;color:var(--ink)}
+  #qundo [data-cof]{animation:qon .7s}@keyframes qon{0%,60%{opacity:.35}}
+  /* przy otwartej karcie: u góry, nad kartą, z wolnym miejscem na menu i krzyżyk po prawej */
+  #qundo.gora{bottom:auto;left:10px;right:68px;transform:none;width:auto;max-width:none;flex-wrap:nowrap;gap:8px;padding:2px 2px 2px 12px;border-radius:14px;font-size:12.5px;line-height:1.2}
+  #qundo.gora span{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#qundo.gora [data-cof]{padding:8px 14px;font-size:14px;border-radius:12px}
+  #qundo.gora .odmb{display:none}
   /* powód odmowy (C7) i pytanie przed skasowaniem umowy/leada/spotkania (C1) */
-  .odm{margin-top:10px}.odm[hidden]{display:none}.odm small{display:block;color:var(--mut);font-size:13px;margin:0 2px 6px}
+  .odm{margin-top:10px}.odm[hidden]{display:none}.odm small{display:block;color:var(--mut);font-size:13px;margin:0 2px 6px}.odm .odmb+small{margin:8px 2px 0}
   .odmb{display:flex;flex-wrap:wrap;gap:6px}
   .odm .odmb button{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:10px 13px;font-size:14px;font-weight:650}
   .odm .odmb button.on{background:#dc2626;border-color:#dc2626;color:#fff}
@@ -554,7 +559,7 @@
   .micw{position:relative}.micw textarea{padding-right:52px}
   .mic{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;border:0;background:#fff;color:var(--ink);display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.15)}
   .mic.nagr{background:#dc2626;color:#fff;animation:micp 1s infinite}@keyframes micp{50%{box-shadow:0 0 0 8px rgba(220,38,38,.25)}}
-  #msg{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + var(--bot));z-index:2001;background:var(--ink);color:#fff;padding:11px 16px;border-radius:16px;font-size:14px;font-weight:550;display:none;max-width:min(440px,calc(100% - 96px));text-align:center;box-shadow:var(--sh)}
+  #msg{pointer-events:none;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(22px + var(--bot));z-index:2001;background:var(--ink);color:#fff;padding:11px 16px;border-radius:16px;font-size:14px;font-weight:550;display:none;max-width:min(440px,calc(100% - 96px));text-align:center;box-shadow:var(--sh)}
   .medot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 6px rgba(26,115,232,.25)}
 
   /* trasa objazdu (13.12) */
@@ -896,6 +901,6 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
-<script src="app.js?v=2026122301"></script>
+<script src="app.js?v=2026122302"></script>
 </body>
 </html>
