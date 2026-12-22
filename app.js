@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122202';
+const WERSJA_APP = '2026122203';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1199,7 +1199,7 @@ function renderTiles() {
   $('tiles').innerHTML = list.map((k, i) => `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${STAT[k].color}">${ic(STAT[k].icon)}${STAT[k].label}</button>`).join('');
 }
 function open(p) {
-  if (cur && cur !== p) { micStop(); notaDyk(); }
+  if (cur && cur !== p) { micOdlacz(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
   $('t').textContent = title(p);
@@ -1230,7 +1230,7 @@ function open(p) {
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
-function close() { micStop(); notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
+function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -1349,7 +1349,9 @@ window.addEventListener('storage', e => { if (e.key === OQK && e.newValue !== nu
 const OQ_SWIEZY = 6000;
 const oqCzeka = () => OQ.filter(x => moj(x) && !x.konflikt && (!navigator.onLine || !x.t || Date.now() - x.t > OQ_SWIEZY)).length;
 function enqueue(p, zm, baza, prev) {   // zm – zmienione pola, baza – wersja domu, na której pracował użytkownik
-  const z = p.zmieniono, ex = OQ.find(x => x.id === p.id && x !== wLocie && !x.konflikt && moj(x));   // wpisu wysyłanego właśnie teraz nie zmieniamy – nowsza zmiana idzie jako następna
+  // wpisu wysyłanego właśnie teraz nie zmieniamy – nowsza zmiana idzie jako następna. Gdy tamta wysyłka się nie uda, dom ma dwa wpisy:
+  // dopisujemy zawsze do najnowszego (B3, 22.12) – dopisanie do starszego dawało mu najnowszy czas i jego status wygrywał z poprawionym
+  const z = p.zmieniono, ex = OQ.filter(x => x.id === p.id && x !== wLocie && !x.konflikt && moj(x)).sort((a, b) => Date.parse(a.row.zmieniono) - Date.parse(b.row.zmieniono)).pop();
   if (ex) {
     if (ex.v && ex.op === 'update' && baza !== undefined && !tenCzas(baza, ex.row.zmieniono)) ex.baza = baza;   // praca na innym (starszym) stanie – rozstrzygnie sprawdzenie w bazie
     ex.moje = [...(ex.moje || [ex.row.zmieniono]), z]; Object.assign(ex.row, zm, { zmieniono: z });
@@ -3305,13 +3307,15 @@ function notaDyk() { const n = $('note'); if (n.dataset.dyk || notaZmieniona()) 
 const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0 };
 const micLacz = (...a) => a.map(t => String(t || '').trim()).filter(Boolean).join(' ');
 function micPokaz() { const p = MIC.pole; if (!p) return; p.value = micLacz(MIC.baza, MIC.gotowe, MIC.fin, MIC.tmp); }
+function micWynik(e) {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
+  const fin = []; let tmp = '';
+  for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (!e.results[i].isFinal) { tmp += ' ' + t; continue; }
+    if (fin.length && t.toLowerCase().startsWith(fin[fin.length - 1].toLowerCase())) fin[fin.length - 1] = t; else if (t) fin.push(t); }
+  return [fin.join(' '), tmp.trim()];
+}
 function micSesja() {   // jedna sesja rozpoznawania; po jej końcu – nowa, dopóki nie ma „Stop”
   const r = new SR(); r.lang = 'pl-PL'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
-  r.onresult = e => {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
-    const fin = []; let tmp = '';
-    for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (!e.results[i].isFinal) { tmp += ' ' + t; continue; }
-      if (fin.length && t.toLowerCase().startsWith(fin[fin.length - 1].toLowerCase())) fin[fin.length - 1] = t; else if (t) fin.push(t); }
-    MIC.fin = fin.join(' '); MIC.tmp = tmp.trim(); if (MIC.fin || MIC.tmp) MIC.bledy = 0; micPokaz(); };
+  r.onresult = e => { [MIC.fin, MIC.tmp] = micWynik(e); if (MIC.fin || MIC.tmp) MIC.bledy = 0; micPokaz(); };
   r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
       MIC.stop = true; msg(e.error === 'audio-capture' ? 'Mikrofon zajęty albo niedostępny.' : 'Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000); }
     else MIC.bledy++; };
@@ -3327,6 +3331,19 @@ function micKoniec() {   // po Stop (albo awarii): pasek znika, tekst do poprawk
   if (p.value !== MIC.baza) { p.dataset.dyk = '1'; if (p.id === 'note') szkZapisz(); p.focus(); msg('Sprawdź tekst – możesz go poprawić.', 2500); }
 }
 function micStop() { if (MIC.stop && !MIC.r) return micKoniec(); MIC.stop = true; if (MIC.r) try { MIC.r.stop(); } catch (e) { micKoniec(); } else micKoniec(); }
+// Przejście do innego domu albo zamknięcie karty bez „Stop” (R3, 22.12): pole notatki jest wspólne dla wszystkich domów, a mowa kończy się
+// z opóźnieniem – dlatego od razu odłączamy pole od nagrywania. Tekst z pola zapisuje przy tym domu notaDyk() (zaraz po tej funkcji),
+// a słowa, które rozpoznawanie odda dopiero po chwili, dopisujemy do jego notatki, o ile nikt jej w tym czasie nie zmienił.
+function micOdlacz() {
+  const r = MIC.r, p = MIC.pole && MIC.pole.id === 'note' ? cur : null;
+  if (!p) return micStop();   // nic się nie nagrywa albo pole formularza
+  const przed = micLacz(MIC.baza, MIC.gotowe), byl = $('note').value.trim(); let nowy = null;
+  MIC.r = MIC.pole = null; MIC.stop = true; clearInterval(MIC.h); $('micbar').hidden = true; if (MIC.btn) MIC.btn.classList.remove('nagr'); MIC.btn = null;
+  if (!r) return;
+  r.onerror = null; r.onresult = e => { nowy = micLacz(przed, ...micWynik(e)); };
+  r.onend = () => { const d = teraz(p); if (nowy && nowy !== byl && (d.notatka || '').trim() === byl && !(cur && cur.id === d.id && notaZmieniona())) save(d, { notatka: nowy }); };
+  try { r.stop(); } catch (e) {}
+}
 function micStart(pole, btn) {
   if (!MIC.stop || MIC.r) { micStop(); return; }
   if (!SR) { pole.focus(); msg('Ta przeglądarka nie zamienia mowy na tekst – użyj mikrofonu na klawiaturze telefonu (ikonka nad literami).', 5000); return; }
