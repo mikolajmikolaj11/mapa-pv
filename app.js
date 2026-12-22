@@ -1843,7 +1843,7 @@ async function dykKoniec(p) {
 // „Nikogo nie ma” (C2): status „Odwiedzić ponownie” + dopisek w notatce z datą i godziną; liczymy próby z dopisków.
 async function nikogo(p, wid = stanKarty(p)) {   // wid – stan, na który patrzył użytkownik w chwili dotknięcia
   await dykKoniec(p);
-  if (!(await potwierdzZmiane(teraz(p), 'nikogo'))) return false;
+  if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
   const v = { ...stanPo(teraz(p), wid).v, ...notaPole(p) }, n = qsNotatka(v);
   const prev = migawka(v);   // „Cofnij” zdejmuje tylko dopisek, nie tekst wpisany przed dotknięciem
   if (!(await save(p, { status: 'ponownie', notatka: n }, wid))) return false;
