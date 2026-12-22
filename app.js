@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122204';
+const WERSJA_APP = '2026122205';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1219,7 +1219,8 @@ function open(p) {
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
   $('note').value = p.notatka || ''; if (MIC.pole === $('note')) micPokaz();   // zapis w trakcie dyktowania nie kasuje podyktowanych słów z pola
   $('saved').textContent = savedLine(p);
-  KARTA = widok(p);   // stan pokazany na karcie – do sprawdzenia przy zapisie, czy ktoś go w tym czasie nie zmienił
+  // dyktowanie trwa, a dom zmienił ktoś inny: tekst w polu powstał na dawnym stanie i na nim się zapisze (= okno konfliktu)
+  if (!(MIC.pole === $('note') && KARTA && KARTA.id === p.id && !tenCzas(dojdz(p.id, KARTA.z), p.zmieniono))) KARTA = widok(p);   // stan pokazany na karcie – do sprawdzenia przy zapisie, czy ktoś go w tym czasie nie zmienił
   if (p._lite) ensureFull(p).then(() => {
     if (cur !== p) return;
     const inne = KARTA && ['status', 'notatka', 'pv', 'ukryta_admin'].some(f => !rowne(f, KARTA.v[f], p[f]));
@@ -1317,7 +1318,7 @@ const stanKarty = p => KARTA && KARTA.id === p.id ? KARTA : widok(p);
 // Pytanie, formularz albo lista osób potrafi wisieć, gdy dane się odświeżają (B2 kontrolera, 22.12). Zmiana odnosi się wtedy do stanu
 // sprzed odświeżenia: gdy od tamtej pory były tylko nasze zapisy – bierzemy stan aktualny, gdy dom zmienił ktoś inny – zostaje dawny (= okno konfliktu).
 const stanPo = (p, wid) => tenCzas(dojdz(p.id, wid.z), p.zmieniono) ? widok(p) : wid;
-const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet').classList.contains('form') && !notaZmieniona() && MIC.stop;
+const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet').classList.contains('form') && !notaZmieniona() && !MIC.pole;
 // Nasze własne kolejne zapisy: wersja przed → wersja po. Dzięki temu karta albo „Cofnij” sprzed naszego zapisu to nie konflikt.
 const PO = new Map(), poKl = (id, z) => id + '|' + czasK(z);
 function dojdz(id, z) { if (z === undefined) return z; for (let i = 0; i < 200 && PO.has(poKl(id, z)); i++) z = PO.get(poKl(id, z)); return z; }
@@ -1723,6 +1724,8 @@ async function dykKoniec(p) {
   for (let i = 0; i < 20 && dyktuje(p); i++) await new Promise(r => setTimeout(r, 100));
   if (dyktuje(p)) micOdlacz();
 }
+// Tekst z pola notatki powstał na stanie karty – zapisuje się zawsze na nim, także gdy status wybrano w kole pokazującym już nowszy stan (WETO 5 kontrolera)
+const widPola = (p, wid, pole) => 'notatka' in pole ? stanKarty(p) : wid;
 async function setStatus(s0, clear) {
   if (!cur) return; if (!forMe(s0)) return;
   const p = cur, wid = stanKarty(p), ta = () => !!cur && cur.id === p.id;   // wid – stan widoczny na karcie w chwili dotknięcia, przed pytaniem
@@ -3273,11 +3276,12 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
   QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
 async function qsWybierz(k) {
   const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
-  if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
+  if (FORM[k]) { if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
   const s = k === 'nikogo' ? 'ponownie' : k;
   if (k !== 'nikogo' && p.status === s) { msg('Już jest: ' + STAT[s].label, 2000); return; }
   if (!(await potwierdzZmiane(p, k))) return;
-  await dykKoniec(p); const pole = notaPole(p), v = { ...stanPo(teraz(p), wid).v, ...pole };
+  await dykKoniec(p); const pole = notaPole(p); wid = widPola(p, wid, pole);
+  const v = { ...stanPo(teraz(p), wid).v, ...pole };
   const prev = { status: v.status ?? null, notatka: v.notatka ?? null };
   if (!(await save(p, k === 'nikogo' ? { status: s, notatka: qsNotatka(v) } : { status: s, ...pole }, wid))) return;
   tPo(p, s); qsCofnij(p, prev, k === 'nikogo' ? 'Nikogo nie ma (ponownie)' : STAT[s].label);
