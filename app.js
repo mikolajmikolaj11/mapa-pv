@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122203';
+const WERSJA_APP = '2026122204';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -1142,9 +1142,10 @@ function renderKlient(p) {
     (k ? `<div class="kown"><span>Zebrał(a): <b>${esc(uname(autor(p)) || '–')}</b></span>` +
       (canAssign() ? `<label>Prowadzi <select id="kassign">${assignOptions(p)}</select></label>`
                    : p.przypisany ? `<span>Prowadzi: <b>${esc(uname(p.przypisany))}</b></span>` : '') + '</div>' : '');
-  const b = document.getElementById('kedit'); if (b) b.onclick = () => openForm(k);
+  const wid = widok(p), b = document.getElementById('kedit');   // wid – stan, który pokazuje ta ramka
+  if (b) b.onclick = async () => { if (!cur) return; const id = cur.id, w = stanKarty(cur); await dykKoniec(cur); if (cur && cur.id === id) openForm(k, w); };
   const a = document.getElementById('kassign'); if (a) a.onchange = async () => {
-    const v = a.value || null; if (await save(p, { przypisany: v })) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie');
+    const v = a.value || null; if (await save(p, { przypisany: v }, wid)) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie');
   };
 }
 const canAssign = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
@@ -1156,20 +1157,21 @@ function assignOptions(p) {
   if (p.przypisany && !ppl.some(u => u.id === p.przypisany)) ppl.push(USERS[p.przypisany] || { id: p.przypisany });
   return o('', 'osoba, która zebrała') + ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('');
 }
-function openForm(k) {
+function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, gdy wybierał (przed pytaniem i przed odświeżeniem danych)
   if (!cur) return; const p = cur, st = STAT[k];
+  wid = stanPo(p, wid || stanKarty(p)); const w = { ...p, ...wid.v, ...notaPole(p) };   // z tekstem z pola notatki, którego nikt jeszcze nie zapisał
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     FORM[k].map(([f, label, req, type, list]) => {
-      const v = f === 'termin' ? toLocalInput(p[f]) : (p[f] || '');
+      const v = f === 'termin' ? toLocalInput(w[f]) : (w[f] || '');
       const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}${list ? ` list="${list}"` : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
-    (p.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
-  openForm.wid = widok(p);   // stan domu, na którym użytkownik wypełnia formularz
+    (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
+  openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
-  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(p[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
+  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
 function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
@@ -1215,7 +1217,7 @@ function open(p) {
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
-  $('note').value = p.notatka || '';
+  $('note').value = p.notatka || ''; if (MIC.pole === $('note')) micPokaz();   // zapis w trakcie dyktowania nie kasuje podyktowanych słów z pola
   $('saved').textContent = savedLine(p);
   KARTA = widok(p);   // stan pokazany na karcie – do sprawdzenia przy zapisie, czy ktoś go w tym czasie nie zmienił
   if (p._lite) ensureFull(p).then(() => {
@@ -1311,6 +1313,10 @@ const roznice = (row, w) => Object.fromEntries(POLA.filter(f => f in row && !(f 
 const widok = p => ({ id: p.id, z: 'zmieniono' in p ? p.zmieniono ?? null : undefined, v: Object.fromEntries(POLA.filter(f => f in p).map(f => [f, p[f]])) });
 let KARTA = null;   // widok pokazany na otwartej karcie
 let COFNIJ = null;  // widok po ostatnim zapisie, dla paska „Zapisano … [Cofnij]”
+const stanKarty = p => KARTA && KARTA.id === p.id ? KARTA : widok(p);
+// Pytanie, formularz albo lista osób potrafi wisieć, gdy dane się odświeżają (B2 kontrolera, 22.12). Zmiana odnosi się wtedy do stanu
+// sprzed odświeżenia: gdy od tamtej pory były tylko nasze zapisy – bierzemy stan aktualny, gdy dom zmienił ktoś inny – zostaje dawny (= okno konfliktu).
+const stanPo = (p, wid) => tenCzas(dojdz(p.id, wid.z), p.zmieniono) ? widok(p) : wid;
 const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet').classList.contains('form') && !notaZmieniona() && MIC.stop;
 // Nasze własne kolejne zapisy: wersja przed → wersja po. Dzięki temu karta albo „Cofnij” sprzed naszego zapisu to nie konflikt.
 const PO = new Map(), poKl = (id, z) => id + '|' + czasK(z);
@@ -1544,7 +1550,7 @@ async function konfAuto() {
 // internetu okna nie ma – zmiana czeka, a pytanie pojawi się po powrocie sieci. Zwraca true – okno na ekranie, null – brak połączenia.
 async function konfPokaz(it, zPaska) {
   if (!it) return false;
-  if (zPaska) { konfPozniej.delete(it.id); msg('Sprawdzam, co jest w bazie…', 10000); }
+  if (zPaska) { konfPozniej.delete(it.id); msg('Sprawdzam, co jest w bazie…', 10000); if (cur) await dykKoniec(cur); }
   if (konfPokaz.trwa) { konfPokaz.znow = !!zPaska || konfPokaz.znow; return false; }
   const inne = () => OQ.some(x => x !== it && x.id === it.id && moj(x) && !x.konflikt), form = () => !zPaska && ($('sheet').classList.contains('form') || !MIC.stop);
   konfPokaz.trwa = true;
@@ -1707,28 +1713,38 @@ async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: stat
     (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
       : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
 }
-const notaKarty = p => cur === p ? ($('note').value.trim() || null) : (p.notatka ?? null);   // niezapisany tekst z pola notatki idzie razem ze statusem
+const notaKarty = p => cur && cur.id === p.id ? ($('note').value.trim() || null) : (p.notatka ?? null);
+const notaPole = p => cur && cur.id === p.id && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
+// Formularz i „Nikogo nie ma” zapisują własny tekst notatki – najpierw kończą dyktowanie i czekają na ostatnie słowa (do 2 s), inaczej
+// spóźniona mowa zastąpiłaby ten tekst (B3 kontrolera, 22.12). Bez nagrywania nic nie robi.
+const dyktuje = p => !!cur && cur.id === p.id && !!MIC.pole && MIC.pole.id === 'note';
+async function dykKoniec(p) {
+  if (!dyktuje(p)) return; micStop();
+  for (let i = 0; i < 20 && dyktuje(p); i++) await new Promise(r => setTimeout(r, 100));
+  if (dyktuje(p)) micOdlacz();
+}
 async function setStatus(s0, clear) {
   if (!cur) return; if (!forMe(s0)) return;
-  const p = cur;
+  const p = cur, wid = stanKarty(p), ta = () => !!cur && cur.id === p.id;   // wid – stan widoczny na karcie w chwili dotknięcia, przed pytaniem
   if (FORM[s0] && !clear) {   // formularz (dane klienta, notatka BZK) – najpierw pełny wiersz
     if (!(await potwierdzZmiane(p, s0))) return;
-    if (p._lite && !(await ensureFull(p))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
-    if (cur === p) openForm(s0); return;
+    await dykKoniec(p); if (!ta()) return;
+    if (cur._lite && !(await ensureFull(cur))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
+    if (ta()) openForm(s0, wid); return;
   }
-  const byl = KARTA && KARTA.id === p.id ? KARTA.v.status : p.status, s = byl === s0 ? null : s0;   // status widoczny na karcie
+  const s = wid.v.status === s0 ? null : s0;
   if (!(await potwierdzZmiane(p, s))) return;
-  if (!(await save(p, { status: s, notatka: notaKarty(p) }))) return;
+  if (!(await save(p, { status: s, ...notaPole(p) }, wid))) return;
   msg(s ? 'Zapisano: ' + STAT[s].label : 'Status wyczyszczony');
   tPo(p, s);
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
 // dzięki temu każda usunięta pinezka zostaje w eksporcie z informacją „jest / nie ma PV” dla modelu.
-async function hidePin(pv) {
+async function hidePin(pv, wid) {   // wid – stan z chwili dotknięcia „Usuń”
   const p = cur; if (!p) return; $('delask').hidden = true;
   const patch = { ukryta_admin: true }; if (pv) patch.pv = pv;
-  if (!(await save(p, patch))) return;
+  if (!(await save(p, patch, wid && wid.id === p.id ? wid : null))) return;
   tPo(p, 'usun');
   close(); msg('Pinezka zniknęła tylko u Ciebie – zespół nadal ją widzi. Przywrócisz ją w Menu → Usunięte.', 4500);
 }
@@ -1741,13 +1757,13 @@ $('delbtn').onclick = async () => {
     if (!p.ukryta_admin) { open(p); msg('Pinezka przywrócona'); return; }
   }
   if (p.ukryta_admin) { if (await save(p, { ukryta_admin: false })) msg('Pinezka przywrócona'); return; }
-  if (p.pv) { hidePin(null); return; }
+  hidePin.wid = stanKarty(p); if (p.pv) { hidePin(null, hidePin.wid); return; }
   $('delask').hidden = false; $('delask').scrollIntoView({ block: 'nearest' });
 };
 $('delask').addEventListener('click', e => {
   const b = e.target.closest('[data-pv]'); if (!b) return;
   if (b.dataset.pv === 'anuluj') { $('delask').hidden = true; return; }
-  hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv);
+  hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv, hidePin.wid);
 });
 document.querySelectorAll('.pvb').forEach(b => b.onclick = async () => {
   if (!cur) return; const p = cur; const v = (KARTA && KARTA.id === p.id ? KARTA.v.pv : p.pv) === b.dataset.v ? null : b.dataset.v;
@@ -3233,7 +3249,7 @@ const QS_MS = 500, QS_RUCH = 10, QS_R = 92;
 const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 'Nie zaint.', STAT.nie.color, 'no'], ['ponownie', 'Ponownie', STAT.ponownie.color, 'again'],
   ['spotkanie', 'Spotkanie', STAT.spotkanie.color, 'meet'], ['potencjal', 'Potencjał', STAT.potencjal.color, 'star'], ['bzk', 'BZK/BIK', STAT.bzk.color, 'bzk']]
   .filter(([k]) => k === 'nikogo' || forMe(k));
-const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null };
+const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null, wid: null };
 const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
   return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
 function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
@@ -3243,9 +3259,9 @@ function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselac
   return best;
 }
 function qsAnuluj() { clearTimeout(QS.h); QS.h = null; }
-function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
+function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; QS.wid = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
 function qsOtworz(p) {
-  QS.otw = true; QS.p = p; QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
+  QS.otw = true; QS.p = p; QS.wid = widok(p); QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
   const L0 = QS_LISTA(), r = map.getContainer().getBoundingClientRect(), m = QS_R + 40;
   const cx = Math.max(r.left + m, Math.min(r.right - m, QS.x)), cy = Math.max(r.top + m + 20, Math.min(r.bottom - m, QS.y));
   $('qs').innerHTML = `<div class="qsc" style="left:${cx}px;top:${cy}px"><span class="qst">${esc(title(p))}</span>` + L0.map(([k, l, c, i], n) => {
@@ -3256,13 +3272,14 @@ function qsOtworz(p) {
 function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el && el.closest('[data-qs]');
   QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
 async function qsWybierz(k) {
-  const p = QS.p; qsZamknij(); if (!p) return;
+  const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
   if (FORM[k]) { open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
-  const s = k === 'nikogo' ? 'ponownie' : k, patch = k === 'nikogo' ? { status: s, notatka: qsNotatka(p) } : { status: s };
+  const s = k === 'nikogo' ? 'ponownie' : k;
   if (k !== 'nikogo' && p.status === s) { msg('Już jest: ' + STAT[s].label, 2000); return; }
   if (!(await potwierdzZmiane(p, k))) return;
-  const prev = { status: p.status ?? null, notatka: p.notatka ?? null };
-  if (!(await save(p, patch))) return;
+  await dykKoniec(p); const pole = notaPole(p), v = { ...stanPo(teraz(p), wid).v, ...pole };
+  const prev = { status: v.status ?? null, notatka: v.notatka ?? null };
+  if (!(await save(p, k === 'nikogo' ? { status: s, notatka: qsNotatka(v) } : { status: s, ...pole }, wid))) return;
   tPo(p, s); qsCofnij(p, prev, k === 'nikogo' ? 'Nikogo nie ma (ponownie)' : STAT[s].label);
 }
 function qsCofnij(p, prev, napis) {
@@ -3304,9 +3321,19 @@ function notaDyk() { const n = $('note'); if (n.dataset.dyk || notaZmieniona()) 
 // albo po ok. minucie – wtedy od razu startujemy je ponownie (przy błędach no-speech/network też, najwyżej 15 razy z rzędu
 // bez żadnego tekstu). Tekst dopisuje się na bieżąco; zatwierdzony fragment jednej sesji trafia do „gotowe” dopiero przy jej końcu,
 // więc po ponownym starcie nic się nie dubluje. Nagrywanie kończy się też przy zamknięciu karty/formularza i zgaszeniu ekranu.
-const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0 };
+const MIC = { r: null, pole: null, btn: null, stop: true, t0: 0, h: null, baza: '', gotowe: '', fin: '', tmp: '', bledy: 0, pom: 0, reczne: false };
 const micLacz = (...a) => a.map(t => String(t || '').trim()).filter(Boolean).join(' ');
-function micPokaz() { const p = MIC.pole; if (!p) return; p.value = micLacz(MIC.baza, MIC.gotowe, MIC.fin, MIC.tmp); }
+// Tekst poprawiony albo dopisany ręcznie w trakcie nagrywania (B3 kontrolera, 22.12) staje się nową podstawą („baza”), a rozpoznane słowa
+// tylko się do niej dopisują. „pom” – ile słów bieżącej sesji jest już w tej podstawie (rozpoznawanie oddaje za każdym razem całą sesję od początku).
+const micSlowa = t => String(t || '').split(/\s+/).filter(Boolean);
+const micReszta = (s, ...a) => micSlowa(micLacz(...a)).slice(s.pom).join(' ');
+const micTekst = (s, ...a) => { const r = micLacz(s.gotowe, micReszta(s, ...a)); return r ? s.baza + (s.baza && !/\s$/.test(s.baza) ? ' ' : '') + r : s.baza; };
+function micPokaz() {
+  const p = MIC.pole, t = p && micTekst(MIC, MIC.fin, MIC.tmp); if (!p || p.value === t) return;
+  const a = p.selectionStart, b = p.selectionEnd; p.value = t;
+  if (MIC.reczne && document.activeElement === p) p.setSelectionRange(a, b);   // kursor zostaje tam, gdzie użytkownik pisze
+}
+document.addEventListener('input', e => { if (MIC.pole && e.target === MIC.pole) Object.assign(MIC, { baza: MIC.pole.value, gotowe: '', pom: micSlowa(micLacz(MIC.fin, MIC.tmp)).length, reczne: true }); });
 function micWynik(e) {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
   const fin = []; let tmp = '';
   for (let i = 0; i < e.results.length; i++) { const t = e.results[i][0].transcript.trim(); if (!e.results[i].isFinal) { tmp += ' ' + t; continue; }
@@ -3319,7 +3346,7 @@ function micSesja() {   // jedna sesja rozpoznawania; po jej końcu – nowa, do
   r.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'audio-capture') {
       MIC.stop = true; msg(e.error === 'audio-capture' ? 'Mikrofon zajęty albo niedostępny.' : 'Brak zgody na mikrofon – zezwól w ustawieniach strony albo użyj mikrofonu na klawiaturze.', 5000); }
     else MIC.bledy++; };
-  r.onend = () => { MIC.gotowe = micLacz(MIC.gotowe, MIC.fin || MIC.tmp); MIC.fin = MIC.tmp = ''; MIC.r = null; micPokaz();
+  r.onend = () => { MIC.gotowe = micLacz(MIC.gotowe, micReszta(MIC, MIC.fin || MIC.tmp)); MIC.fin = MIC.tmp = ''; MIC.pom = 0; MIC.r = null; micPokaz();
     if (!MIC.stop && MIC.bledy < 15 && document.visibilityState === 'visible') { setTimeout(() => { if (!MIC.stop && !MIC.r) micSesja(); }, 120); return; }
     if (!MIC.stop) msg('Rozpoznawanie mowy przerwane – naciśnij mikrofon, żeby mówić dalej.', 3500);
     micKoniec(); };
@@ -3337,17 +3364,17 @@ function micStop() { if (MIC.stop && !MIC.r) return micKoniec(); MIC.stop = true
 function micOdlacz() {
   const r = MIC.r, p = MIC.pole && MIC.pole.id === 'note' ? cur : null;
   if (!p) return micStop();   // nic się nie nagrywa albo pole formularza
-  const przed = micLacz(MIC.baza, MIC.gotowe), byl = $('note').value.trim(); let nowy = null;
+  const przed = { baza: MIC.baza, gotowe: MIC.gotowe, pom: MIC.pom }, byl = $('note').value.trim(); let nowy = null;
   MIC.r = MIC.pole = null; MIC.stop = true; clearInterval(MIC.h); $('micbar').hidden = true; if (MIC.btn) MIC.btn.classList.remove('nagr'); MIC.btn = null;
   if (!r) return;
-  r.onerror = null; r.onresult = e => { nowy = micLacz(przed, ...micWynik(e)); };
+  r.onerror = null; r.onresult = e => { nowy = micTekst(przed, ...micWynik(e)).trim(); };
   r.onend = () => { const d = teraz(p); if (nowy && nowy !== byl && (d.notatka || '').trim() === byl && !(cur && cur.id === d.id && notaZmieniona())) save(d, { notatka: nowy }); };
   try { r.stop(); } catch (e) {}
 }
 function micStart(pole, btn) {
   if (!MIC.stop || MIC.r) { micStop(); return; }
   if (!SR) { pole.focus(); msg('Ta przeglądarka nie zamienia mowy na tekst – użyj mikrofonu na klawiaturze telefonu (ikonka nad literami).', 5000); return; }
-  Object.assign(MIC, { pole, btn, stop: false, t0: Date.now(), baza: pole.value.replace(/\s+$/, ''), gotowe: '', fin: '', tmp: '', bledy: 0 });
+  Object.assign(MIC, { pole, btn, stop: false, t0: Date.now(), baza: pole.value.replace(/\s+$/, ''), gotowe: '', fin: '', tmp: '', bledy: 0, pom: 0, reczne: false });
   btn.classList.add('nagr'); $('micbar').hidden = false;
   const zeg = () => { const s = Math.floor((Date.now() - MIC.t0) / 1000); $('micczas').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
   zeg(); clearInterval(MIC.h); MIC.h = setInterval(zeg, 500); micSesja();
