@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122201';
+const WERSJA_APP = '2026122202';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -562,7 +562,7 @@ function renderStats() {
 }
 $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(oqCzeka() + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
-  if (e.target.closest('#kchip')) konfOtworz(OQ.find(x => x.konflikt && moj(x)));
+  if (e.target.closest('#kchip')) konfPokaz(OQ.find(x => x.konflikt && moj(x)), true);
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
   if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
@@ -1383,7 +1383,7 @@ async function odrzucony(it, powod) {
     oqSave(); RECENT.delete(it.id); if (!p) return; P = P.filter(x => x !== p); delete byId[it.id]; if (cur === p) close(); render(); return;
   }
   const st = OQ.find(x => x !== it && x.id === it.id && moj(x) && x.konflikt);
-  if (st) { Object.assign(st.row, it.row); st.moje.push(...it.moje); st.konflikt = it.konflikt; oqUsun(it); it = st; }
+  if (st) zlacz(it, st);
   oqSave(); if (COFNIJ && COFNIJ.id === it.id) $('qundo').hidden = true;
   const nast = OQ.find(x => x.id === it.id && !x.konflikt);   // jest już nowsza zmiana tego domu – zostaje na ekranie i w kolejce
   if (nast) RECENT.set(it.id, { t: Date.now(), f: { ...nast.row } }); else RECENT.delete(it.id);
@@ -1456,10 +1456,16 @@ async function wyslij(it) {   // { ok } | { konflikt, w } | { error }
 }
 const oqUsun = it => { const i = OQ.indexOf(it); if (i >= 0) OQ.splice(i, 1); };
 const wDlaKonf = w => w && Object.fromEntries(['zmieniono', 'zmienil', 'autor_statusu', ...POLA].filter(f => f in w).map(f => [f, w[f] ?? null]));
+// Wszystkie niewysłane zmiany tego domu w jednym wpisie; o wartości pola decyduje najnowsza (22.12, B2). Wpisu bez „v” (cały wiersz) i nowego domu nie łączymy.
+// Notatka: gdy nowszy tekst nie powstał z poprawienia starszego (karta pokazywała wtedy co innego, np. po „Zdecyduję później”), zostają oba.
+const laczRow = (a, b, bylo) => ({ ...a, ...b, ...('notatka' in b && a.notatka && !rowne('notatka', a.notatka, bylo) && !(b.notatka || '').includes(a.notatka) ? { notatka: [a.notatka, b.notatka].filter(Boolean).join('\n') } : {}) });
+function zlacz(it, tylko) {
+  const r = OQ.filter(x => x === it || (x.id === it.id && moj(x) && x.v && x.op === 'update' && (!tylko || x === tylko))).sort((a, b) => Date.parse(a.row.zmieniono) - Date.parse(b.row.zmieniono));
+  if (r.length < 2) return;
+  it.row = r.slice(1).reduce((a, x) => laczRow(a, x.row, x.prev && x.prev.notatka), r[0].row); it.moje = r.flatMap(x => x.moje || [x.row.zmieniono]); OQ = OQ.filter(x => x === it || !r.includes(x));
+}
 function odlozKonflikt(it, w) {   // ktoś zmienił dom: nic nie nadpisujemy, zmiana użytkownika zostaje w telefonie do jego decyzji
-  for (const n of OQ.filter(x => x !== it && x.id === it.id && moj(x) && !x.konflikt)) { Object.assign(it.row, n.row); it.moje.push(...(n.moje || [])); oqUsun(n); }
-  const st = OQ.find(x => x !== it && x.id === it.id && moj(x) && x.konflikt);
-  if (st) { Object.assign(st.row, it.row); st.moje.push(...it.moje); oqUsun(it); it = st; }
+  zlacz(it);
   it.konflikt = { w: wDlaKonf(w), t: Date.now() };
   for (const k of [...PO.keys()]) if (k.startsWith(it.id + '|')) PO.delete(k);   // nic z naszych zapisów na tej wersji nie doszło – także to, co dopisało konfMoja()
   RECENT.delete(it.id); konfPozniej.delete(it.id); oqSave(); $('msg').style.display = 'none';   // „Zapisano…” nie jest już prawdą
@@ -1511,7 +1517,7 @@ async function syncQ() {
   if (zalegle) reload(true);
   if (sent || failed) { refreshCounts(); if (typeof offZapisz === 'function') offZapisz(300); }   // start bez sieci (gdy jest) nie pokaże starego stanu tych domów
 }
-window.addEventListener('online', () => { if (SYNC) SYNC.then(syncQueue); else syncQueue(); });   // próba zaczęta jeszcze bez sieci może się nie udać – powtarzamy od razu
+window.addEventListener('online', () => { (SYNC ? SYNC.then(syncQueue) : syncQueue()).then(konfAuto); });   // próba zaczęta jeszcze bez sieci może się nie udać – powtarzamy od razu
 setInterval(() => { syncQueue().then(konfAuto); }, 30000);
 
 // ---------- „Ten dom zmienił się w bazie” (P1, 21.12.2026) ----------
@@ -1525,27 +1531,49 @@ function kfWart(f, v) {
 const kfLinie = (o, pola) => pola.map(f => `<div><span>${KF_POLE[f]}:</span> ${esc(kfWart(f, o[f]))}</div>`).join('');
 const kfCzas = z => z ? new Date(z).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '';
 const konfPozniej = new Set();   // odłożone w tej sesji – nie wyskakują same (zostaje chip)
-function konfAuto() {
-  if (!$('konf').hidden || !$('pyt').hidden || document.visibilityState !== 'visible' || $('sheet').classList.contains('form') || $('login').style.display === 'flex' || !MIC.stop) return;
-  const it = OQ.find(x => x.konflikt && moj(x) && !konfPozniej.has(x.id)); if (it) konfRysuj(it);
+const konfWolne = () => $('konf').hidden && $('pyt').hidden && document.visibilityState === 'visible' && $('login').style.display !== 'flex';
+async function konfAuto() {
+  for (const it of OQ.filter(x => x.konflikt && moj(x) && !konfPozniej.has(x.id))) {
+    if (konfPokaz.trwa || !konfWolne() || await konfPokaz(it) !== false) return;   // null = brak połączenia, następnych też nie sprawdzimy
+  }
 }
-async function konfOtworz(it) {   // z chipa: najpierw świeży stan z bazy (gdy jest internet)
-  if (!it) return;
-  if (ME && await sesjaKonta() === ME.id) try {
-    const g = await sb.from('pins').select('*').eq('id', it.id).maybeSingle();
-    if (!g.error && OQ.includes(it)) {
-      if (g.data && it.op === 'update' && !Object.keys(roznice(it.row, g.data)).length) { oqUsun(it); oqSave(); msg('Ta zmiana jest już w bazie.'); return; }
-      it.konflikt = { ...it.konflikt, w: wDlaKonf(g.data), t: Date.now() }; oqSave();
-      const p = byId[it.id]; if (p && g.data && !OQ.some(x => x.id === it.id && !x.konflikt)) { Object.assign(p, g.data); render(); }
+// Jedna droga do okna (22.12, B2) i jedna zasada: 1) niewysłane zmiany tego domu są jednym wpisem, 2) porównujemy go ze stanem pobranym
+// z bazy właśnie teraz, 3) „Zapisz moją zmianę” zapisuje dokładnie to, co widać, z warunkiem na pokazaną wersję (konfMoja). Bez
+// internetu okna nie ma – zmiana czeka, a pytanie pojawi się po powrocie sieci. Zwraca true – okno na ekranie, null – brak połączenia.
+async function konfPokaz(it, zPaska) {
+  if (!it) return false;
+  if (zPaska) { konfPozniej.delete(it.id); msg('Sprawdzam, co jest w bazie…', 10000); }
+  if (konfPokaz.trwa) { konfPokaz.znow = !!zPaska || konfPokaz.znow; return false; }
+  const inne = () => OQ.some(x => x !== it && x.id === it.id && moj(x) && !x.konflikt), form = () => !zPaska && ($('sheet').classList.contains('form') || !MIC.stop);
+  konfPokaz.trwa = true;
+  try {
+    if (form()) return false;
+    if (it.konflikt.powod && cur && cur.id === it.id && MIC.stop) notaDyk();   // odmowa bazy dotyczy innej zmiany – pisana notatka idzie osobno
+    await syncQueue();   // co da się wysłać, wysyłamy najpierw
+    let g = null; if (navigator.onLine && ME && await sesjaKonta() === ME.id) try { g = await sb.from('pins').select('*').eq('id', it.id).maybeSingle(); } catch (e) {}
+    if (!g || g.error) { if (zPaska) msg('Brak połączenia – pytanie pokaże się, gdy wróci internet.' + (msg.brak ? '' : ' Zmiana czeka w telefonie.'), 4000); return null; }
+    // stąd do końca bez czekania: to, co pokażemy, nie może się w międzyczasie zmienić
+    if (SYNC || !OQ.includes(it) || !it.konflikt || !konfWolne() || form()) { konfPokaz.znow = true; return false; }   // coś się właśnie wysyła albo zmieniło – od nowa
+    const w = g.data, p = byId[it.id], czysta = cur === p && kartaCzysta();
+    if (!it.konflikt.powod) {
+      zlacz(it);
+      if (cur && cur.id === it.id && notaZmieniona()) {   // tekst z pola notatki należy do tej samej zmiany (jest najnowszy)
+        const n = $('note').value.trim() || null, z = nowyCzas(); it.row = laczRow(it.row, { notatka: n, zmieniono: z }, KARTA.v.notatka); it.moje.push(z);
+        KARTA = { ...KARTA, v: { ...KARTA.v, notatka: n } };   // wyjście z pola już niczego osobno nie zapisuje
+      }
+      oqSave(); if (!msg.brak && cur && cur.id === it.id) szkUsun(it.id);
     }
-  } catch (e) {}
-  if (OQ.includes(it)) konfRysuj(it);
+    if (inne()) return false;
+    if (!it.v && w && it.op === 'update') {   // dawna kolejka, dom był niewidoczny, a teraz jest: dopiero teraz wiadomo, co zmienił użytkownik
+      const o = ocenStary(it, w); if (!o) { delete it.konflikt; oqSave(); syncQueue(); return false; } if (o.ok) { oqUsun(it); oqSave(); return false; }
+    }
+    if (p && w) { Object.assign(p, w); delete p._lite; RECENT.delete(p.id); render(); if (czysta) open(p); }
+    if (w && it.op === 'update' && !Object.keys(roznice(it.row, w)).length) { oqUsun(it); oqSave(); if (cur && cur.id === it.id && kartaCzysta()) open(cur); msg('Ta zmiana jest już w bazie.'); return false; }
+    it.konflikt = { ...it.konflikt, w: wDlaKonf(w), t: Date.now() }; oqSave();
+    $('note').blur(); if (zPaska && !msg.brak) $('msg').style.display = 'none'; konfRysuj(it); return true;   // pod oknem nie da się pisać dalej
+  } finally { konfPokaz.trwa = false; if (konfPokaz.znow) { konfPokaz.znow = false; setTimeout(konfAuto, 0); } }
 }
 function konfRysuj(it) {
-  if (!it.konflikt.powod && cur && cur.id === it.id && notaZmieniona()) {   // notatka pisana, gdy pojawia się okno, należy do tej samej zmiany: widać ją w oknie i wystarcza jedno pytanie
-    const t = $('note').value.trim() || null, z = nowyCzas(); Object.assign(it.row, { notatka: t, zmieniono: z }); it.moje.push(z);
-    KARTA = { ...KARTA, v: { ...KARTA.v, notatka: t } }; oqSave(); if (!msg.brak) szkUsun(it.id); $('note').blur();   // wyjście z pola już niczego osobno nie zapisuje
-  }
   const w = it.konflikt.w, powod = it.konflikt.powod, pola = POLA.filter(f => f in it.row && (it.op === 'update' || it.row[f])), kol = ['status', ...CLIENT, 'powrot', 'notatka', 'pv', 'przypisany', 'ukryta_admin'];
   $('konft').textContent = powod ? 'Baza nie przyjęła Twojej zmiany' : w ? 'Ten dom zmienił się w bazie' : 'Nie widzisz już tego domu w bazie';
   $('konfs').textContent = it.label + '. ' + (powod ? powod + (msg.brak ? ' ' + BRAK : ' Zmiana czeka w telefonie, nic nie przepadło.') : w ? 'Zapisano tu inne dane, zanim wysłała się Twoja zmiana. Nic nie zostało nadpisane – wybierz, co ma zostać.'
@@ -1554,27 +1582,31 @@ function konfRysuj(it) {
   if (w && 'status' in it.row && DEALS.includes(w.status) && it.row.status !== w.status) uw.push(`Twoja zmiana zdejmie status „${STAT[w.status].label}”${clientName(w) ? ' (klient: ' + clientName(w) + ')' : ''}.`);
   if (w && w.notatka && 'notatka' in it.row && !rowne('notatka', w.notatka, it.row.notatka)) uw.push('Notatka z bazy zostanie zastąpiona Twoją.');
   if (w && CLIENT.some(f => w[f] && f in it.row && !rowne(f, w[f], it.row[f]))) uw.push('Dane klienta z bazy zostaną zastąpione Twoimi.');
+  const uz = it.row.notatka && !(w && rowne('notatka', w.notatka, it.row.notatka)) ? `<div class="kfk uw">Uwaga przy „${w && !powod ? 'Zostaw to, co w bazie' : 'Usuń moją zmianę'}”: Twoja notatka zniknie.</div>` : '';
   $('konfd').innerHTML = (w ? `<div class="kfk" data-kf-w><h4>W bazie teraz</h4>${kfLinie(w, kol.filter(f => f === 'status' || (f in w && w[f]) || pola.includes(f)))}<small>${esc([kfCzas(w.zmieniono), w.zmienil ? uname(w.zmienil) : ''].filter(Boolean).join(', '))}</small></div>` : '') +
     `<div class="kfk" data-kf-m><h4>Twoja zmiana</h4>${kfLinie(it.row, kol.filter(f => pola.includes(f)))}<small>${esc(kfCzas(it.row.zmieniono))}</small></div>` +
-    (uw.length ? `<div class="kfk uw">Uwaga przy „Zapisz moją zmianę”: ${uw.map(esc).join(' ')}</div>` : '');
+    (uw.length ? `<div class="kfk uw">Uwaga przy „Zapisz moją zmianę”: ${uw.map(esc).join(' ')}</div>` : '') + uz;
   $('konfbaza').textContent = w && !powod ? 'Zostaw to, co w bazie' : 'Usuń moją zmianę'; $('konfmoja').textContent = w && !powod ? 'Zapisz moją zmianę' : 'Spróbuj wysłać jeszcze raz';
+  const widac = JSON.stringify(it.row), guz = document.querySelectorAll('#konf [data-kf]');
+  // okno potrafi wyskoczyć pod palcem w trakcie pisania – przyciski działają po 0,7 s
+  guz.forEach(b => { b.disabled = true; }); clearTimeout(konfRysuj.h); konfRysuj.h = setTimeout(() => guz.forEach(b => { b.disabled = false; }), 700);
   $('konf').hidden = false;
   $('konf').onclick = e => {
-    const b = e.target.closest('[data-kf]'); if (!b) return; $('konf').hidden = true; const co = b.dataset.kf;   // dotknięcie obok okna nic nie robi
-    if (!OQ.includes(it)) return;
+    const b = e.target.closest('[data-kf]'); if (!b || b.disabled) return; $('konf').hidden = true; const co = b.dataset.kf;   // dotknięcie obok okna nic nie robi
+    if (!OQ.includes(it) || JSON.stringify(it.row) !== widac || (co !== 'pozniej' && !powod && cur && cur.id === it.id && notaZmieniona())) { setTimeout(konfAuto, 0); return; }   // zmiana jest już inna niż na ekranie – pytamy od nowa
     if (co === 'pozniej') { konfPozniej.add(it.id); msg((msg.brak ? '' : 'Zmiana czeka w telefonie. ') + 'Wrócisz do niej z paska „Do wyjaśnienia”.', 3500); }
     else if (co === 'baza') { oqUsun(it); oqSave(); msg(w && !powod ? 'Zostawiono dane z bazy.' : 'Zmiana usunięta.', 2500); }
-    else konfMoja(it);
+    else konfMoja(it, w);
     if (co !== 'moja' && cur && cur.id === it.id && kartaCzysta()) open(cur);   // karta wraca do stanu z bazy
     setTimeout(konfAuto, 400);
   };
 }
-function konfMoja(it) {   // zapis mimo zmiany – ale tylko na stanie, który użytkownik właśnie zobaczył (nowsza zmiana = nowe pytanie)
-  const w = it.konflikt.w, z = nowyCzas(), n = OQ.find(x => x !== it && x.id === it.id && moj(x) && !x.konflikt); let p = byId[it.id];
+function konfMoja(it, w) {   // w – stan pokazany w oknie: zapis tylko na nim (nowsza zmiana w bazie = nowe pytanie)
+  if (OQ.some(x => x !== it && x.id === it.id && moj(x) && !x.konflikt)) { setTimeout(konfAuto, 0); return; }   // doszła zmiana, której okno nie pokazało – pytamy od nowa
+  const z = nowyCzas(); let p = byId[it.id];
   if (!p && it.op === 'insert') { p = { ...it.row }; P.push(p); byId[it.id] = p; }
   delete it.konflikt; delete it.inf; delete it.jwt; it.t = Date.now(); konfPozniej.delete(it.id);
-  if (w && it.op === 'update') { it.baza = dojdz(it.id, w.zmieniono); it.prev = { ...w }; }
-  if (n && n !== wLocie) { Object.assign(it.row, n.row); it.moje.push(...(n.moje || [])); it.baza = n.baza; oqUsun(n); }   // nowsza zmiana tego samego domu, jeszcze niewysłana
+  if (w && it.op === 'update') { it.baza = w.zmieniono ?? null; it.prev = { ...w }; }
   it.row.zmieniono = z; it.moje.push(z); if (it.baza !== undefined) PO.set(poKl(it.id, it.baza), z);
   oqUsun(it); OQ.push(it); oqSave();
   if (p) { Object.assign(p, it.row, { zmienil: ME ? ME.id : p.zmienil }); RECENT.set(it.id, { t: Date.now(), f: { ...it.row, zmienil: p.zmienil } }); render(); if (cur === p && !$('sheet').classList.contains('form')) open(p); }
