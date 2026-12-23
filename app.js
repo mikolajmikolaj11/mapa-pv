@@ -2545,6 +2545,36 @@ async function zebrSprawdz() {
   } catch (e) { ok = false; zebrKiedy = Date.now(); } finally { zebrTrwa = false; }
   if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; if ($('deals').classList.contains('open')) fillDeals(); }
 }
+// Data klienta na liście (23.12, życzenie użytkownika): umowa – wpisana data umowy, reszta – dzień nadania obecnego statusu z historii.
+// „zmieniono” się do tego nie nadaje: przesuwa je każda poprawka notatki albo danych. Zastępuje datę tylko, gdy historii nie ma (brak sieci).
+let KDAT = null, kdatTrwa = false, kdatKiedy = 0;
+const kdatKey = () => 'pv_kdat_' + ME.id;
+function kdatMapa() {
+  if (!KDAT || KDAT.u !== ME.id) { let m = null; try { m = JSON.parse(localStorage.getItem(kdatKey()) || 'null'); } catch (e) {} KDAT = { u: ME.id, m: m || {} }; }
+  return KDAT.m;
+}
+const kdatWpis = p => { const w = kdatMapa()[p.id]; return w && w[0] === p.zmieniono ? w : null; };
+const klCzas = p => new Date((kdatWpis(p) || [])[1] || p.zmieniono);
+const klDzien = p => (p.status === 'umowa' && DATAU && p.data_umowy) || ymd(klCzas(p));
+const klNajnowsze = (a, b) => klDzien(b).localeCompare(klDzien(a)) || klCzas(b) - klCzas(a);
+async function kdatSprawdz() {
+  if (!ME || kdatTrwa || !navigator.onLine || Date.now() - kdatKiedy < 15000) return;
+  const l = P.filter(p => (DEALS.includes(p.status) || p.status === 'bzk') && !kdatWpis(p)).map(p => [p.id, p.zmieniono, p.status]); if (!l.length) return;
+  kdatTrwa = true; const u = ME.id, m = kdatMapa(); let ok = true;
+  try {
+    for (let i = 0; i < l.length; i += 50) {
+      const cz = l.slice(i, i + 50);
+      const { data, error } = await sb.from('historia').select('pin_id,czas,status_po').eq('rodzaj', 'status')
+        .in('pin_id', cz.map(x => x[0])).order('czas', { ascending: false }).limit(1000);
+      if (error) throw error; if (!ME || ME.id !== u) return;
+      const ost = {}; for (const r of data || []) if (!(r.pin_id in ost)) ost[r.pin_id] = r;
+      for (const [id, z, s] of cz) m[id] = [z, ost[id] && ost[id].status_po === s ? ost[id].czas : null];
+    }
+    const jest = new Set(P.map(p => p.id)); for (const id in m) if (!jest.has(id)) delete m[id];
+    try { localStorage.setItem(kdatKey(), JSON.stringify(m)); } catch (e) {}
+  } catch (e) { ok = false; kdatKiedy = Date.now(); } finally { kdatTrwa = false; }
+  if (ok && $('deals').classList.contains('open') && dealTab !== 'zespol') fillDeals();
+}
 const mojKlient = p => !!ME && (mojWprost(p) || zebrStan(p) === true);
 const zebral = p => !szefRola() && ME && autor(p) !== ME.id && zebrStan(p) === true ? ME.id : autor(p);   // do napisu „Zebrał(a)”
 const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
@@ -2621,12 +2651,12 @@ function fillDeals() {
   const tabs = Object.keys(DEAL_LBL);
   $('dealtabs').style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
   $('dealtabs').innerHTML = tabs.map(k => `<button data-k="${k}" class="${k === dealTab ? 'on' : ''}">${DEAL_LBL[k]} <b>${dealLista(k).length}</b></button>`).join('');
+  kdatSprawdz();
   let list = dealLista(dealTab);
   if (q) list = list.filter(p => [clientName(p), pelnyAdres(p), title(p), p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
   list.sort(dealTab === 'spotkanie'
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
-    : dealTab === 'umowa' ? (a, b) => umDnia(b).localeCompare(umDnia(a)) || String(b.zmieniono).localeCompare(String(a.zmieniono))
-    : (a, b) => String(b.zmieniono).localeCompare(String(a.zmieniono)));
+    : klNajnowsze);
   // handlowiec: licznik na mapie obejmuje też klientów kolegów – lista mówi, skąd różnica
   const obcy = szefRola() || dealTab === 'bzk' ? [] : P.filter(p => (dealTab === 'wszyscy' ? maKlienta(p) : p.status === dealTab) && !mojKlient(p));
   const nspr = obcy.filter(p => zebrStan(p) === undefined).length, inni = obcy.length - nspr;
@@ -2638,7 +2668,7 @@ function fillDeals() {
     const um = p.status === 'umowa';
     const info = [dealTab === 'wszyscy' ? STAT[p.status].label : '', um && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', p.status === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon ? 'Tel. ' + p.klient_telefon : '', p.notatka || ''].filter(Boolean);
     return `<li class="deal" data-id="${esc(p.id)}">` +
-      `<div class="d1"><span class="dot" style="background:${STAT[p.status].color}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((um ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
+      `<div class="d1"><span class="dot" style="background:${STAT[p.status].color}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc(new Date(klDzien(p) + 'T12:00:00').toLocaleDateString('pl-PL'))}</small></div>` +
       `<div class="d2">${esc(title(p))}${p.gmina ? ', gm. ' + esc(p.gmina) : ''}</div>` +
       (info.length ? `<div class="d3">${info.map(esc).join('<br>')}</div>` : '') +
       `<div class="d4"><small>${zebral(p) ? 'Zebrał(a): ' + esc(uname(zebral(p))) : ''}${p.przypisany && p.przypisany !== zebral(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
