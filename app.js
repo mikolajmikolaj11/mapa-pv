@@ -718,7 +718,8 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 // Błąd pobrania (np. brak internetu) NIGDY nie ukrywa domów – filtr wtedy nie działa i mówi to wskaźnik na górze.
 // o – napisy przełączników, ko – krótko (wskaźnik na górze, trasa), kz – przedrostek, gdy wybrano kilka klas, h – podpowiedź.
 const CECHY = [
-  { k: 'rok', i: 0, t: 'Instalacja', o: ['przed 04.2022', 'po 04.2022'], ko: ['przed 04.2022', 'po 04.2022'] },
+  { k: 'rok', i: 0, t: 'Zasady rozliczania (prawdopodobnie)', o: ['stare', 'nowe'], ko: ['prawdop. stare zasady', 'prawdop. nowe zasady'],
+    h: 'Wg zdjęć lotniczych: stare – panele było już widać wiosną 2022 lub wcześniej, nowe – jeszcze ich nie było. Umowę potwierdź u klienta. Dane: świętokrzyskie i większość mazowieckiego.' },
   { k: 'panele', i: 1, t: 'Wielkość instalacji', o: ['mała (≤10 pan.)', 'duża (>10 pan.)'], ko: ['mała inst.', 'duża inst.'] },
   { k: 'dom', i: 2, t: 'Dom (obrys budynku)', o: ['mały (≤120 m²)', 'duży (>120 m²)'], ko: ['mały dom', 'duży dom'] },
   { k: 'droga', i: 3, t: 'Przy głównej drodze (do 50 m)', o: ['tak', 'nie'], ko: ['przy drodze', 'z dala od drogi'] },
