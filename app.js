@@ -630,7 +630,7 @@ function renderStats() {
   const spor = OQ.filter(x => x.konflikt && moj(x)).length;
   if (spor) h += `<button class="chip wait" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
-  if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
+  if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<span><b>${esc(cechyOpis())}</b>${bezOpis()}</span>`}</button>`;
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
@@ -719,7 +719,7 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 // o – napisy przełączników, ko – krótko (wskaźnik na górze, trasa), kz – przedrostek, gdy wybrano kilka klas, h – podpowiedź.
 const CECHY = [
   { k: 'rok', i: 0, t: 'Zasady rozliczania (prawdopodobnie)', o: ['stare', 'nowe'], ko: ['prawdop. stare zasady', 'prawdop. nowe zasady'],
-    h: 'Wg zdjęć lotniczych: stare – panele było już widać wiosną 2022 lub wcześniej, nowe – jeszcze ich nie było. Umowę potwierdź u klienta. Dane: świętokrzyskie i większość mazowieckiego.' },
+    h: 'Ocena ze zdjęć, nie z umowy. Stare: panele widać już wiosną 2022. Nowe: wtedy ich nie było. Są wyjątki, więc zapytaj klienta o umowę. Dane tylko: świętokrzyskie i 25 powiatów mazowieckiego.' },
   { k: 'panele', i: 1, t: 'Wielkość instalacji', o: ['mała (≤10 pan.)', 'duża (>10 pan.)'], ko: ['mała inst.', 'duża inst.'] },
   { k: 'dom', i: 2, t: 'Dom (obrys budynku)', o: ['mały (≤120 m²)', 'duży (>120 m²)'], ko: ['mały dom', 'duży dom'] },
   { k: 'droga', i: 3, t: 'Przy głównej drodze (do 50 m)', o: ['tak', 'nie'], ko: ['przy drodze', 'z dala od drogi'] },
@@ -757,6 +757,9 @@ function cechyOk(p) {   // true – dom przechodzi filtr cech
   return true;
 }
 const bezDanych = p => { const d = CD.get(p.id); return CASK.has(p.id) && cechyAkt().some(f => !(d && d[f.i])); };
+// Domy bez danych wśród włączonych statusów: ukryte, a przy „Pokazuj też domy bez danych” – te, które widać na mapie.
+const bezIle = () => cechyAkt().length ? P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && bezDanych(p) && cechyOk(p) === CF.bez).length : 0;
+const bezOpis = () => { const n = bezIle(); return n ? `<small>${CF.bez ? `+ bez danych: ${n}` : `bez danych: ${n} ukryte`}</small>` : ''; };   // wskaźnik na mapie
 // Paczki po 1000 id: baza oddaje najwyżej 1000 wierszy na zapytanie (większa paczka zostałaby po cichu ucięta i domy
 // wyglądałyby na „bez danych” – pomiar 13.12: 2000 id → 1000 wierszy). Do 4 paczek naraz; treść w POST.
 async function fetchCechy(ids) {   // ids – domy, o które jeszcze nie pytaliśmy
@@ -799,14 +802,14 @@ function renderCechy() {
   const act = cechyAkt(); g.classList.toggle('on', !!act.length);
   $('cechysum').textContent = act.length ? `działa: ${act.length}` : 'wyłączone';
   const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on);
-  const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = act.length ? vis.filter(bezDanych).length : 0;
+  const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = bezIle();
   const sw = (f, j) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${j}" ${CF[f.k][j] ? 'checked' : ''}>${f.o[j]}</label>`;
   $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${f.o.map((_, j) => sw(f, j)).join('')}</div>` +
     (f.h ? `<div class="cf-info">${f.h}</div>` : '')).join('') +
     (act.length ? `<label class="tog"><input type="checkbox" class="sw" data-cf="bez" ${CF.bez ? 'checked' : ''}>Pokazuj też domy bez danych</label>` +
       (CERR ? `<div class="cf-info err">Nie udało się pobrać cech (${esc(CERR)}). Filtr nie działa – widać wszystkie domy.</div>`
         : CBUSY ? '<div class="cf-info">Wczytuję cechy domów…</div>'
-        : `<div class="cf-info">Ukryte przez cechy: <b>${ukr}</b>${bez ? `, w tym bez danych: <b>${bez}</b>${CF.bez ? ' (pokazane)' : ''}` : ''}${viewMode() ? ' (we wczytanym obszarze)' : ''}.</div>`) +
+        : `<div class="cf-info">Ukryte przez cechy: <b>${ukr}</b>${bez ? `${CF.bez ? '. Pokazane bez danych' : ', w tym bez danych'}: <b>${bez}</b>` : ''}${viewMode() ? ' (we wczytanym obszarze)' : ''}.</div>`) +
       '<button class="cf-off" data-cf-off>Wyłącz filtry cech</button>'
       : '<div class="cf-info">Włącz przełącznik, żeby zostawić na mapie tylko takie domy. Wszystkie wyłączone (albo wszystkie włączone) – wszystkie domy.</div>');
 }
