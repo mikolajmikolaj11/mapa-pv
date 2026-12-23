@@ -597,7 +597,7 @@ async function reload(quiet, opts) {
 let lastCnt = () => 0;
 function renderStats() {
   const C = lastCnt, todo = isAdmin() ? C('nowe_p') + C('nowe_m') : C('nowe');
-  const chip = (k, label, n) => `<span class="chip"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></span>`;
+  const chip = (k, label, n) => `<button class="chip" data-licz="${k}"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></button>`;   // dotknięcie = lista (ux 23.12)
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
   if (msg.brak) h += `<button class="chip wait" id="qchip">${ic('refresh')}Nie zamykaj aplikacji – niezapisane zmiany <b>${OQ.filter(moj).length}</b></button>`;
@@ -606,6 +606,7 @@ function renderStats() {
   if (spor) h += `<button class="chip wait" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<b>${esc(cechyOpis())}</b>`}</button>`;
+  const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
@@ -615,6 +616,9 @@ $('stats').addEventListener('click', e => {
   if (e.target.closest('#qchip')) { msg(oqCzeka() + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('#kchip')) konfPokaz(OQ.find(x => x.konflikt && moj(x)), true);
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
+  if (e.target.closest('#dzischip')) { grafPow = grafPast = false; if (szefRola()) WHO = 'u:' + ME.id; openGrafik(); }
+  const lb = e.target.closest('[data-licz]');
+  if (lb) { const k = lb.dataset.licz; if (DEALS.includes(k)) { WHO = ''; openDeals(k); } else openList(k); }
   if (e.target.closest('#powchip')) { grafPow = true; openGrafik(); }
   if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
@@ -652,7 +656,8 @@ $('filters').addEventListener('change', e => {
   try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
   render(); fetchMissing();
 });
-$('menubtn').onclick = $('menubtn2').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
+$('panelclose').onclick = () => $('panel').classList.remove('open');
+$('menubtn').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -2048,17 +2053,22 @@ function startGps(center) {
 $('me').onclick = () => startGps(true);
 
 // ---------- Lista najbliższych ----------
+let LISTK = null;   // lista z licznika na górze: tylko ta kategoria; null = najbliższe według filtrów
+const LISTN = { nowe: ['nowe', 'nowe_p', 'nowe_m'], nowe_p: ['nowe', 'nowe_p', 'nowe_m'] };
+function openList(k) { closeSheets(); LISTK = k || null; fillList(); $('list').classList.add('open'); $('ul').scrollTop = 0; }
 function fillList() {
   const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
   const naj = widziPot() && localStorage.getItem('pv_najpierw') !== '0';   // „Najpierw najlepsze”: domy wskazane przez właściciela na górze listy
-  $('listnaj').hidden = !widziPot(); $('listnajsw').checked = naj;
-  const ws = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
+  const lk = LISTK && (LISTN[LISTK] || [LISTK]);
+  $('listtit').textContent = !LISTK ? 'Najbliższe domy' : LISTN[LISTK] ? 'Do odwiedzenia' : STAT[LISTK].label;
+  $('listnaj').hidden = !widziPot() || !!LISTK; $('listnajsw').checked = naj;
+  const ws = P.filter(p => (lk ? lk.includes(cat(p)) : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
   const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
-  $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + ', według filtrów';
+  $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + (LISTK ? ', najbliższe na górze' : ', według filtrów');
   $('ul').innerHTML = vis.map(([d, p]) =>
     `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}${pieszo(p) ? 'Idź' : 'Jedź'}</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
 }
-$('listbtn').onclick = () => { fillList(); $('list').classList.add('open'); close(); $('panel').classList.remove('open'); };
+$('listbtn').onclick = () => openList();
 $('listclose').onclick = () => $('list').classList.remove('open');
 $('ul').addEventListener('click', e => {
   if (e.target.closest('a')) return; const li = e.target.closest('li[data-id]'); if (!li) return;

@@ -36,6 +36,10 @@
   .stats{pointer-events:auto;flex:1;min-width:0;display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;border-radius:999px;padding:5px}
   .stats::-webkit-scrollbar{display:none}
   .chip{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:7px 11px 7px 9px;border-radius:999px;font-size:14px;font-weight:600;color:var(--mut)}
+  button.chip{border:0;background:transparent;cursor:pointer;min-height:42px}
+  button.chip:active{background:#e2e7ee}
+  .chip.dzis{background:#7c3aed;color:#fff}.chip.dzis b{color:#fff}
+  .panel .who{padding-right:56px}
   .chip b{color:var(--ink);font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
   .round{pointer-events:auto;width:50px;height:50px;border-radius:50%;border:0;display:grid;place-items:center;flex:none}
   .round .ic{width:22px;height:22px}
@@ -541,7 +545,7 @@
   #qundo .odmb button.on{background:#fff;color:var(--ink)}
   #qundo [data-cof]{animation:qon .7s}@keyframes qon{0%,60%{opacity:.35}}
   /* przy otwartej karcie: u góry, nad kartą, z wolnym miejscem na menu i krzyżyk po prawej */
-  #qundo.gora{bottom:auto;left:10px;right:68px;transform:none;width:auto;max-width:none;flex-wrap:nowrap;gap:8px;padding:2px 2px 2px 12px;border-radius:14px;font-size:12.5px;line-height:1.2}
+  #qundo.gora{bottom:auto;left:10px;right:10px;transform:none;width:auto;max-width:none;flex-wrap:nowrap;gap:8px;padding:2px 2px 2px 12px;border-radius:14px;font-size:12.5px;line-height:1.2}
   #qundo.gora span{min-width:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}#qundo.gora [data-cof]{padding:8px 14px;font-size:14px;border-radius:12px}
   #qundo.gora .odmb{display:none}
   /* powód odmowy (C7) i pytanie przed skasowaniem umowy/leada/spotkania (C1) */
@@ -678,10 +682,10 @@
 
 <div class="bar">
   <div class="stats glass" id="stats"><span class="chip">Ładowanie…</span></div>
-  <button class="round glass" id="menubtn" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
 </div>
 
 <div class="panel glass" id="panel">
+  <button class="x" id="panelclose" aria-label="Zamknij menu"><svg class="ic"><use href="#i-close"/></svg></button>
   <div class="who" id="who"></div>
   <div class="trk" id="trackinfo" hidden></div>
   <div class="grp mtop">
@@ -715,7 +719,7 @@
   <button id="addbtn" title="Dodaj pominięty dom" aria-label="Dodaj pominięty dom"><svg class="ic"><use href="#i-plus"/></svg></button>
   <button id="listbtn" title="Najbliższe domy" aria-label="Najbliższe domy"><svg class="ic"><use href="#i-list"/></svg></button>
   <button id="me" title="Moja pozycja" aria-label="Moja pozycja"><svg class="ic"><use href="#i-locate"/></svg></button>
-  <button id="menubtn2" title="Menu" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+  <button id="menubtn" title="Menu" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
 </div>
 <div id="addhint">Stuknij w mapę, gdzie stoi dom z PV</div>
 <button id="tbar" class="glass" hidden></button>
@@ -850,7 +854,7 @@
 
 <div id="list" class="sheet">
   <div class="grab"></div>
-  <header><b>Najbliższe domy</b><small id="listsub"></small><button class="x" id="listclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
+  <header><b id="listtit">Najbliższe domy</b><small id="listsub"></small><button class="x" id="listclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
   <label class="tog" id="listnaj" hidden><input type="checkbox" class="sw" id="listnajsw"><span>Najpierw najlepsze domy</span></label>
   <ul id="ul"></ul>
 </div>
