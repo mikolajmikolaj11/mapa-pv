@@ -372,6 +372,23 @@ async function wykryjPowrot() {
     localStorage.setItem('pv_powrot', POWROT ? '1' : '0');
   } catch (e) {}
 }
+// ---------- Data umowy (23.12.2026) ----------
+// Kolumna pins.data_umowy (sql/32, sam dzień RRRR-MM-DD): kiedy umowę podpisano, a nie kiedy wpisano ją do aplikacji.
+// Bez kolumny (baza przed zmianą schematu) pole i dopiski są ukryte, zapis nie wysyła pola, daty liczą się jak dawniej.
+let DATAU = localStorage.getItem('pv_dataum') === '1';
+async function wykryjDateUmowy() {
+  try {
+    const r = await sb.from('pins').select('id,data_umowy').limit(1);
+    if (!r.error) DATAU = true;
+    else if (r.error.code === '42703' || /data_umowy/.test(r.error.message || '')) DATAU = false;
+    else return;
+    localStorage.setItem('pv_dataum', DATAU ? '1' : '0');
+  } catch (e) {}
+}
+const umDnia = p => (DATAU && p.data_umowy) || ymd(new Date(p.zmieniono));   // dzień umowy; bez wpisanej daty – ostatnia zmiana
+const umBezDaty = p => DATAU && p.status === 'umowa' && !p.data_umowy;
+const fmtDzien = d => new Date(d + 'T12:00:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
+const dniTemu = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
 async function loadTeam() {
   const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select('id,user_id,nazwa,poly,teryt').order('id')]);
   if (u.error) throw u.error; if (t.error) throw t.error;
@@ -1120,9 +1137,10 @@ const FORM = {
   lead:      [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['notatka', 'Notatka', 0, 'area']],
   spotkanie: [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 1, 'tel'], ['termin', 'Termin spotkania', 1, 'datetime-local'], ['notatka', 'Notatka', 0, 'area']],
   bzk:       [['klient_imie', 'Imię', 0], ['klient_nazwisko', 'Nazwisko', 0], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka: BZK czy BIK, szczegóły', 1, 'area']],   // dane osoby – niewymagane (17.12 wieczór)
-  umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
+  umowa:     [['klient_imie', 'Imię', 1], ['klient_nazwisko', 'Nazwisko', 1], ['produkt', 'Sprzedany produkt', 1, 'produkt'], ['data_umowy', 'Data umowy', 1, 'date'], ['klient_telefon', 'Telefon', 0, 'tel'], ['notatka', 'Notatka', 0, 'area']]
 };
-const CLIENT = ['klient_imie', 'klient_nazwisko', 'klient_telefon', 'produkt', 'termin'];
+const formPola = k => FORM[k].filter(([f]) => f !== 'data_umowy' || DATAU);
+const CLIENT = ['klient_imie', 'klient_nazwisko', 'klient_telefon', 'produkt', 'termin', 'data_umowy'];
 const digits = t => String(t || '').replace(/\D/g, '');
 const clientName = p => [p.klient_imie, p.klient_nazwisko].filter(Boolean).join(' ');
 const fmtWhen = t => t ? new Date(t).toLocaleString('pl-PL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
@@ -1163,15 +1181,17 @@ function produktZbierz() {   // [wartość do zapisu, błąd]
 }
 function fieldError(k, v, req) {
   const t = String(v || '').trim();
-  if (req && !t) return k === 'notatka' ? 'Wpisz notatkę' : k === 'produkt' ? 'Wpisz sprzedany produkt' : k === 'termin' ? 'Wybierz dzień i godzinę spotkania' : 'To pole jest wymagane';
+  if (req && !t) return k === 'notatka' ? 'Wpisz notatkę' : k === 'produkt' ? 'Wpisz sprzedany produkt' : k === 'termin' ? 'Wybierz dzień i godzinę spotkania' : k === 'data_umowy' ? 'Wybierz dzień podpisania umowy' : 'To pole jest wymagane';
   if (k === 'klient_telefon' && t && digits(t).length < 9) return 'Numer telefonu musi mieć co najmniej 9 cyfr';
+  if (k === 'data_umowy' && t && t > dniTemu(0)) return 'Data umowy nie może być z przyszłości';
+  if (k === 'data_umowy' && t && t < '2020-01-01') return 'Sprawdź rok w dacie umowy';
   return '';
 }
 function renderKlient(p) {
   const box = $('klient'), name = clientName(p);
   if (!name && !p.klient_telefon && !p.produkt) { box.className = 'klient'; box.innerHTML = ''; return; }
   const k = DEALS.includes(p.status) || p.status === 'bzk' ? p.status : null, col = k ? STAT[k].color : '#6b7280';   // bzk: dane osoby + „Edytuj dane”
-  const det = [k === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', k === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon || ''].filter(Boolean);
+  const det = [k === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', k === 'umowa' && DATAU && !p._lite ? 'Data umowy: ' + (p.data_umowy ? fmtDzien(p.data_umowy) : 'do sprawdzenia') : '', k === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon || ''].filter(Boolean);
   box.className = 'klient on'; box.style.setProperty('--c', col);
   box.innerHTML = `<div class="kn">${ic(k ? STAT[k].icon : 'user')}${esc(name || 'Klient')}</div>` +
     (det.length ? `<div class="kd">${det.map(esc).join('<br>')}</div>` : '') +
@@ -1216,9 +1236,10 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
   const p = cur, st = STAT[k];
   wid = stanPo(p, wid || stanKarty(p)); const w = { ...p, ...wid.v, ...notaPole(p) };   // z tekstem z pola notatki, którego nikt jeszcze nie zapisał
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
-    FORM[k].map(([f, label, req, type]) => {
-      const v = f === 'termin' ? toLocalInput(w[f]) : (w[f] || '');
-      const inp = type === 'produkt' ? produktPola(v) : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
+    formPola(k).map(([f, label, req, type]) => {
+      // nowa umowa – dziś; umowa sprzed tego pola – puste, żeby nikt nie zatwierdził przypadkiem złej daty
+      const v = f === 'termin' ? toLocalInput(w[f]) : f === 'data_umowy' && w.status !== 'umowa' ? dniTemu(0) : (w[f] || '');
+      const inp = type === 'produkt' ? produktPola(v) : type === 'date' ? `<div class="dum"><input name="${f}" id="f_${f}" type="date" min="2020-01-01" max="${dniTemu(0)}" value="${esc(v)}"><button type="button" data-du="0">Dziś</button><button type="button" data-du="1">Wczoraj</button></div>` : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}>`;
       return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
@@ -1226,7 +1247,7 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
     (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
   openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
-  const first = FORM[k].find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
+  const first = formPola(k).find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
 function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
@@ -1234,6 +1255,7 @@ $('formview').addEventListener('click', e => {
   if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
     document.querySelector('.pmoc').hidden = false; $('f_prod_opis').hidden = r !== 'inne'; $('f_prod_j').textContent = PRF[r][1];
     $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); return; }
+  const du = e.target.closest('[data-du]'); if (du) { $('f_data_umowy').value = dniTemu(+du.dataset.du); return; }
   const a = e.target.closest('[data-a]'); if (!a) return;
   if (a.dataset.a === 'cancel') closeForm();
   if (a.dataset.a === 'clear') { const k = $('formview').dataset.k; closeForm(); setStatus(k, true); }
@@ -1241,7 +1263,7 @@ $('formview').addEventListener('click', e => {
 $('formview').addEventListener('submit', async e => {
   e.preventDefault(); if (!cur) return; const k = $('formview').dataset.k, p = cur, patch = { status: k };
   let bad = null;
-  for (const [f, , req] of FORM[k]) {
+  for (const [f, , req] of formPola(k)) {
     const el = $('f_' + f), pz = f === 'produkt' ? produktZbierz() : null; if (pz) el.value = pz[0];
     const err = pz ? pz[1] : fieldError(f, el.value, req), box = el.closest('.fld');
     box.classList.toggle('bad', !!err); box.querySelector('.fe').textContent = err; if (err && !bad) bad = el;
@@ -1591,11 +1613,11 @@ setInterval(() => { syncQueue().then(konfAuto); }, 30000);
 
 // ---------- „Ten dom zmienił się w bazie” (P1, 21.12.2026) ----------
 // Użytkownik widzi, co jest w bazie i co chciał zapisać, i wybiera. Do wyboru zmiana leży w telefonie (chip „Do wyjaśnienia”).
-const KF_POLE = { status: 'Status', klient_imie: 'Imię', klient_nazwisko: 'Nazwisko', klient_telefon: 'Telefon', produkt: 'Produkt', termin: 'Termin', powrot: 'Wróć o', notatka: 'Notatka', pv: 'PV', przypisany: 'Przekazany', ukryta_admin: 'Usunięty tylko u Ciebie' };
+const KF_POLE = { status: 'Status', klient_imie: 'Imię', klient_nazwisko: 'Nazwisko', klient_telefon: 'Telefon', produkt: 'Produkt', termin: 'Termin', data_umowy: 'Data umowy', powrot: 'Wróć o', notatka: 'Notatka', pv: 'PV', przypisany: 'Przekazany', ukryta_admin: 'Usunięty tylko u Ciebie' };
 function kfWart(f, v) {
   if (f === 'ukryta_admin') return v ? 'tak' : 'nie'; if (!v) return f === 'status' ? 'bez statusu' : '(puste)';
   if (f === 'status') return STAT[v] ? STAT[v].label : v; if (f === 'pv') return PV_LBL[v] || v; if (f === 'przypisany') return uname(v);
-  return f === 'termin' || f === 'powrot' ? kfCzas(v) : v;
+  return f === 'termin' || f === 'powrot' ? kfCzas(v) : f === 'data_umowy' ? fmtDzien(v) : v;
 }
 const kfLinie = (o, pola) => pola.map(f => `<div><span>${KF_POLE[f]}:</span> ${esc(kfWart(f, o[f]))}</div>`).join('');
 const kfCzas = z => z ? new Date(z).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -2500,13 +2522,14 @@ function fillDeals() {
   if (q) list = list.filter(p => [clientName(p), title(p), p.gmina, p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
   list.sort(dealTab === 'spotkanie'
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
+    : dealTab === 'umowa' ? (a, b) => umDnia(b).localeCompare(umDnia(a)) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : (a, b) => String(b.zmieniono).localeCompare(String(a.zmieniono)));
   $('dealssub').textContent = STAT[dealTab].label + (dealTab === 'spotkanie' ? ': najbliższe terminy na górze' : ': najnowsze na górze');
   const c = STAT[dealTab].color;
   $('dealsul').innerHTML = list.map(p => {
-    const info = [dealTab === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', dealTab === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.notatka || ''].filter(Boolean);
+    const info = [dealTab === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', dealTab === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.notatka || ''].filter(Boolean);
     return `<li class="deal" data-id="${esc(p.id)}">` +
-      `<div class="d1"><span class="dot" style="background:${c}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc(new Date(p.zmieniono).toLocaleDateString('pl-PL'))}</small></div>` +
+      `<div class="d1"><span class="dot" style="background:${c}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((dealTab === 'umowa' ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
       `<div class="d2">${esc(title(p))}${p.gmina ? ', gm. ' + esc(p.gmina) : ''}</div>` +
       (info.length ? `<div class="d3">${info.map(esc).join('<br>')}</div>` : '') +
       `<div class="d4"><small>${autor(p) ? 'Zebrał(a): ' + esc(uname(autor(p))) : ''}${p.przypisany && p.przypisany !== autor(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
@@ -2529,9 +2552,9 @@ $('dealscsv').onclick = () => {
   if (!rows.length) { msg('Nie ma czego eksportować przy obecnym filtrze.'); return; }
   const dt = t => { if (!t) return ''; const d = new Date(t); const z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}:${z(d.getMinutes())}`; };
   const mgr = id => { const u = USERS[id]; return u && u.rola === 'handlowiec' && u.manager_id ? fullName(USERS[u.manager_id]) : u && u.rola === 'manager' ? fullName(u) : ''; };
-  const head = ['Status', 'Ostatnia zmiana', 'Imię', 'Nazwisko', 'Telefon', 'Produkt', 'Termin spotkania', 'Notatka', 'Adres', 'Kod pocztowy', 'Miejscowość', 'Gmina', 'Powiat',
+  const head = ['Status', 'Ostatnia zmiana', 'Imię', 'Nazwisko', 'Telefon', 'Produkt', 'Data umowy', 'Termin spotkania', 'Notatka', 'Adres', 'Kod pocztowy', 'Miejscowość', 'Gmina', 'Powiat',
     'Zebrał(a)', 'Prowadzi', 'Menedżer', 'Szerokość', 'Długość', 'Mapa'];
-  const data = rows.map(p => [STAT[p.status].label, dt(p.zmieniono), p.klient_imie, p.klient_nazwisko, p.klient_telefon, p.produkt, dt(p.termin), p.notatka,
+  const data = rows.map(p => [STAT[p.status].label, dt(p.zmieniono), p.klient_imie, p.klient_nazwisko, p.klient_telefon, p.produkt, p.status === 'umowa' ? p.data_umowy || '' : '', dt(p.termin), p.notatka,
     p.adres, kodP(p), p.miejscowosc, p.gmina, p.obszar, uname(autor(p)), p.przypisany ? uname(p.przypisany) : uname(autor(p)), mgr(owner(p)), p.lat, p.lon,
     `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`]);
   const cell = v => { const t = String(v ?? '').replace(/\r?\n/g, ' '); return /[";]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -2548,7 +2571,7 @@ $('dealscsv').onclick = () => {
 // więc ponowne wysłanie nie tworzy duplikatu). Pamięć podręczna kasowana przy wylogowaniu; kolejka zostaje (niewysłane umowy).
 const PROD = { pv: 'Instalacja PV', magazyn: 'Magazyn energii', pv_me: 'Instalacja PV + magazyn', pompa: 'Pompa ciepła', inne: 'Inne', brak: 'Bez wpisanego produktu' };
 // Od 17.12 (życzenie użytkownika): umowy liczą się SAME z domów oznaczonych statusem „Umowa” przez to konto (pins.autor_statusu),
-// data i godzina z historii (chwila nadania statusu), produkt z pola „Sprzedany produkt” (tekst – rozpoznawany po słowach).
+// dzień z pola „Data umowy” (pins.data_umowy, 23.12), a bez niego data i godzina z historii (chwila nadania statusu), produkt z pola „Sprzedany produkt” (tekst – rozpoznawany po słowach).
 // Ręczne dopisywanie umów (tabela moje_umowy) i „skuteczność” były wyłączone flagami od 17.12 – kod usunięty 21.12 (historia w git).
 function produktKlasa(t) {
   const s = ' ' + String(t || '').toLowerCase().replace(/[^a-ząćęłńóśźż0-9.]+/g, ' ') + ' ';
@@ -2652,7 +2675,8 @@ function mojeAuto() {   // moje umowy z mapy: domy ze statusem „Umowa”, któ
   return P.filter(p => p.status === 'umowa' && autor(p) === ME.id).map(p => {
     const t = MOJE.hist[p.id] || p.zmieniono, d = new Date(t);
     const q = produktParse(p.produkt);
-    return { id: 'pin:' + p.id, pin: p.id, data: ymd(d), czas: t, produkt: q.r, kwp: q.kwp, kwh: q.kwh, opis: p.produkt || '',
+    const du = DATAU && p.data_umowy;
+    return { id: 'pin:' + p.id, pin: p.id, data: du || ymd(d), wpisana: !!du, czas: t, produkt: q.r, kwp: q.kwp, kwh: q.kwh, opis: p.produkt || '',
       adres: [clientName(p), title(p)].filter(Boolean).join(', '), wartosc: null, auto: 1 };
   });
 }
@@ -2694,8 +2718,8 @@ function fillMoje(info) {
   h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
     const dd = new Date(u.data + 'T12:00:00'), g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
-    return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}<br>${g}</div>` +
-      `<div class="c">${PROD[u.produkt]}<small>${esc([u.opis, u.adres].filter(Boolean).join(' · '))}</small></div><div class="v">${ic('next')}</div></div>`; }).join('')
+    return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}${u.wpisana ? '' : '<br>' + g}</div>` +
+      `<div class="c">${PROD[u.produkt]}<small>${esc([u.opis, u.adres].filter(Boolean).join(' · '))}</small>${DATAU && !u.wpisana ? '<small class="dspr">data do sprawdzenia</small>' : ''}</div><div class="v">${ic('next')}</div></div>`; }).join('')
     : '<div class="mempty">Brak umów w tym miesiącu. Umowa policzy się sama, gdy oznaczysz dom statusem „Umowa”.</div>') + '</div>';
   $('mojebody').innerHTML = h;
 }
@@ -3861,7 +3885,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot()]); }
+  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji

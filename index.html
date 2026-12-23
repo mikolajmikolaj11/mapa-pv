@@ -178,6 +178,11 @@
   .fld.bad .fe{display:block}
   .seg3{grid-template-columns:1fr 1fr 1fr;margin-bottom:8px}
   .pmoc #f_prod_opis{margin-bottom:8px}
+  .dum{display:flex;flex-wrap:wrap;gap:8px}
+  .fld .dum input{flex:1 1 150px;width:auto;min-width:0;min-height:48px;-webkit-appearance:none;appearance:none}
+  .dum button{flex:1 0 76px;min-height:48px;border:1.5px solid var(--line);border-radius:14px;background:var(--mist);font-size:14px;font-weight:700;padding:0 10px}
+  @media (max-width:359px){.fld .dum input{flex-basis:100%}}
+  .mrow .c small.dspr{color:#b45309;font-weight:700}
   .pmw{position:relative}
   .pmw span{position:absolute;right:14px;top:50%;transform:translateY(-50%);font-weight:700;color:var(--mut);pointer-events:none}
   .fld.bad .pmw input,.fld.bad .seg3{border-color:#dc2626;background:#fef2f2}
