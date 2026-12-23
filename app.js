@@ -660,9 +660,9 @@ $('panelclose').onclick = () => $('panel').classList.remove('open');
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-wroc]'); if (!b) return;
   b.closest('.sheet').querySelector('.x').click();
-  if (b.dataset.wroc === 'zespol') $('teambtn').click(); else { $('qundo').hidden = true; $('panel').classList.add('open'); }
+  if (b.dataset.wroc === 'zespol') $('teambtn').click(); else $('panel').classList.add('open');
 });
-$('menubtn').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
+$('menubtn').onclick = () => $('panel').classList.toggle('open');
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -1240,7 +1240,7 @@ function assignOptions(p) {
   return o('', 'osoba, która zebrała') + ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('');
 }
 function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, gdy wybierał (przed pytaniem i przed odświeżeniem danych)
-  if (!cur) return; $('qundo').hidden = true;   // pasek „Cofnij” poprzedniej zmiany nie zasłania formularza
+  if (!cur) return;
   const p = cur, st = STAT[k];
   wid = stanPo(p, wid || stanKarty(p)); const w = { ...p, ...wid.v, ...notaPole(p) };   // z tekstem z pola notatki, którego nikt jeszcze nie zapisał
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
@@ -1279,8 +1279,7 @@ $('formview').addEventListener('submit', async e => {
   }
   if (bad) { if (bad.type !== 'hidden') bad.focus(); else bad.closest('.fld').scrollIntoView({ block: 'center' }); return; }
   if (k === 'umowa' && !p.pv) patch.pv = 'jest';
-  const prev = migawka(openForm.wid && openForm.wid.id === p.id ? stanPo(p, openForm.wid).v : p); Object.assign(prev, notaPole(p));
-  if (await save(p, patch, openForm.wid && openForm.wid.id === p.id ? openForm.wid : null)) { closeForm(); tPo(p, k); cofnijPasek(p, prev, 'Zapisano: ' + STAT[k].label); }
+  if (await save(p, patch, openForm.wid && openForm.wid.id === p.id ? openForm.wid : null)) { closeForm(); tPo(p, k); poZapisie(p, 'Zapisano: ' + STAT[k].label); }
 });
 function renderTiles() {
   const list = TILES.filter(k => k === 'nikogo' || forMe(k));
@@ -1322,7 +1321,6 @@ function open(p) {
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = $('wiecej').open = false; $('sheet').scrollTop = 0; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
-  if (COFNIJ && COFNIJ.id !== p.id) $('qundo').hidden = true; cofnijGdzie();   // „Cofnij” innego domu nie wisi nad tą kartą
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
@@ -1437,13 +1435,12 @@ const roznice = (row, w) => Object.fromEntries(POLA.filter(f => f in row && !(f 
 // Stan domu, na który patrzy użytkownik: wersja (z) i wartości pól (v). z = undefined – wersja nieznana (stare dane w telefonie).
 const widok = p => ({ id: p.id, z: 'zmieniono' in p ? p.zmieniono ?? null : undefined, v: Object.fromEntries(POLA.filter(f => f in p).map(f => [f, p[f]])) });
 let KARTA = null;   // widok pokazany na otwartej karcie
-let COFNIJ = null;  // widok po ostatnim zapisie, dla paska „Zapisano … [Cofnij]”
 const stanKarty = p => KARTA && KARTA.id === p.id ? KARTA : widok(p);
 // Pytanie, formularz albo lista osób potrafi wisieć, gdy dane się odświeżają (B2 kontrolera, 22.12). Zmiana odnosi się wtedy do stanu
 // sprzed odświeżenia: gdy od tamtej pory były tylko nasze zapisy – bierzemy stan aktualny, gdy dom zmienił ktoś inny – zostaje dawny (= okno konfliktu).
 const stanPo = (p, wid) => tenCzas(dojdz(p.id, wid.z), p.zmieniono) ? widok(p) : wid;
 const kartaCzysta = () => !!cur && !!KARTA && KARTA.id === cur.id && !$('sheet').classList.contains('form') && !notaZmieniona() && !MIC.pole;
-// Nasze własne kolejne zapisy: wersja przed → wersja po. Dzięki temu karta albo „Cofnij” sprzed naszego zapisu to nie konflikt.
+// Nasze własne kolejne zapisy: wersja przed → wersja po. Dzięki temu karta sprzed naszego zapisu to nie konflikt.
 const PO = new Map(), poKl = (id, z) => id + '|' + czasK(z);
 function dojdz(id, z) { if (z === undefined) return z; for (let i = 0; i < 200 && PO.has(poKl(id, z)); i++) z = PO.get(poKl(id, z)); return z; }
 
@@ -1486,7 +1483,7 @@ function enqueue(p, zm, baza, prev) {   // zm – zmienione pola, baza – wersj
   if (ex) {
     if (ex.v && ex.op === 'update' && baza !== undefined && !tenCzas(baza, ex.row.zmieniono)) ex.baza = baza;   // praca na innym (starszym) stanie – rozstrzygnie sprawdzenie w bazie
     ex.moje = [...(ex.moje || [ex.row.zmieniono]), z]; Object.assign(ex.row, zm, { zmieniono: z });
-    // zmiana i „Cofnij” przed wysłaniem = nic się nie zmieniło, nie ma czego wysyłać
+    // zmiana i powrót do poprzedniej wartości przed wysłaniem = nic się nie zmieniło, nie ma czego wysyłać
     if (ex.v && ex.op === 'update' && !ex.wyslano && ex.prev && POLA.every(f => !(f in ex.row) || rowne(f, ex.row[f], ex.prev[f]))) {
       OQ.splice(OQ.indexOf(ex), 1); RECENT.delete(p.id);
       if (ex.baza !== undefined) { PO.delete(poKl(p.id, ex.baza)); ex.moje.forEach(m => PO.set(poKl(p.id, m), ex.baza)); }
@@ -1517,7 +1514,7 @@ async function odrzucony(it, powod) {
   }
   const st = OQ.find(x => x !== it && x.id === it.id && moj(x) && x.konflikt);
   if (st) zlacz(it, st);
-  oqSave(); if (COFNIJ && COFNIJ.id === it.id) $('qundo').hidden = true;
+  oqSave();
   const nast = OQ.find(x => x.id === it.id && !x.konflikt);   // jest już nowsza zmiana tego domu – zostaje na ekranie i w kolejce
   if (nast) RECENT.set(it.id, { t: Date.now(), f: { ...nast.row } }); else RECENT.delete(it.id);
   if (!p) return;
@@ -1602,7 +1599,6 @@ function odlozKonflikt(it, w) {   // ktoś zmienił dom: nic nie nadpisujemy, zm
   it.konflikt = { w: wDlaKonf(w), t: Date.now() };
   for (const k of [...PO.keys()]) if (k.startsWith(it.id + '|')) PO.delete(k);   // nic z naszych zapisów na tej wersji nie doszło – także to, co dopisało konfMoja()
   RECENT.delete(it.id); konfPozniej.delete(it.id); oqSave(); $('msg').style.display = 'none';   // „Zapisano…” nie jest już prawdą
-  if (COFNIJ && COFNIJ.id === it.id) $('qundo').hidden = true;   // „Zapisano … [Cofnij]” nie jest już prawdą
   const p = byId[it.id]; if (p && w) { const czysta = cur === p && kartaCzysta(); Object.assign(p, w); delete p._lite; render(); if (czysta) open(p); }
 }
 async function sesjaKonta() {   // id zalogowanego konta; 'siec' – nie da się teraz odnowić sesji; null – brak sesji
@@ -1774,7 +1770,7 @@ function keepLocal(t0) {
 let ostZapis = { id: null, t: 0 };
 let ostCzas = 0;
 function nowyCzas() { ostCzas = Math.max(Date.now(), ostCzas + 1); return new Date(ostCzas).toISOString(); }   // każdy zapis z tego telefonu ma inny znacznik
-// wid – stan, na który patrzył użytkownik (formularz, „Cofnij”); domyślnie otwarta karta albo pinezka na mapie. Wysyłamy tylko pola
+// wid – stan, na który patrzył użytkownik (formularz); domyślnie otwarta karta albo pinezka na mapie. Wysyłamy tylko pola
 // różne od tego stanu, z jego wersją – jeśli w bazie jest już inna, użytkownik dostaje pytanie zamiast cichego nadpisania.
 async function save(p0, patch, wid) {
   const p = teraz(p0);   // wczytanie danych mogło w międzyczasie podmienić obiekt domu
@@ -1783,7 +1779,7 @@ async function save(p0, patch, wid) {
   if ('status' in patch) ostZapis = { id: p.id, t: Date.now() };
   if (!wid) wid = cur && cur.id === p.id && KARTA && KARTA.id === p.id ? KARTA : widok(p0);
   const baza = dojdz(p.id, wid.z), v = tenCzas(baza, p.zmieniono) ? p : wid.v;
-  // C4: termin powrotu ma sens tylko przy „Odwiedzić ponownie” – inna zmiana statusu go czyści (Cofnij przywraca)
+  // C4: termin powrotu ma sens tylko przy „Odwiedzić ponownie” – inna zmiana statusu go czyści
   if ('status' in patch && patch.status !== 'ponownie' && v.powrot && !('powrot' in patch)) patch = { ...patch, powrot: null };
   const zm = Object.fromEntries(POLA.filter(f => f in patch && !rowne(f, patch[f], v[f])).map(f => [f, f === 'ukryta_admin' ? !!patch[f] : patch[f] || null]));
   if (!Object.keys(zm).length) { if ('notatka' in patch) szkUsun(p.id); if (cur === p && !$('sheet').classList.contains('form')) open(p); return true; }   // nic się nie zmieniło – nie ma czego wysyłać
@@ -1823,13 +1819,9 @@ async function szkPrzywroc() {   // po starcie: notatka pisana w chwili zamknię
 $('note').addEventListener('input', szkZapisz);
 document.addEventListener('visibilitychange', () => { if (document.hidden && MIC.stop) notaDyk(); });
 window.addEventListener('pagehide', () => notaDyk());
-// ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania i „Cofnij” (C1, 21.12.2026) ----------
-// Każda zmiana statusu (karta, koło, formularz) pokazuje na kilka sekund pasek „Zapisano: … [Cofnij]”. Cofnij przywraca
-// poprzedni status, notatkę i dane klienta zwykłym zapisem (ta sama droga co każda zmiana – kolejka bez internetu).
+// ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania (C1, 21.12.2026) ----------
 // Gdy dom ma status z danymi klienta (lead, spotkanie, umowa), a ktoś jednym dotknięciem chce go zmienić albo skasować –
 // najpierw pytanie „na pewno?”. Dane klienta zostają w bazie także po zmianie statusu (jak dotąd).
-const SNAP = ['status', 'notatka', 'pv', 'powrot', ...CLIENT];
-const migawka = p => Object.fromEntries(SNAP.filter(f => f in p).map(f => [f, p[f] ?? null]));
 const teraz = p => byId[p.id] || p;   // wczytanie danych podmienia obiekty domów – bierzemy aktualny
 function pytaj(tytul, opis, tak) {
   return new Promise(res => {
@@ -1844,58 +1836,19 @@ async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: stat
     (kl ? 'Klient: ' + kl + '. ' : '') + (p.status === 'umowa' ? 'Dom zniknie z listy umów i z „Mojej sprzedaży”, a dokumenty przestaną być widoczne na karcie. '
       : 'Dom zniknie z listy „' + st.short + '”. ') + 'Dane klienta zostaną zapisane przy domu.', nowy ? 'Tak, zmień' : 'Tak, usuń');
 }
-// „Cofnij” przywraca tylko to, co zmieniła cofana zmiana. Notatka dopisana albo poprawiona już po niej zostaje: znika z niej tylko
-// dopisek „Nikogo nie było …” i powód odmowy z tej zmiany.
-function cofnijPola(p, prev, po) {
-  const o = Object.fromEntries(Object.entries(prev).filter(([f, v]) => f !== 'notatka' && (f === 'powrot' || !rowne(f, v, po[f]))));
-  const byla = prev.notatka || '', zaraz = po.notatka || '', n0 = notaPole(p).notatka, n = (n0 === undefined ? p.notatka : n0) || '';
-  if (n === zaraz) { if (n !== byla) o.notatka = byla || null; return o; }
-  let t = n; const dop = zaraz.startsWith(byla) ? zaraz.slice(byla.length).trim() : '';
-  if (dop && t.includes(dop)) t = t.replace(dop, () => '').replace(/\n{2,}/g, '\n').trim();
-  if (odmowaZ(t) !== odmowaZ(byla)) t = odmowaUstaw(t, odmowaZ(byla)) || '';
-  o.notatka = t || null; return o;
-}
-// Pasek „Zapisano … [Cofnij]” (B1 kontrolera, 22.12): przy otwartej karcie stoi u samej góry ekranu, nad kartą – nie leży na żadnym jej
-// przycisku, powodzie odmowy ani notatce i niczego nie przesuwa. Bez karty – na dole mapy. „Cofnij” działa dopiero po chwili od pokazania.
-function cofnijGdzie() {
-  const t = $('qundo'); if (t.hidden) return; const s = $('sheet'), g = s.classList.contains('open');
-  if (t.classList.contains('gora') !== g) { t.classList.toggle('gora', g); t.od = Date.now(); }
-  const st = document.querySelector('.bar').offsetTop;   // 10 px + miejsce na wcięcie ekranu
-  t.style.top = g ? Math.max(st - 7, Math.min(st, innerHeight - s.offsetHeight - t.offsetHeight - 3)) + 'px' : '';
-}
-if (window.ResizeObserver) new ResizeObserver(cofnijGdzie).observe($('sheet'));
-window.addEventListener('resize', cofnijGdzie);
-function cofnijPasek(p, prev, napis, odmowa, powrot) {
-  const t = $('qundo'), ch = t.querySelector('.odmb'); t.querySelector('span').textContent = napis; t.hidden = false; clearTimeout(cofnijPasek.h);
-  ch.hidden = !odmowa && !powrot; if (odmowa) odmowaChipy(ch, p); else if (powrot) powrotChipy(ch, p, true);
-  COFNIJ = widok(teraz(p));   // stan po zapisie – Cofnij nie może nadpisać tego, co ktoś zmienił później
-  const zgas = ms => { clearTimeout(cofnijPasek.h); cofnijPasek.h = setTimeout(() => { t.hidden = true; }, ms); };
-  t.od = Date.now(); cofnijGdzie();
-  t.onclick = async e => {
-    if (Date.now() - t.od < (t.classList.contains('gora') ? 400 : 700)) return;   // drugie dotknięcie z rozpędu
-    const pw = e.target.closest('[data-pw]');
-    if (pw) { if (await powrotKlik(p, pw.dataset.pw)) { powrotChipy(ch, teraz(p), true); zgas(4000); } return; }
-    const od = e.target.closest('[data-od]');
-    if (od) { if (await odmowaKlik(p, od.dataset.od)) { odmowaChipy(ch, teraz(p)); zgas(3000); } return; }
-    if (!e.target.closest('[data-cof]')) return; t.hidden = true; clearTimeout(cofnijPasek.h);
-    ostZapis.t = 0;   // Cofnij to nie drugie dotknięcie kafelka – bez blokady 400 ms
-    const po = COFNIJ; await dykKoniec(p);   // trwające dyktowanie wpisałoby cofnięty dopisek z powrotem
-    const q = teraz(p), k = stanKarty(q), wid = 'notatka' in notaPole(q) && Date.parse(k.z || 0) < Date.parse(po.z || 0) ? k : po;   // tekst z pola powstał na dawniejszym stanie karty
-    if (await save(q, cofnijPola(q, prev, po.v), wid)) { tPo(q, prev.status); msg('Cofnięto', 1800); }
-  };
-  zgas(odmowa || powrot ? 12000 : 6000);
-}
+// Od 23.12 (życzenie użytkownika) po zapisie nie ma paska „Zapisano … [Cofnij]”. Na otwartej karcie widać zapis na kafelku; pomyłkę
+// poprawia dotknięcie właściwego kafelka albo ponowne dotknięcie tego samego. Bez karty (szybki status z mapy) – krótki napis bez przycisków.
+const poZapisie = (p, napis) => { if (!naKarcie(p)) msg(napis, 1800); };
 const naKarcie = p => !!cur && cur.id === p.id;
 const notaKarty = p => cur && cur.id === p.id ? ($('note').value.trim() || null) : (p.notatka ?? null);
 const notaPole = p => cur && cur.id === p.id && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
-async function ustawStatus(p, s, wid) {   // status bez formularza (albo skasowanie): pytanie → zapis → „Cofnij”
+async function ustawStatus(p, s, wid) {   // status bez formularza (albo skasowanie): pytanie → zapis
   if (!(await potwierdzZmiane(p, s))) return false;
   const pole = notaPole(p); wid = widPola(p, wid, pole);
-  const prev = { ...migawka(stanPo(teraz(p), wid).v), ...pole };   // tekst wpisany w pole tuż przed dotknięciem to osobna praca – „Cofnij” go nie kasuje
   if (!(await save(p, { status: s, ...pole }, wid))) return false;
   tPo(p, s);
   // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
-  cofnijPasek(p, prev, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on || naKarcie(p) ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony', s === 'nie' && !naKarcie(p), POWROT && s === 'ponownie' && !naKarcie(p));   // przy otwartej karcie powody są na karcie – nie powtarzamy ich w pasku
+  poZapisie(p, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony');
   return true;
 }
 // Formularz, „Nikogo nie ma” i powód odmowy zapisują własny tekst notatki – najpierw kończą dyktowanie i czekają na ostatnie słowa (do 2 s), inaczej
@@ -1914,11 +1867,10 @@ async function nikogo(p, wid = stanKarty(p)) {   // wid – stan, na który patr
   if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
   const pole = notaPole(p); wid = widPola(p, wid, pole);
   const v = { ...stanPo(teraz(p), wid).v, ...pole }, n = qsNotatka(v);
-  const prev = migawka(v);   // „Cofnij” zdejmuje tylko dopisek, nie tekst wpisany przed dotknięciem
   if (!(await save(p, { status: 'ponownie', notatka: n }, wid))) return false;
   tPo(p, 'ponownie');
   const proby = (n.match(/(^|\n)Nikogo nie było /g) || []).length;
-  cofnijPasek(p, prev, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu', false, POWROT && !naKarcie(p));
+  poZapisie(p, 'Zapisano: Nikogo nie ma' + (proby > 1 ? ` (${proby}. próba)` : '') + ' – do powrotu');
   return true;
 }
 // Powód odmowy (C7): jedno dotknięcie po „Nie zainteresowany”; zapis jako linia „Odmowa: …” w notatce (bez zmiany bazy).
@@ -2507,7 +2459,6 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  $('qundo').hidden = true;   // otwiera się inne okno – pasek „Cofnij” by je zasłaniał
   close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
@@ -3650,7 +3601,7 @@ $('mz').addEventListener('click', async e => {
 
 // ---------- Szybki status (17.12.2026 wieczór, prośba użytkownika) ----------
 // Przytrzymanie pinezki ~0,5 s (lekka wibracja) -> koło statusów wokół palca. Przesunięcie palca na status i puszczenie
-// albo stuknięcie – zapis bez otwierania karty, komunikat „Zapisano: …” z „Cofnij” przez 6 s (od 21.12 to samo na karcie). Statusy z danymi
+// albo stuknięcie – zapis bez otwierania karty, krótki komunikat „Zapisano: …”. Statusy z danymi
 // (spotkanie, BZK/BIK) otwierają kartę z formularzem jak dziś. Zapis tą samą drogą co przyciski karty (save: kolejka offline).
 // „Nikogo nie ma” = status „Odwiedzić ponownie” + dopisek w notatce (bez nowego statusu w bazie).
 // Ruch palca > 10 px albo drugi palec przed upływem 0,5 s = zwykłe przesuwanie / przybliżanie mapy (koło się nie pokazuje).
@@ -3685,7 +3636,7 @@ async function qsWybierz(k) {
   if (FORM[k]) { if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
   if (k === 'nikogo') { nikogo(p, wid); return; }
   if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
-  ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis, „Cofnij” – jak na karcie
+  ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis – jak na karcie
 }
 (() => {
   const el = map.getContainer();
