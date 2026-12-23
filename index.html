@@ -212,6 +212,10 @@
   .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(15,23,42,.16)}
   .tabs button b{font-variant-numeric:tabular-nums}
   .srch{width:100%;border:0;background:var(--mist);border-radius:12px;padding:10px 12px;font:inherit;font-size:15px;margin-top:8px}
+  .sheet header .tabs,.sheet header .seg,.sheet header .whorow,.szr{margin-right:-46px}   /* pod przyciskiem zamykania pełna szerokość */
+  .tabs[hidden],.szr[hidden]{display:none}
+  .szr{display:flex;gap:8px;margin-top:8px}.szr .srch{flex:1;min-width:0;margin:0}.szr .csvbtn{flex:none;margin:0}
+  #dealsback[hidden]{display:none}
   #dealsul{list-style:none;margin:0;padding:8px 10px calc(16px + var(--bot));overflow:auto;flex:1}
   .deal{background:#fff;border-radius:18px;padding:12px 14px;margin-bottom:8px;cursor:pointer}
   .deal .d1{display:flex;align-items:center;gap:8px}
@@ -320,20 +324,6 @@
   .mzt{gap:6px}.mzt button{padding:9px 10px;font-size:13px;display:flex;align-items:center;gap:4px}.mzt button.on{background:#2563eb}
   .mzt .mzk{width:42px;height:42px;padding:0;border-radius:50%;background:var(--k);border:3px solid transparent}.mzt .mzk.on{background:var(--k);border-color:#fff}
   .dmzb{grid-column:1/-1}.dmz{position:absolute;left:4px;top:4px;background:rgba(15,23,42,.75);color:#fff;font-size:10px;font-weight:700;border-radius:6px;padding:1px 5px}
-  #klienci{top:8%;display:none;flex-direction:column;background:var(--mist)}
-  #klienci.open{display:flex}
-  #klienci header{background:var(--paper);border-radius:26px 26px 0 0}
-  #klienci .srch{margin-top:8px}
-  .tabs.t2{grid-template-columns:1fr 1fr}
-  #klbody{margin:0;padding:8px 10px calc(16px + var(--bot));overflow:auto;flex:1}
-  .krow{display:flex;gap:10px;align-items:flex-start;background:#fff;border-radius:16px;padding:12px;margin-bottom:6px;cursor:pointer}
-  .krow .kdot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px}
-  .krow .c{flex:1;min-width:0;font-size:14px}
-  .krow .c b{display:block;font-size:15px}
-  .krow .c small{display:block;color:var(--mut);font-size:12.5px;margin-top:2px}
-  .krow .c small.kn2{color:var(--ink);white-space:pre-wrap}
-  .ktel{flex:none;display:flex;flex-direction:column;align-items:center;gap:2px;color:#15803d;font-size:11px;font-weight:700;text-decoration:none;max-width:96px;text-align:center}
-  .ktel .ic{width:26px;height:26px;padding:6px;border-radius:50%;background:#dcfce7;box-sizing:content-box}
   .mwiecej{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin:14px 10px 0}
   .cmhint{font-size:12px;color:var(--mut);padding:4px 10px 8px}
   #dzien{top:10%;display:none;flex-direction:column;background:var(--mist)}#dzien.open{display:flex}
@@ -695,18 +685,14 @@
   <div class="who" id="who"></div>
   <div class="trk" id="trackinfo" hidden></div>
   <div class="grp mtop">
-    <button class="act" data-deals="umowa"><svg class="ic"><use href="#i-deal"/></svg>Umowy<span class="cnt" id="cnt_umowa"></span></button>
-    <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Moja sprzedaż</button>
-    <button class="act" id="dzienbtn"><svg class="ic"><use href="#i-check"/></svg>Podsumowanie dnia</button>
-    <button class="act" id="klientbtn"><svg class="ic"><use href="#i-user"/></svg>Klienci</button>
-  </div>
-  <div class="mwiecej">Więcej</div>
-  <details class="grp" id="sprzgrp"><summary><span class="grp-t">Leady, spotkania, grafik</span><small id="sprzgrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
-    <button class="act" data-deals="lead"><svg class="ic"><use href="#i-lead"/></svg>Leady zebrane<span class="cnt" id="cnt_lead"></span></button>
-    <button class="act" data-deals="spotkanie"><svg class="ic"><use href="#i-meet"/></svg>Spotkania umówione<span class="cnt" id="cnt_spotkanie"></span></button>
+    <button class="act" id="klientbtn"><svg class="ic"><use href="#i-user"/></svg>Klienci<span class="cnt" id="cnt_klienci"></span></button>
     <button class="act" id="grafikbtn"><svg class="ic"><use href="#i-cal"/></svg>Grafik<span class="cnt" id="cnt_grafik"></span></button>
-    <button class="act only-team" data-deals="zespol"><svg class="ic"><use href="#i-users"/></svg>Wyniki zespołu</button>
-  </details>
+    <button class="act" id="mojebtn"><svg class="ic"><use href="#i-chart"/></svg>Wyniki</button>
+    <button class="act" id="trasabtn"><svg class="ic"><use href="#i-route"/></svg>Trasa</button>
+    <button class="act only-team" id="teambtn"><svg class="ic"><use href="#i-users"/></svg><span>Zespół</span></button>
+    <button class="act only-field" id="myterbtn"><svg class="ic"><use href="#i-map"/></svg>Pokaż mój teren</button>
+  </div>
+  <div class="mwiecej">Mapa</div>
   <details class="grp" id="filtgrp"><summary><span class="grp-t">Pokaż na mapie</span><small id="filtsum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="filters"></div></details>
   <details class="grp" id="cechygrp" hidden><summary><span class="grp-t">Cechy domu</span><small id="cechysum"></small><svg class="ic"><use href="#i-down"/></svg></summary><div id="cechy"></div></details>
   <details class="grp" id="cmapgrp"><summary><span class="grp-t">Cechy mapy</span><small id="cmapsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
@@ -716,12 +702,6 @@
     <label class="tog"><input type="checkbox" class="sw" id="gmLayer">Granice gmin z nazwami</label>
     <label class="tog"><input type="checkbox" class="sw" id="pwLayer">Granice powiatów (przy zbliżeniu)</label>
     <div class="cmhint">Numery i ulice widać po przybliżeniu. Granice gmin i powiatów rysuje Geoportal.</div>
-  </details>
-  <details class="grp" id="zespgrp"><summary><span class="grp-t">Zespół i trasa</span><small id="zespgrpsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
-    <button class="act only-team" id="teambtn"><svg class="ic"><use href="#i-users"/></svg><span>Zespół i tereny</span></button>
-    <button class="act" id="trasabtn"><svg class="ic"><use href="#i-route"/></svg>Trasa</button>
-    <button class="act only-team" id="trackbtn"><svg class="ic"><use href="#i-route"/></svg>Śledzenie zespołu</button>
-    <button class="act only-field" id="myterbtn"><svg class="ic"><use href="#i-map"/></svg>Pokaż mój teren</button>
   </details>
   <div class="konto" id="kontogrp">
     <button class="kb odsw" id="reloadbtn"><svg class="ic"><use href="#i-refresh"/></svg>Odśwież dane</button>
@@ -786,12 +766,13 @@
 </div>
 
 <div id="deals" class="sheet">
-  <header><div class="grab"></div><b>Sprzedaż</b><small id="dealssub"></small>
+  <header><div class="grab"></div><b id="dealstit">Klienci</b><small id="dealssub"></small>
     <button class="x" id="dealsclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <div class="tabs wyntabs" id="dealswyn" hidden></div>
+    <button class="lnk" id="dealsback" hidden><svg class="ic"><use href="#i-back"/></svg>Wróć do wyników zespołu</button>
     <div class="tabs" id="dealtabs"></div>
     <div class="whorow only-team" id="dealswho"></div>
-    <button class="csvbtn only-admin" id="dealscsv"><svg class="ic"><use href="#i-export"/></svg>Pobierz do Excela (leady, spotkania, umowy wg filtra)</button>
-    <input class="srch" id="dealsq" type="search" placeholder="Szukaj: nazwisko, adres, telefon">
+    <div class="szr" id="dealsszr"><input class="srch" id="dealsq" type="search" placeholder="Szukaj: nazwisko, adres, telefon"><button class="csvbtn only-admin" id="dealscsv" aria-label="Pobierz do Excela leady, spotkania i umowy wybranej osoby"><svg class="ic"><use href="#i-export"/></svg>Excel</button></div>
   </header>
   <ul id="dealsul"></ul>
 </div>
@@ -834,18 +815,10 @@
   </div>
 </div>
 
-<div id="klienci" class="sheet">
-  <header><div class="grab"></div><b>Klienci</b><small id="klsub">Tylko Twoi klienci</small>
-    <button class="x" id="klienciclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
-    <div class="tabs t2" id="kltabs"></div>
-    <input class="srch" id="klq" type="search" placeholder="Szukaj: nazwisko, adres, telefon, produkt">
-  </header>
-  <div id="klbody"></div>
-</div>
-
 <div id="dzien" class="sheet">
-  <header><div class="grab"></div><b>Podsumowanie dnia</b><small id="dziensub"></small>
+  <header><div class="grab"></div><b>Wyniki</b><small id="dziensub"></small>
     <button class="x" id="dzienclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <div class="tabs wyntabs"></div>
     <div class="seg" id="dzienseg" style="margin:10px 0 0"><button data-d="0" class="on">Dziś</button><button data-d="1">Wczoraj</button></div>
   </header>
   <div id="dzienbody"></div>
@@ -853,8 +826,9 @@
 </div>
 
 <div id="moje" class="sheet">
-  <header><div class="grab"></div><b>Moja sprzedaż</b><small id="mojesub">Widzisz ją tylko Ty</small>
+  <header><div class="grab"></div><b>Wyniki</b><small id="mojesub">Widzisz ją tylko Ty</small>
     <button class="x" id="mojeclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <div class="tabs wyntabs"></div>
   </header>
   <div id="mojebody"></div>
 </div>
@@ -889,7 +863,8 @@
 </div>
 
 <div id="team" class="sheet">
-  <header><div class="grab"></div><b id="teamtitle">Zespół i tereny</b><small id="teamsub"></small><button class="x" id="teamclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
+  <header><div class="grab"></div><b id="teamtitle">Zespół i tereny</b><small id="teamsub"></small><button class="x" id="teamclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+    <button class="csvbtn" id="trackbtn"><svg class="ic"><use href="#i-route"/></svg>Śledzenie zespołu</button></header>
   <div id="teambody"></div>
 </div>
 

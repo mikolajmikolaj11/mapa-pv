@@ -354,7 +354,6 @@ async function loadMe() {
   const n = fullName(ME);
   $('who').innerHTML = `<div class="ava">${esc((n || '?').trim().charAt(0).toUpperCase())}</div><div><div class="n">${esc(n)}</div>` +
     (ME.imie ? `<small>${esc(ME.email || '')}</small>` : '') + `<span class="badge ${esc(ME.rola || '')}">${esc(ROLE_LBL[ME.rola] || 'Brak roli')}</span></div>`;
-  $('teambtn').querySelector('span').textContent = isAdmin() ? 'Zespół i tereny' : 'Moi handlowcy i tereny';
   updTrackInfo(); flushTrack();
   renderTiles();
   if (OQ.some(x => !x.uid)) { OQ.forEach(x => { x.uid = x.uid || ME.id; }); oqSave(); }   // kolejka z dawnej wersji nie miała konta
@@ -641,11 +640,8 @@ function render() {
   $('filtsum').textContent = mine.filter(k => STAT[k].on).length + ' z ' + mine.length;
   $('filters').innerHTML = Object.entries(STAT).filter(([k]) => forMe(k)).map(([k, v]) =>
     `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span>${v.label}<span class="cnt">${C(k)}</span></label>`).join('');
-  for (const k of DEALS) $('cnt_' + k).textContent = P.filter(p => p.status === k).length || '';
-  const today0 = new Date(); today0.setHours(0, 0, 0, 0);
-  $('cnt_grafik').textContent = P.filter(p => p.status === 'spotkanie' && p.termin && new Date(p.termin) >= today0).length || '';
-  { const nl = $('cnt_lead').textContent, ns = $('cnt_spotkanie').textContent;   // podpis zwiniętej grupy w menu
-    $('sprzgrpsum').textContent = [nl && 'leady ' + nl, ns && 'spotkania ' + ns].filter(Boolean).join(' · '); }
+  $('cnt_klienci').textContent = dealLista('wszyscy').length || '';
+  const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
   renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
@@ -2423,13 +2419,14 @@ function whoSelect() {
   const opt = (v, l) => `<option value="${v}" ${WHO === v ? 'selected' : ''}>${esc(l)}</option>`;
   let o = opt('', 'Wszyscy');
   if (isAdmin()) {
+    o += opt('u:' + ME.id, 'Ja');
     const all = Object.values(USERS);
     for (const m of all.filter(u => u.rola === 'manager').sort(byName))
       o += `<optgroup label="${esc(fullName(m))}">` + opt('t:' + m.id, 'Cały zespół: ' + fullName(m)) + opt('u:' + m.id, fullName(m) + ' (osobiście)') +
         teamOf(m.id).map(h => opt('u:' + h.id, fullName(h))).join('') + '</optgroup>';
     const loose = all.filter(u => u.rola === 'handlowiec' && !u.manager_id).sort(byName);
     if (loose.length) o += '<optgroup label="Bez menedżera">' + loose.map(h => opt('u:' + h.id, fullName(h))).join('') + '</optgroup>';
-    o += '<optgroup label="Administratorzy">' + all.filter(u => u.rola === 'admin').sort(byName).map(a => opt('u:' + a.id, fullName(a))).join('') + '</optgroup>';
+    o += '<optgroup label="Administratorzy">' + all.filter(u => u.rola === 'admin' && u.id !== ME.id).sort(byName).map(a => opt('u:' + a.id, fullName(a))).join('') + '</optgroup>';
   } else {
     o += opt('u:' + ME.id, 'Ja') + teamOf(ME.id).map(h => opt('u:' + h.id, fullName(h))).join('');
   }
@@ -2457,15 +2454,32 @@ document.addEventListener('change', e => {
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
   $('qundo').hidden = true;   // otwiera się inne okno – pasek „Cofnij” by je zasłaniał
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'klienci', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
 }
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
-let dealTab = 'lead';
-const DEAL_LBL = { zespol: 'Zespół', lead: 'Leady', spotkanie: 'Spotkania', umowa: 'Umowy' };
+// Od 23.12 (ux): jedna lista „Klienci” (wszyscy, leady, spotkania, umowy, BZK) i jedno okno „Wyniki” (Moja sprzedaż, Dzień, Zespół).
+let dealTab = 'wszyscy', zWynikow = false;
+const DEAL_LBL = { wszyscy: 'Wszyscy', lead: 'Leady', spotkanie: 'Spotk.', umowa: 'Umowy', bzk: 'BZK' };
+const szefRola = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
+const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
+const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
+const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' '), p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
+// handlowiec: tylko swoi; menedżer i administrator: według pola „Osoba”; BZK/BIK zawsze tylko własne
+const dealLista = k => !ME ? [] : P.filter(p => k === 'bzk' ? p.status === 'bzk' && autor(p) === ME.id
+  : (k === 'wszyscy' ? maKlienta(p) : p.status === k) && (szefRola() ? byWho(p) : mojKlient(p)));
+function wynTabs(k) {
+  const t = [['moje', 'Moja sprzedaż'], ['dzien', 'Dzień'], ...(szefRola() ? [['zespol', 'Zespół']] : [])];
+  document.querySelectorAll('.wyntabs').forEach(b => { b.style.gridTemplateColumns = `repeat(${t.length},1fr)`;
+    b.innerHTML = t.map(([x, l]) => `<button data-wyn="${x}" class="${x === k ? 'on' : ''}">${l}</button>`).join(''); });
+}
+document.querySelectorAll('.wyntabs').forEach(b => b.addEventListener('click', e => {
+  const x = e.target.closest('[data-wyn]'); if (!x) return;
+  if (x.dataset.wyn === 'moje') openMoje(); else if (x.dataset.wyn === 'dzien') openDzien(); else openDeals('zespol');
+}));
 function openDeals(k) {
-  if (k === 'zespol' && !(ME && (ME.rola === 'admin' || ME.rola === 'manager'))) k = 'lead';
-  dealTab = k; $('dealsq').value = ''; closeSheets(); fillDeals(); $('deals').classList.add('open');
+  if (k === 'zespol' && !szefRola()) k = 'wszyscy';
+  dealTab = k; zWynikow = false; $('dealsq').value = ''; closeSheets(); fillDeals(); $('deals').classList.add('open');
 }
 // Wyniki: ile różnych domów dana osoba oznaczyła w okresie (z historii), plus skuteczność lejka.
 let SCOREP = 'miesiac', SCORE = {};
@@ -2515,39 +2529,40 @@ async function fillScore() {
   $('dealsul').innerHTML = `<li style="list-style:none">${h}</li>`;
 }
 function fillDeals() {
-  const q = $('dealsq').value.trim().toLowerCase(), lead = ME && (ME.rola === 'admin' || ME.rola === 'manager');
-  const tabs = (lead ? ['zespol'] : []).concat(DEALS);
+  const q = $('dealsq').value.trim().toLowerCase(), zesp = dealTab === 'zespol';
+  $('dealstit').textContent = zesp ? 'Wyniki' : 'Klienci';
+  $('dealswyn').hidden = !zesp; $('dealtabs').hidden = $('dealsszr').hidden = zesp; $('dealsback').hidden = zesp || !zWynikow;
+  $('dealswho').innerHTML = zesp ? '' : whoSelect();
+  if (zesp) { wynTabs('zespol'); fillScore(); return; }
+  const tabs = Object.keys(DEAL_LBL);
   $('dealtabs').style.gridTemplateColumns = `repeat(${tabs.length},1fr)`;
-  $('dealtabs').innerHTML = tabs.map(k => `<button data-k="${k}" class="${k === dealTab ? 'on' : ''}">${DEAL_LBL[k]}` +
-    (k === 'zespol' ? '' : ` <b>${P.filter(p => p.status === k && byWho(p)).length}</b>`) + '</button>').join('');
-  $('dealswho').innerHTML = dealTab === 'zespol' ? '' : whoSelect();
-  $('dealsq').style.display = dealTab === 'zespol' ? 'none' : '';
-  if (dealTab === 'zespol') { fillScore(); return; }
-  let list = P.filter(p => p.status === dealTab && byWho(p));
-  if (q) list = list.filter(p => [clientName(p), title(p), p.gmina, p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
+  $('dealtabs').innerHTML = tabs.map(k => `<button data-k="${k}" class="${k === dealTab ? 'on' : ''}">${DEAL_LBL[k]} <b>${dealLista(k).length}</b></button>`).join('');
+  let list = dealLista(dealTab);
+  if (q) list = list.filter(p => [clientName(p), pelnyAdres(p), title(p), p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
   list.sort(dealTab === 'spotkanie'
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : dealTab === 'umowa' ? (a, b) => umDnia(b).localeCompare(umDnia(a)) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : (a, b) => String(b.zmieniono).localeCompare(String(a.zmieniono)));
-  $('dealssub').textContent = STAT[dealTab].label + (dealTab === 'spotkanie' ? ': najbliższe terminy na górze' : ': najnowsze na górze');
-  const c = STAT[dealTab].color;
+  $('dealssub').textContent = dealTab === 'spotkanie' ? 'Najbliższe terminy na górze' : dealTab === 'bzk' ? 'BZK/BIK: tylko Twoje, najnowsze na górze' : 'Najnowsze na górze';
   $('dealsul').innerHTML = list.map(p => {
-    const info = [dealTab === 'umowa' && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', dealTab === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.notatka || ''].filter(Boolean);
+    const um = p.status === 'umowa';
+    const info = [dealTab === 'wszyscy' ? STAT[p.status].label : '', um && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', p.status === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.notatka || ''].filter(Boolean);
     return `<li class="deal" data-id="${esc(p.id)}">` +
-      `<div class="d1"><span class="dot" style="background:${c}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((dealTab === 'umowa' ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
+      `<div class="d1"><span class="dot" style="background:${STAT[p.status].color}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((um ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
       `<div class="d2">${esc(title(p))}${p.gmina ? ', gm. ' + esc(p.gmina) : ''}</div>` +
       (info.length ? `<div class="d3">${info.map(esc).join('<br>')}</div>` : '') +
       `<div class="d4"><small>${autor(p) ? 'Zebrał(a): ' + esc(uname(autor(p))) : ''}${p.przypisany && p.przypisany !== autor(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
       (p.klient_telefon ? `<a class="go call" href="tel:${esc(digits(p.klient_telefon))}">${ic('phone')}Zadzwoń</a>` : '') +
       `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></li>`;
-  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
+  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
 }
-document.querySelectorAll('[data-deals]').forEach(b => b.onclick = () => openDeals(b.dataset.deals));
+$('klientbtn').onclick = () => openDeals('wszyscy');
+$('dealsback').onclick = () => openDeals('zespol');
 $('dealtabs').addEventListener('click', e => { const b = e.target.closest('[data-k]'); if (b) { dealTab = b.dataset.k; fillDeals(); } });
 $('dealsul').addEventListener('click', e => {
   const pb = e.target.closest('[data-per]'); if (pb) { e.stopPropagation(); SCOREP = pb.dataset.per; fillScore(); return; }
   const b = e.target.closest('button[data-who]'); if (!b) return; e.stopPropagation();
-  WHO = b.dataset.who; dealTab = b.dataset.k; fillDeals(); $('dealsul').scrollTop = 0;
+  WHO = b.dataset.who; dealTab = b.dataset.k; zWynikow = true; $('dealsq').value = ''; fillDeals(); $('dealsul').scrollTop = 0;
 }, true);
 $('dealsq').addEventListener('input', fillDeals);
 $('dealsclose').onclick = () => $('deals').classList.remove('open');
@@ -2644,7 +2659,7 @@ async function mojeFetch() {
 }
 async function openMoje() {
   closeSheets(); mojeLoadLocal(); mojeForm = null; if (!mojeMies) { const d = new Date(); mojeMies = [d.getFullYear(), d.getMonth()]; }
-  $('moje').classList.add('open'); fillMoje(MOJE.ok ? '' : 'Wczytuję…');
+  wynTabs('moje'); $('moje').classList.add('open'); fillMoje(MOJE.ok ? '' : 'Wczytuję…');
   const r = await mojeFetch();
   if (r === 'brak') { $('mojesub').textContent = 'Wkrótce'; $('mojebody').innerHTML = '<div class="mk"><div class="mempty">Ta funkcja nie jest jeszcze włączona. Pojawi się tu, gdy administrator ją uruchomi.</div></div>'; return; }
   if ($('moje').classList.contains('open') && !mojeForm)
@@ -2807,8 +2822,7 @@ async function fillDzien() {
   $('dzienbody').innerHTML = czesci.map(c => c[0]).join('');
   dzienTekst = `Podsumowanie dnia ${dz}\n\n` + czesci.map(c => c[1]).join('\n\n');
 }
-function openDzien() { closeSheets(); dzienDni = 0; $('dzien').classList.add('open'); fillDzien(); }
-$('dzienbtn').onclick = openDzien;
+function openDzien() { closeSheets(); dzienDni = 0; wynTabs('dzien'); $('dzien').classList.add('open'); fillDzien(); }
 $('dzienclose').onclick = () => $('dzien').classList.remove('open');
 $('dzienseg').addEventListener('click', e => { const b = e.target.closest('[data-d]'); if (b) { dzienDni = +b.dataset.d; fillDzien(); } });
 $('dziensend').onclick = async () => {
@@ -3648,39 +3662,6 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // karta domu: podyktowana notatka zapisuje się przy wyjściu z pola (zmiana z programu nie wywołuje „change”)
 $('note').addEventListener('blur', notaDyk);
 
-// ---------- Klienci (17.12.2026): spisani klienci konta i domy BZK/BIK; dane już w telefonie (P), bez nowych zapytań ----------
-let kTab = 'klienci';
-const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
-const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
-const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' '), p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
-function fillKlienci() {
-  const q = ($('klq').value || '').trim().toLowerCase();
-  const kl = P.filter(p => maKlienta(p) && mojKlient(p)), bz = P.filter(p => p.status === 'bzk' && autor(p) === ME.id);
-  $('kltabs').innerHTML = [['klienci', 'Klienci', kl.length], ['bzk', 'BZK/BIK', bz.length]]
-    .map(([k, l, n]) => `<button data-kt="${k}" class="${k === kTab ? 'on' : ''}">${l} <b>${n}</b></button>`).join('');
-  let list = (kTab === 'bzk' ? bz : kl).sort((a, b) => String(b.zmieniono || '').localeCompare(String(a.zmieniono || '')));
-  if (q) list = list.filter(p => [clientName(p), title(p), pelnyAdres(p), p.klient_telefon, p.produkt, p.notatka].join(' ').toLowerCase().includes(q));
-  $('klsub').textContent = 'Tylko Twoi klienci · ' + list.length + (q ? ' znalezionych' : '');
-  $('klbody').innerHTML = list.length ? list.map(p => {
-    const st = STAT[p.status], tel = p.klient_telefon;
-    return `<div class="krow" data-kp="${esc(p.id)}"><span class="kdot" style="background:${st.color}"></span><div class="c">` +
-      `<b>${esc(clientName(p) || (kTab === 'bzk' ? title(p) : 'Klient bez nazwiska'))}</b>` +
-      `<small>${esc(pelnyAdres(p) || title(p))}</small>` +
-      (kTab === 'bzk' ? `<small class="kn2">${esc(p.notatka || 'bez notatki')}</small>`
-        : `<small>${esc(st.label)}${p.produkt ? ' · ' + esc(p.produkt) : ''}</small>`) + '</div>' +
-      (tel ? `<a class="ktel" href="tel:${esc(digits(tel))}" aria-label="Zadzwoń ${esc(tel)}">${ic('phone')}<span>${esc(tel)}</span></a>` : '') + '</div>';
-  }).join('') : `<div class="mempty">${q ? 'Nic nie znaleziono.' : kTab === 'bzk' ? 'Brak domów ze statusem BZK/BIK.' : 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.'}</div>`;
-}
-function openKlienci(tab) { closeSheets(); if (tab) kTab = tab; $('klq').value = ''; $('klienci').classList.add('open'); fillKlienci(); }
-$('klientbtn').onclick = () => openKlienci();
-$('klienciclose').onclick = () => $('klienci').classList.remove('open');
-$('klq').addEventListener('input', fillKlienci);
-$('kltabs').addEventListener('click', e => { const b = e.target.closest('[data-kt]'); if (b) { kTab = b.dataset.kt; fillKlienci(); } });
-$('klbody').addEventListener('click', e => {
-  if (e.target.closest('.ktel')) return;   // telefon – zwykły link tel:
-  const r = e.target.closest('[data-kp]'), p = r && byId[r.dataset.kp]; if (!p) return;
-  $('klienci').classList.remove('open'); zListy(p, 14);
-});
 $('mojeclose').onclick = () => { $('moje').classList.remove('open'); mojeForm = null; };
 $('mojebody').addEventListener('click', e => {
   const mm = e.target.closest('[data-mm]');
@@ -3709,6 +3690,9 @@ function dayLabel(d) {
   const diff = Math.round((x - t) / 864e5), long = x.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
   return diff === 0 ? 'Dziś, ' + long : diff === 1 ? 'Jutro, ' + long : diff === -1 ? 'Wczoraj, ' + long : long.charAt(0).toUpperCase() + long.slice(1);
 }
+// dzisiejsze spotkania: moje = tylko te, które prowadzę; inaczej tak, jak pokazuje je „Grafik”
+const dzisSpotkania = moje => { const k = dayKey(new Date());
+  return !ME ? [] : P.filter(p => p.status === 'spotkanie' && p.termin && dayKey(new Date(p.termin)) === k && (moje || !szefRola() ? owner(p) === ME.id : byWho(p))); };
 function openGrafik() { closeSheets(); fillGrafik(); $('grafik').classList.add('open'); }
 function fillGrafik() {
   const pb = $('grafikseg').querySelector('[data-p="2"]'); pb.hidden = !POWROT; $('grafikseg').style.gridTemplateColumns = POWROT ? '1fr 1fr 1fr' : '';
