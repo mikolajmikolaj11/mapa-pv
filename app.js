@@ -66,13 +66,11 @@ const fullName = u => u ? (u.imie || u.email || '') : '';
 
 // ---------- Statusy i kolory ----------
 // who: 'admin' – widzi tylko administrator; 'team' – tylko menedżer i handlowiec; brak – wszyscy.
-// Zespół nie widzi rozróżnienia pewne/prawdopodobne – dla nich to po prostu „Do odwiedzenia”.
-// Dawne „stare pinezki” administratora są liczone jako „Nowe – pewne”.
+// Od 23.12 (życzenie użytkownika) wszyscy, także administrator, mają jedną grupę „Do odwiedzenia”. Baza liczy ją dalej w dwóch
+// częściach (nowe_p – pewne i dawne pinezki, nowe_m – prawdopodobne) – sumuje je cntRazem.
 // „usun” to pinezki ukryte przez administratora (kolumna ukryta_admin) – tylko u niego, zespół dalej je widzi.
 const STAT = {
-  nowe_p:   { label: 'Nowe – pewne',          color: '#16a34a', on: true,  who: 'admin' },
-  nowe_m:   { label: 'Nowe – prawdopodobne',  color: '#86efac', on: true,  who: 'admin' },
-  nowe:     { label: 'Do odwiedzenia',        color: '#16a34a', on: true,  who: 'team' },
+  nowe:     { label: 'Do odwiedzenia',        color: '#16a34a', on: true },
   reczne:   { label: 'Dodane ręcznie',        color: '#9333ea', on: true },
   ponownie: { label: 'Odwiedzić ponownie',    short: 'Ponownie',  color: '#f59e0b', on: true, icon: 'again', big: true },
   lead:     { label: 'Lead zebrany',          short: 'Leady',     color: '#0d9488', on: true, icon: 'lead',  big: true },
@@ -93,7 +91,9 @@ const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (ST
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
 const TILES = ['nikogo', 'nie', 'ponownie', 'spotkanie', 'lead', 'umowa', 'potencjal', 'bzk'];   // od najczęstszych pod drzwiami (ux 23.12)
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
-try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
+try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) { for (const k in f) if (STAT[k]) STAT[k].on = f[k];
+  if ('nowe_p' in f) STAT.nowe.on = f.nowe !== false && (f.nowe_p !== false || f.nowe_m !== false); } }   // ustawienia sprzed połączenia grup
+ catch (e) {}
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
 // RES[z] = rozdzielczość TILEMATRIX EPSG:2180:(z+2) z GetCapabilities GUGiK (ScaleDenominator × 0,00028), dokładnie.
@@ -300,8 +300,7 @@ function cat(p) {
   if (a && a.status === 'potencjal') return 'potencjal';
   if (POT.has(p.id) && widziPot()) return 'polecane';
   if (p.zrodlo === 'reczne') return 'reczne';
-  if (!isAdmin()) return 'nowe';
-  return p.zrodlo === 'stare' || p.pewnosc === 'pewne' ? 'nowe_p' : 'nowe_m';
+  return 'nowe';
 }
 function dist(a, b) { const R = 6371000, r = Math.PI / 180, dl = (b.lat - a.lat) * r, dn = (b.lon - a.lon) * r;
   const x = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(x)); }
@@ -406,7 +405,8 @@ const viewMode = () => isAdmin();
 // nic nie pobiera (tylko zmiana filtra, „Odśwież dane”, powrót do aplikacji). Przy dużych zbiorach – obszar jak dawniej.
 const GLOBAL_MAX = 5000;
 let GLOBAL = false;        // true – P zawiera włączone kategorie z całej bazy (LOADED), VIEWB nieużywane
-try { CNT = JSON.parse(localStorage.getItem('pv_cnt') || 'null'); } catch (e) {}   // ostatnie liczniki – decyzja bez czekania na bazę
+const cntRazem = c => { if (c && ('nowe_p' in c || 'nowe_m' in c)) { c.nowe = (c.nowe_p || 0) + (c.nowe_m || 0); delete c.nowe_p; delete c.nowe_m; } return c; };
+try { CNT = cntRazem(JSON.parse(localStorage.getItem('pv_cnt') || 'null')); } catch (e) {}   // ostatnie liczniki – decyzja bez czekania na bazę
 const catSum = cats => CNT ? [...cats].reduce((s, k) => s + (CNT[k] || 0), 0) : Infinity;
 const wantGlobal = () => viewMode() && catSum(onCats()) <= GLOBAL_MAX;
 // Szybki start: ostatni zestaw pinezek pobrany dla całej Polski (te same filtry, to samo konto) zapisany w telefonie,
@@ -445,7 +445,7 @@ function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.se
 // Warunki odpowiadają funkcji cat() (pobieramy nadzbiór; ostatecznie filtruje cat() jak dotąd):
 //  usun – ukryta_admin albo status 'usun' w pins, albo prywatny status 'ukryj' (pin_admin);
 //  statusy sprzedażowe – status w pins (bez ukrytych); potencjal – status w pins albo prywatny 'potencjal';
-//  reczne / nowe_p / nowe_m – bez statusu i nieukryte (+ źródło/pewność).
+//  reczne / nowe – bez statusu i nieukryte (reczne: + źródło).
 const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team' && STAT[k].who !== 'polecane');
 const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal', 'bzk'];
 const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
@@ -454,11 +454,8 @@ function areaFilter(cats) {
   const or = [], st = SALES.filter(k => cats.has(k)), free = 'status.is.null,ukryta_admin.is.false';
   if (cats.has('usun')) or.push('ukryta_admin.is.true', 'status.eq.usun');
   if (st.length) or.push(`and(status.in.(${st.join(',')}),ukryta_admin.is.false)`);
-  if (cats.has('nowe_m')) or.push(`and(${free})`);
-  else {
-    if (cats.has('nowe_p')) or.push(`and(${free},or(zrodlo.eq.stare,pewnosc.eq.pewne))`);
-    if (cats.has('reczne')) or.push(`and(${free},zrodlo.eq.reczne)`);
-  }
+  if (cats.has('nowe')) or.push(`and(${free})`);
+  else if (cats.has('reczne')) or.push(`and(${free},zrodlo.eq.reczne)`);
   const adm = [cats.has('potencjal') && 'potencjal', cats.has('usun') && 'ukryj'].filter(Boolean);
   return { or: or.join(','), adm };
 }
@@ -553,7 +550,7 @@ async function refreshCounts(now, quiet) {
       const { data, error } = await sb.rpc('pv_liczniki');
       if (error) { CNT_STALE = true; render(); return; }   // P3 (incydent 13.12): nie po cichu – liczniki oznaczone jako nieaktualne
       CNT_STALE = false;
-      CNT = Object.fromEntries(data.map(r => [r.kat, Number(r.n)]));
+      CNT = cntRazem(Object.fromEntries(data.map(r => [r.kat, Number(r.n)])));
       try { localStorage.setItem('pv_cnt', JSON.stringify(CNT)); } catch (_) {}
       if (quiet) return;
       if (!LOADING && wantGlobal() !== GLOBAL) reload(true); else render();   // zbiór urósł/zmalał ponad próg
@@ -597,7 +594,7 @@ async function reload(quiet, opts) {
 
 let lastCnt = () => 0;
 function renderStats() {
-  const C = lastCnt, todo = isAdmin() ? C('nowe_p') + C('nowe_m') : C('nowe');
+  const C = lastCnt;
   const chip = (k, label, n) => `<button class="chip" data-licz="${k}"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></button>`;   // dotknięcie = lista (ux 23.12)
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
@@ -610,7 +607,7 @@ function renderStats() {
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
-  $('stats').innerHTML = h + chip(isAdmin() ? 'nowe_p' : 'nowe', 'Do odwiedzenia', todo) +
+  $('stats').innerHTML = h + chip('nowe', STAT.nowe.label, C('nowe')) +
     ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
 }
 $('stats').addEventListener('click', e => {
@@ -644,7 +641,7 @@ function render() {
   const mine = Object.keys(STAT).filter(forMe);
   $('filtsum').textContent = mine.filter(k => STAT[k].on).length + ' z ' + mine.length;
   $('filters').innerHTML = Object.entries(STAT).filter(([k]) => forMe(k)).map(([k, v]) =>
-    `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span>${v.label}<span class="cnt">${C(k)}</span></label>`).join('');
+    `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span><span class="lb">${v.label}${k === 'ponownie' ? '<small>razem z „Nikogo nie ma”</small>' : ''}</span><span class="cnt">${C(k)}</span></label>`).join('');
   $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; zebrSprawdz();
   const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
   renderCechy(); $('menubtn').classList.toggle('filt', cf);
@@ -2097,15 +2094,13 @@ $('me').onclick = () => startGps(true);
 
 // ---------- Lista najbliższych ----------
 let LISTK = null;   // lista z licznika na górze: tylko ta kategoria; null = najbliższe według filtrów
-const LISTN = { nowe: ['nowe', 'nowe_p', 'nowe_m'], nowe_p: ['nowe', 'nowe_p', 'nowe_m'] };
 function openList(k) { closeSheets(); LISTK = k || null; fillList(); $('list').classList.add('open'); $('ul').scrollTop = 0; }
 function fillList() {
   const ref = me || { lat: map.getCenter().lat, lon: map.getCenter().lng };
   const naj = widziPot() && localStorage.getItem('pv_najpierw') !== '0';   // „Najpierw najlepsze”: domy wskazane przez właściciela na górze listy
-  const lk = LISTK && (LISTN[LISTK] || [LISTK]);
-  $('listtit').textContent = !LISTK ? 'Najbliższe domy' : LISTN[LISTK] ? 'Do odwiedzenia' : STAT[LISTK].label;
+  $('listtit').textContent = !LISTK ? 'Najbliższe domy' : STAT[LISTK].label;
   $('listnaj').hidden = !widziPot() || !!LISTK; $('listnajsw').checked = naj;
-  const ws = P.filter(p => (lk ? lk.includes(cat(p)) : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
+  const ws = P.filter(p => (LISTK ? cat(p) === LISTK : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
   const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
   $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + (LISTK ? ', najbliższe na górze' : ', według filtrów');
   $('ul').innerHTML = vis.map(([d, p]) =>
@@ -2133,11 +2128,11 @@ const T_KEYS = ['id', 'lat', 'lon', 'adres', 'miejscowosc', 'gmina', 'status', '
 let TRASA = null, TSTART = null, pickStart = false, TOBJ = {}, THL = null;
 const trasa = { ms: 0, setup: false };
 const tLayer = L.layerGroup().addTo(map);
-const tDefCats = () => isAdmin() ? ['nowe_p', 'nowe_m', 'reczne', 'ponownie', 'potencjal'] : ['nowe', 'reczne', 'ponownie'];
+const tDefCats = () => isAdmin() ? ['nowe', 'reczne', 'ponownie', 'potencjal'] : ['nowe', 'reczne', 'ponownie'];
 function tUst() {
   let s = null; try { s = JSON.parse(localStorage.getItem(TRS) || 'null'); } catch (e) {}
   if (!s || !ME || s.uid !== ME.id) s = { uid: ME && ME.id, n: 30, cats: tDefCats() };
-  s.cats = s.cats.filter(k => STAT[k] && forMe(k)); return s;
+  s.cats = [...new Set(s.cats.map(k => k === 'nowe_p' || k === 'nowe_m' ? 'nowe' : k))].filter(k => STAT[k] && forMe(k)); return s;
 }
 function tUstSave(s) { try { localStorage.setItem(TRS, JSON.stringify(s)); } catch (e) {} }
 const tp = id => byId[id] || TOBJ[id];   // aktualny obiekt domu (z mapy, a gdy go tam nie ma – z trasy)
