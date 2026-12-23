@@ -422,7 +422,6 @@ function cacheShow() {   // zwraca true, jeśli coś narysowano z pamięci telef
 // zmieniono (P1, 21.12) – wersja wiersza: bez niej nie da się sprawdzić przed zapisem, czy ktoś nie zmienił domu.
 const LITE = 'id,lat,lon,status,ukryta_admin,zrodlo,pewnosc,adres,miejscowosc,gmina,pv,notatka,zmieniono';
 const fetchWhere = (fn, cols, seq) => fetchPaged('pins', cols || '*', fn, 'id', seq);
-const fetchAllPins = () => fetchWhere(q => q);
 const asLite = r => { delete r.pin_admin; r._lite = true; return r; };
 function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.set(x.id, x); for (const x of full) m.set(x.id, x); return [...m.values()]; }
 // Administrator: z bazy pobieramy tylko domy, które mogą być widoczne przy włączonych filtrach.
@@ -1926,7 +1925,7 @@ async function setStatus(s0, clear) {
 }
 $('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
-// dzięki temu każda usunięta pinezka zostaje w eksporcie z informacją „jest / nie ma PV” dla modelu.
+// dzięki temu przy każdej usuniętej pinezce zostaje w bazie informacja „jest / nie ma PV”.
 async function hidePin(pv, wid) {   // wid – stan z chwili dotknięcia „Usuń”
   const p = cur; if (!p) return; $('delask').hidden = true;
   const patch = { ukryta_admin: true }; if (pv) patch.pv = pv;
@@ -3749,184 +3748,6 @@ $('dealsul').addEventListener('click', e => {
   const p = byId[li.dataset.id]; if (!p) return;
   $('deals').classList.remove('open'); zListy(p, 14);
 });
-
-// ---------- Import pinezek z pliku ----------
-function parseCSV(text) {
-  const rows = []; let row = [], f = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"' && text[i + 1] === '"') { f += '"'; i++; } else if (c === '"') q = false; else f += c; }
-    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
-    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
-    else f += c;
-  }
-  if (f || row.length) { row.push(f); rows.push(row); }
-  const h = rows.shift().map(s => s.trim().toLowerCase());
-  return rows.filter(r => r.length > 1).map(r => Object.fromEntries(h.map((k, i) => [k, r[i]])));
-}
-function normalize(r) {
-  const lat = parseFloat(r.lat), lon = parseFloat(r.lon); if (!isFinite(lat) || !isFinite(lon)) return null;
-  return {
-    id: r.id || ('d' + Math.round(lat * 1e5) + '_' + Math.round(lon * 1e5)),
-    adres: r.adres || null, miejscowosc: r.miejscowosc || null, gmina: r.gmina || null, lat, lon,
-    zrodlo: r.zrodlo || 'nowe', pewnosc: r.pewnosc || null, wynik: r.wynik != null && r.wynik !== '' ? Number(r.wynik) : null,
-    obszar: r.obszar || null,
-    kod_pocztowy: KOD_RE.test(String(r.kod_pocztowy || '').trim()) ? String(r.kod_pocztowy).trim() : null   // 18.12: jak wgraj_powiaty.py; zły kod = brak
-  };
-}
-// Wstawianie pinezek z kodem pocztowym. Przed sql/25 (brak kolumny kod_pocztowy w bazie) – ponowienie tej samej porcji bez pola.
-const KOD_RE = /^[0-9]{2}-[0-9]{3}$/;
-let KOD_KOLUMNA = true;
-const bezKodu = rows => rows.map(({ kod_pocztowy, ...r }) => r);
-const bladKolumnyKodu = e => !!e && /kod_pocztowy/.test(String(e.message || '') + ' ' + String(e.details || '')) && /column|kolumn|schema/i.test(String(e.message || '') + ' ' + String(e.code || ''));
-async function wstawPiny(rows, select) {
-  const run = rs => { const q = sb.from('pins').upsert(KOD_KOLUMNA ? rs : bezKodu(rs), { onConflict: 'id', ignoreDuplicates: true }); return select ? q.select('id') : q; };
-  let r = await run(rows);
-  if (r.error && KOD_KOLUMNA && bladKolumnyKodu(r.error)) { KOD_KOLUMNA = false; r = await run(rows); }
-  return r;
-}
-$('importbtn').onclick = () => { if (isAdmin()) $('file').click(); };
-$('file').onchange = async e => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file || !isAdmin()) return;
-  try {
-    const text = await file.text();
-    const raw = file.name.toLowerCase().endsWith('.csv') ? parseCSV(text) : JSON.parse(text);
-    const rows = raw.map(normalize).filter(Boolean);
-    if (!rows.length) { msg('W pliku nie ma pinezek.'); return; }
-    let added = 0; msg('Importuję ' + rows.length + ' pinezek…', 0);
-    for (let i = 0; i < rows.length; i += 500) {
-      const { data, error } = await wstawPiny(rows.slice(i, i + 500), true);
-      if (error) throw error; added += (data || []).length;
-    }
-    $('panel').classList.remove('open');
-    map.fitBounds(L.latLngBounds(rows.map(r => [r.lat, r.lon])), { padding: [30, 30] });
-    await loadAll();
-    msg('Gotowe: dodano ' + added + ' nowych pinezek (pominięto już istniejące).', 5000);
-  } catch (err) { msg('Import nieudany: ' + (err.message || err), 6000); }
-};
-
-// ---------- Aktualizacja powiatu (nowa wersja modelu) ----------
-// Adres po normalizacji – jak adres_klucz() w narzedzia/wgraj_powiaty.py (test: narzedzia/test_regula_adresu_app.py).
-// Uwaga: narzędzie wgrywania ma dodatkowo regułę „ten sam budynek BDOT co pinezka z działaniem” (WETO kontrolera 20.12, wariant A);
-// w aplikacji nie ma danych BDOT, więc przycisk stosuje wariant B (pinezka z działaniem spoza pliku < 10 m -> pomiń).
-function adresKlucz(a) {
-  let s = typeof a === 'string' ? a.trim().toLowerCase() : '';
-  s = s.replace(/^(?:(?:ul|al|os|pl)\.\s*|(?:ul|ulica|al|aleja|aleje|os|osiedle|pl|plac)\s+)/u, '').replace(/[.,;]/g, ' ').replace(/\s+/g, ' ').trim();
-  s = s.replace(/(\d)\s+(\p{L})(?![\p{L}\p{N}_])/gu, '$1$2').replace(/\s*\/\s*/g, '/');
-  return s;
-}
-function tenSamAdres(a, b) {   // prawda = ten sam dom (nowego nie dodajemy); pusty adres = jak dawniej
-  const ka = adresKlucz(a.adres), kb = adresKlucz(b.adres);
-  if (!ka || !kb) return true;
-  if (ka !== kb) return false;
-  const ma = adresKlucz(a.miejscowosc), mb = adresKlucz(b.miejscowosc);
-  return !ma || !mb || ma === mb;
-}
-$('updbtn').onclick = () => { if (isAdmin()) $('updfile').click(); };
-// Od 21.12.2026 (warunek kontrolera do „potencjał od kliknięcia”, sql/26): gdy w bazie działa automat zapisujący status
-// „potencjał” przy ocenianiu (jest tabela pin_admin_dziennik), ten przycisk jest WYŁĄCZONY – usuwałby pinezki według
-// prywatnych statusów wczytanych przy otwarciu strony i mógłby skasować dom ze statusem klikniętym chwilę wcześniej.
-// Powiaty wgrywa wtedy tylko narzędzie (wgraj.py – jedna transakcja z blokadą). Nie da się sprawdzić = też wyłączony.
-async function automatPotencjal() {
-  try {
-    const { error } = await sb.from('pin_admin_dziennik').select('nr').limit(1);
-    if (!error) return 'tak';
-    return (error.code === 'PGRST205' || error.code === '42P01') ? 'nie' : 'nie_wiadomo';   // brak tabeli = automat nie działa
-  } catch (e) { return 'nie_wiadomo'; }
-}
-$('updfile').onchange = async e => {
-  const file = e.target.files[0]; e.target.value = ''; if (!file || !isAdmin()) return;
-  const automat = await automatPotencjal();
-  if (automat !== 'nie') {
-    msg(automat === 'tak' ? 'Aktualizacja powiatu z pliku jest wyłączona – powiaty wgrywa teraz narzędzie. Nic nie zmieniono.'
-      : 'Nie udało się sprawdzić, czy wolno aktualizować powiat z pliku (brak połączenia?). Nic nie zmieniono.', 8000);
-    return;
-  }
-  try {
-    const rows = JSON.parse(await file.text()).map(normalize).filter(Boolean);
-    const areas = [...new Set(rows.map(r => r.obszar).filter(Boolean))];
-    if (!rows.length || !areas.length) { msg('Plik nie wygląda na plik powiatu.'); return; }
-    const ALL = await fetchAllPins(), byAll = Object.fromEntries(ALL.map(p => [p.id, p]));   // pełne dane, nie tylko widoczny obszar
-    // prywatne statusy też chronią pinezkę; od 21.12 także przekazanie domu (przypisany) – jak w narzedzia/wgraj_powiaty.py
-    const touched = p => !!(p.status || p.pv || p.notatka || p.zrodlo === 'reczne' || p.ukryta_admin || p.przypisany || p.powrot || (ADM[p.id] && ADM[p.id].status));   // C4: także termin powrotu
-    const inArea = ALL.filter(p => areas.includes(p.obszar));
-    const newIds = new Set(rows.map(r => r.id));
-    const toDelete = inArea.filter(p => !touched(p) && !newIds.has(p.id)).map(p => p.id);
-    // nie dodawaj obok miejsc już obsłużonych (< 30 m) ani obok istniejących pinezek (< 15 m) – ale od 20.12 (decyzja
-    // użytkownika) tylko domów z TYM SAMYM adresem; sąsiedni dom z innym adresem (14 i 14A, bliźniak) dostaje własną pinezkę.
-    // Pusty adres po którejkolwiek stronie = jak dawniej (pomijamy). Ta sama reguła: narzedzia/wgraj_powiaty.py --regula-adresu.
-    const keep = ALL.filter(p => !toDelete.includes(p.id));
-    const near = (r, list, m) => list.some(p => dist(p, r) < m && tenSamAdres(r, p));
-    const handled = keep.filter(touched);
-    // wariant B kontrolera (20.12): pinezka z działaniem, której id nie ma w pliku, bliżej niż 10 m = ten sam dom
-    // (np. ukryta stara pinezka z innym zapisem adresu) – pomijamy jak dawniej. Narzędzie robi to dokładniej (budynek BDOT).
-    const handledObce = handled.filter(p => !newIds.has(p.id));
-    const blisko = (r, list, m) => list.some(p => dist(p, r) < m);
-    const toAdd = rows.filter(r => !byAll[r.id] && !blisko(r, handledObce, 10) && !near(r, handled, 30) && !near(r, keep, 15));
-    msg(`Aktualizuję ${areas.join(', ')}: usuwam ${toDelete.length} nieruszonych, dodaję ${toAdd.length} nowych…`, 0);
-    for (let i = 0; i < toDelete.length; i += 200) {
-      const { error } = await sb.from('pins').delete().in('id', toDelete.slice(i, i + 200)); if (error) throw error;
-    }
-    for (let i = 0; i < toAdd.length; i += 500) {
-      const { error } = await wstawPiny(toAdd.slice(i, i + 500)); if (error) throw error;
-    }
-    await loadAll(); $('panel').classList.remove('open');
-    msg(`Gotowe (${areas.join(', ')}): usunięto ${toDelete.length} starych nieruszonych, dodano ${toAdd.length} nowych${toAdd.length ? (KOD_KOLUMNA ? ` (z kodem pocztowym ${toAdd.filter(r => r.kod_pocztowy).length})` : ' (baza jeszcze bez kolumny kodu pocztowego – kody pominięte)') : ''}. Twoje statusy, oceny i ukryte pinezki zostały bez zmian.`, 8000);
-  } catch (err) { msg('Aktualizacja nieudana: ' + (err.message || err), 6000); }
-};
-
-// ---------- Moje statusy z pliku (prywatne, tylko administrator) ----------
-// Plik statusy/{powiat}.json: lista {id, stare_id, pv, status, lat, lon}. Upsert do pin_admin:
-// pin_id = id, a jeśli takiej pinezki nie ma w pins – stare_id. Można wybrać kilka plików naraz.
-$('statbtn').onclick = () => { if (isAdmin()) $('statfile').click(); };
-$('statfile').onchange = async e => {
-  const files = [...e.target.files]; e.target.value = ''; if (!files.length || !isAdmin()) return;
-  try {
-    let raw = [];
-    for (const f of files) { const j = JSON.parse(await f.text()); if (!Array.isArray(j)) throw new Error(f.name + ': to nie jest lista statusów'); raw = raw.concat(j); }
-    const ST = { potencjal: 'potencjal', 'potencjał': 'potencjal', ukryj: 'ukryj', usun: 'ukryj', 'usuń': 'ukryj' };
-    const items = raw.map(r => ({ id: r.id ? String(r.id) : null, stare: r.stare_id ? String(r.stare_id) : null,
-      status: r.status ? (ST[String(r.status).toLowerCase()] || 'zly') : null, pv: r.pv === 'jest' || r.pv === 'nie' ? r.pv : null }))
-      .filter(r => r.id || r.stare);
-    const zle = items.filter(r => r.status === 'zly').length;
-    msg('Sprawdzam ' + items.length + ' domów z ' + files.length + ' plików…', 0);
-    const ids = [...new Set(items.flatMap(r => [r.id, r.stare]).filter(Boolean))], exist = new Set();
-    for (let i = 0; i < ids.length; i += 300) {
-      const { data, error } = await sb.from('pins').select('id').in('id', ids.slice(i, i + 300));
-      if (error) throw error; data.forEach(x => exist.add(x.id));
-    }
-    const now = new Date().toISOString(), rows = new Map(); let brak = 0;
-    for (const r of items) {
-      if (r.status === 'zly') continue;
-      const pid = exist.has(r.id) ? r.id : exist.has(r.stare) ? r.stare : null;
-      if (!pid) { brak++; continue; }
-      rows.set(pid, { pin_id: pid, status: r.status, pv: r.pv, zmieniono: now });   // przy powtórce wygrywa ostatni wpis
-    }
-    const list = [...rows.values()];
-    for (let i = 0; i < list.length; i += 500) {
-      const { error } = await sb.from('pin_admin').upsert(list.slice(i, i + 500), { onConflict: 'pin_id' }); if (error) throw error;
-    }
-    await loadAll({ adm: true }); $('panel').classList.remove('open');
-    const n = k => list.filter(r => r.status === k).length;
-    msg(`Gotowe: zapisano ${list.length} statusów (potencjał: ${n('potencjal')}, ukryte: ${n('ukryj')}).` +
-      (brak ? ` Pominięto ${brak} – brak takiej pinezki w aplikacji.` : '') + (zle ? ` Pominięto ${zle} z nieznanym statusem.` : '') +
-      ' Widzisz je tylko Ty.', 9000);
-  } catch (err) { msg('Wczytywanie statusów nieudane: ' + (err.message || err), 7000); }
-};
-
-// ---------- Eksport ocen (format bez zmian – korzysta z niego model) ----------
-$('exportbtn').onclick = async () => {
-  if (!isAdmin()) return;
-  msg('Przygotowuję eksport…', 0);
-  let ALL; try { ALL = await fetchAllPins(); } catch (e) { msg('Eksport wymaga internetu: ' + (e.message || e), 5000); return; }
-  // ukryte przez administratora eksportujemy jak dawniej, ze statusem 'usun' (gdy nie mają innego statusu)
-  const rows = ALL.filter(p => p.pv || p.status || p.zrodlo === 'reczne' || p.ukryta_admin).map(p => ({ id: p.id, lat: p.lat, lon: p.lon, zrodlo: p.zrodlo, pewnosc: p.pewnosc,
-    wynik: p.wynik, obszar: p.obszar, status: p.status || (p.ukryta_admin ? 'usun' : null), pv: p.pv || (p.status === 'umowa' ? 'jest' : null), zmieniono: p.zmieniono }));
-  const blob = new Blob([JSON.stringify(rows)], { type: 'application/json' });
-  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = 'pv_weryfikacja_' + new Date().toISOString().slice(0, 10) + '.json'; document.body.appendChild(a); a.click(); a.remove();
-  msg('Wyeksportowano ' + rows.length + ' pinezek z Twoimi ocenami. Plik jest w folderze pobranych.', 5000);
-};
 
 // ---------- Szukaj adresu (14.12.2026) ----------
 // 1) Domy z pinezek, które aplikacja już ma w pamięci (bez internetu, na bieżąco przy pisaniu).
