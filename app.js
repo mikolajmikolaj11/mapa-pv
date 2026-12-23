@@ -644,7 +644,7 @@ function render() {
   $('filtsum').textContent = mine.filter(k => STAT[k].on).length + ' z ' + mine.length;
   $('filters').innerHTML = Object.entries(STAT).filter(([k]) => forMe(k)).map(([k, v]) =>
     `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span>${v.label}<span class="cnt">${C(k)}</span></label>`).join('');
-  $('cnt_klienci').textContent = dealLista('wszyscy').length || '';
+  $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; zebrSprawdz();
   const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
   renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
@@ -1198,7 +1198,7 @@ function renderKlient(p) {
     (det.length ? `<div class="kd">${det.map(esc).join('<br>')}</div>` : '') +
     `<div class="kr">${p.klient_telefon ? `<a class="call" href="tel:${esc(digits(p.klient_telefon))}">${ic('phone')}Zadzwoń</a>` : ''}` +
     (k ? `<button type="button" id="kedit">${ic('pencil')}Edytuj dane</button>` : '') + '</div>' +
-    (k ? `<div class="kown"><span>Zebrał(a): <b>${esc(uname(autor(p)) || '–')}</b></span>` +
+    (k ? `<div class="kown"><span>Zebrał(a): <b>${esc(uname(zebral(p)) || '–')}</b></span>` +
       (canAssign() ? `<label>Prowadzi <select id="kassign">${assignOptions(p)}</select></label>`
                    : p.przypisany ? `<span>Prowadzi: <b>${esc(uname(p.przypisany))}</b></span>` : '') + '</div>' : '');
   const wid = widok(p), b = document.getElementById('kedit');   // wid – stan, który pokazuje ta ramka
@@ -2483,7 +2483,37 @@ function closeSheets() {
 let dealTab = 'wszyscy', zWynikow = false;
 const DEAL_LBL = { wszyscy: 'Wszyscy', lead: 'Leady', spotkanie: 'Spotk.', umowa: 'Umowy', bzk: 'BZK' };
 const szefRola = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
-const mojKlient = p => !!ME && (owner(p) === ME.id || autor(p) === ME.id);
+// Handlowiec widzi klientów, których prowadzi albo zebrał. Gdy szef zmieni status, autorem statusu jest szef, więc zebranie
+// sprawdzamy w historii: ostatni status nadany przez to konto to lead, spotkanie albo umowa (tylko odczyt własnych wpisów).
+// Wynik dla domu ważny do jego następnej zmiany i zapamiętany w telefonie (lista działa też bez internetu).
+let ZEBR = null, zebrTrwa = false, zebrKiedy = 0;
+const zebrKey = () => 'pv_zebr_' + ME.id;
+function zebrStan(p) {   // true – zebrane przez to konto, false – nie, undefined – jeszcze nie sprawdzone
+  if (!ZEBR || ZEBR.u !== ME.id) { let m = null; try { m = JSON.parse(localStorage.getItem(zebrKey()) || 'null'); } catch (e) {} ZEBR = { u: ME.id, m: m || {} }; }
+  const w = ZEBR.m[p.id]; return w && w[0] === p.zmieniono ? w[1] : undefined;
+}
+const mojWprost = p => owner(p) === ME.id || autor(p) === ME.id;
+const zebrBrak = () => !ME || szefRola() ? [] : P.filter(p => DEALS.includes(p.status) && !mojWprost(p) && zebrStan(p) === undefined);
+async function zebrSprawdz() {
+  if (zebrTrwa || !navigator.onLine || Date.now() - zebrKiedy < 15000) return;   // po nieudanej próbie nie częściej niż co 15 s
+  const l = zebrBrak().map(p => [p.id, p.zmieniono]); if (!l.length) return;
+  zebrTrwa = true; const u = ME.id; let ok = true;
+  try {
+    for (let i = 0; i < l.length; i += 100) {
+      const cz = l.slice(i, i + 100);
+      const { data, error } = await sb.from('historia').select('pin_id,czas,status_po').eq('rodzaj', 'status').eq('user_id', u)
+        .in('pin_id', cz.map(x => x[0])).order('czas', { ascending: false }).limit(1000);
+      if (error) throw error; if (!ME || ME.id !== u) return;
+      const ost = {}; for (const r of data || []) if (!(r.pin_id in ost)) ost[r.pin_id] = DEALS.includes(r.status_po);
+      for (const [id, z] of cz) ZEBR.m[id] = [z, !!ost[id]];
+    }
+    const jest = new Set(P.map(p => p.id)); for (const id in ZEBR.m) if (!jest.has(id)) delete ZEBR.m[id];
+    try { localStorage.setItem(zebrKey(), JSON.stringify(ZEBR.m)); } catch (e) {}
+  } catch (e) { ok = false; zebrKiedy = Date.now(); } finally { zebrTrwa = false; }
+  if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; if ($('deals').classList.contains('open')) fillDeals(); }
+}
+const mojKlient = p => !!ME && (mojWprost(p) || zebrStan(p) === true);
+const zebral = p => !szefRola() && ME && autor(p) !== ME.id && zebrStan(p) === true ? ME.id : autor(p);   // do napisu „Zebrał(a)”
 const maKlienta = p => DEALS.includes(p.status) && (p.status === 'umowa' || p.klient_imie || p.klient_nazwisko || p.klient_telefon);
 const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' '), p.gmina ? 'gm. ' + p.gmina : ''].filter(Boolean).join(', ');
 // handlowiec: tylko swoi; menedżer i administrator: według pola „Osoba”; BZK/BIK zawsze tylko własne
@@ -2500,7 +2530,7 @@ document.querySelectorAll('.wyntabs').forEach(b => b.addEventListener('click', e
 }));
 function openDeals(k) {
   if (k === 'zespol' && !szefRola()) k = 'wszyscy';
-  dealTab = k; zWynikow = false; $('dealsq').value = ''; closeSheets(); fillDeals(); $('deals').classList.add('open');
+  dealTab = k; zWynikow = false; zebrKiedy = 0; zebrSprawdz(); $('dealsq').value = ''; closeSheets(); fillDeals(); $('deals').classList.add('open');
 }
 // Wyniki: ile różnych domów dana osoba oznaczyła w okresie (z historii), plus skuteczność lejka.
 let SCOREP = 'miesiac', SCORE = {};
@@ -2564,7 +2594,13 @@ function fillDeals() {
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : dealTab === 'umowa' ? (a, b) => umDnia(b).localeCompare(umDnia(a)) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : (a, b) => String(b.zmieniono).localeCompare(String(a.zmieniono)));
-  $('dealssub').textContent = dealTab === 'spotkanie' ? 'Najbliższe terminy na górze' : dealTab === 'bzk' ? 'BZK/BIK: tylko Twoje, najnowsze na górze' : 'Najnowsze na górze';
+  // handlowiec: licznik na mapie obejmuje też klientów kolegów – lista mówi, skąd różnica
+  const obcy = szefRola() || dealTab === 'bzk' ? [] : P.filter(p => (dealTab === 'wszyscy' ? maKlienta(p) : p.status === dealTab) && !mojKlient(p));
+  const nspr = obcy.filter(p => zebrStan(p) === undefined).length, inni = obcy.length - nspr;
+  const tylko = szefRola() || dealTab === 'bzk' ? '' : 'Tylko Twoi klienci.' + (inni ? ` Klienci innych osób na tym terenie: ${inni}.` : '') +
+    (nspr ? navigator.onLine && !zebrKiedy ? ' Sprawdzam jeszcze: ' + nspr + '.' : ` Do sprawdzenia, gdy wróci internet: ${nspr}.` : '') + ' ';
+  const filtr = cechyAkt().length ? ' Lista pomija filtr cech domu.' : '';
+  $('dealssub').textContent = tylko + (dealTab === 'spotkanie' ? 'Najbliższe terminy na górze' : dealTab === 'bzk' ? 'BZK/BIK: tylko Twoje, najnowsze na górze' : 'Najnowsze na górze') + filtr;
   $('dealsul').innerHTML = list.map(p => {
     const um = p.status === 'umowa';
     const info = [dealTab === 'wszyscy' ? STAT[p.status].label : '', um && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', p.status === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon ? 'Tel. ' + p.klient_telefon : '', p.notatka || ''].filter(Boolean);
@@ -2572,10 +2608,10 @@ function fillDeals() {
       `<div class="d1"><span class="dot" style="background:${STAT[p.status].color}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((um ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
       `<div class="d2">${esc(title(p))}${p.gmina ? ', gm. ' + esc(p.gmina) : ''}</div>` +
       (info.length ? `<div class="d3">${info.map(esc).join('<br>')}</div>` : '') +
-      `<div class="d4"><small>${autor(p) ? 'Zebrał(a): ' + esc(uname(autor(p))) : ''}${p.przypisany && p.przypisany !== autor(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
+      `<div class="d4"><small>${zebral(p) ? 'Zebrał(a): ' + esc(uname(zebral(p))) : ''}${p.przypisany && p.przypisany !== zebral(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
       (p.klient_telefon ? `<a class="go call" href="tel:${esc(digits(p.klient_telefon))}">${ic('phone')}Zadzwoń</a>` : '') +
       `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></li>`;
-  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
+  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : obcy.length ? 'Nie masz tu swoich klientów.' + (inni ? ' Domy pokazane w liczniku należą do innych osób.' : '') : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
 }
 $('klientbtn').onclick = () => openDeals('wszyscy');
 $('dealsback').onclick = () => openDeals('zespol');

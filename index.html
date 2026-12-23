@@ -123,7 +123,7 @@
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(15,23,42,.16)}
   .seg button[data-v=jest].on .ic{color:#16a34a}
   .seg button[data-v=nie].on .ic{color:#dc2626}
-  .tiles{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .tiles{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}.st{min-width:0;overflow-wrap:anywhere;hyphens:auto}
   .st{--c:#6b7280;display:flex;align-items:center;gap:10px;padding:13px 12px;border-radius:16px;border:1.5px solid var(--line);background:#fff;font-size:14px;font-weight:650;text-align:left;line-height:1.2}
   .st .ic{color:var(--c);width:22px;height:22px}
   .st.on{background:var(--c);border-color:var(--c);color:#fff}
