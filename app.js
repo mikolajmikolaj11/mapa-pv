@@ -91,9 +91,19 @@ const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (ST
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
 const TILES = ['nikogo', 'nie', 'ponownie', 'spotkanie', 'lead', 'umowa', 'potencjal', 'bzk'];   // od najczęstszych pod drzwiami (ux 23.12)
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
-try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) { for (const k in f) if (STAT[k]) STAT[k].on = f[k];
-  if ('nowe_p' in f) STAT.nowe.on = f.nowe !== false && (f.nowe_p !== false || f.nowe_m !== false); } }   // ustawienia sprzed połączenia grup
- catch (e) {}
+// Włączone grupy pamiętane osobno dla konta (23.12) – na jednym telefonie bywa handlowiec i administrator. Konto bez własnych
+// ustawień zaczyna od dawnych, wspólnych. Przed zalogowaniem konto nie jest znane, więc ustawia je loadMe.
+const STAT_ON = Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on]));
+const filtrKl = () => 'pv_filters' + (ME ? '_' + ME.id : '');
+function filtryWczytaj() {
+  for (const k in STAT) STAT[k].on = STAT_ON[k];
+  try {
+    const f = JSON.parse(localStorage.getItem(filtrKl()) || localStorage.getItem('pv_filters') || 'null'); if (!f) return;
+    for (const k in f) if (STAT[k]) STAT[k].on = f[k];
+    if ('nowe_p' in f) STAT.nowe.on = f.nowe !== false && (f.nowe_p !== false || f.nowe_m !== false);   // ustawienia sprzed połączenia grup
+  } catch (e) {}
+}
+filtryWczytaj();
 
 // ---------- Mapa: ortofotomapa Geoportalu na żywo (układ PUWG 1992) ----------
 // RES[z] = rozdzielczość TILEMATRIX EPSG:2180:(z+2) z GetCapabilities GUGiK (ScaleDenominator × 0,00028), dokładnie.
@@ -109,6 +119,8 @@ let view = { c: [51.75, 19.45], z: 4 };
 try { const v = JSON.parse(localStorage.getItem('pv_view') || 'null'); if (v) view = v; } catch (e) {}
 // minZoom 0 – na telefonie widać całą Polskę (z granicami województw); wcześniej 2 (ok. 200 km szerokości)
 const map = L.map('map', { crs, zoomControl: false, minZoom: 0, maxZoom: 15, preferCanvas: true }).setView(view.c, view.z);
+// Podwójne stuknięcie na największym powiększeniu prosiło o poziom, którego nie ma, i kończyło się błędem „coordinates must be finite numbers”
+{ const zz = map.setZoomAround; map.setZoomAround = function (p, z, o) { return zz.call(this, p, this._limitZoom(z), o); }; }
 L.control.zoom({ position: 'bottomleft' }).addTo(map);
 const ORTO = 'https://mapy.geoportal.gov.pl/wss/service/PZGIK/ORTO/WMTS/StandardResolution?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTOFOTOMAPA&STYLE=default&FORMAT=image/jpeg&TILEMATRIXSET=EPSG:2180';
 const Orto = L.TileLayer.extend({ getTileUrl: c => `${ORTO}&TILEMATRIX=EPSG:2180:${c.z + 2}&TILEROW=${c.y}&TILECOL=${c.x}` });
@@ -281,7 +293,7 @@ const Pin = L.CircleMarker.extend({
 // jest, żaden komunikat nie mówi „zapisano” i każdy ostrzega przed zamknięciem aplikacji.
 const BRAK = 'Telefon nie ma miejsca na zapis zmian – nie zamykaj aplikacji, dopóki się nie wyślą.';
 function msg(t, ms) {
-  if (msg.brak) { t = t === BRAK || /^(Zapisano|Notatka zapisana|Dodano|Status wyczyszczony|Wyczyszczono)/.test(t) ? BRAK : t + ' ' + BRAK; ms = ms === 0 ? 0 : Math.max(ms || 0, 8000); }
+  if (msg.brak) { t = t === BRAK || /^(Zapisano|Notatka zapisana|Dodano|Status wyczyszczony|Wyczyszczono|Czeka na internet)/.test(t) ? BRAK : t + ' ' + BRAK; ms = ms === 0 ? 0 : Math.max(ms || 0, 8000); }
   const m = $('msg'); m.textContent = t; m.style.display = 'block'; clearTimeout(msg.h); if (ms !== 0) msg.h = setTimeout(() => m.style.display = 'none', ms || 2500);
 }
 const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -348,6 +360,7 @@ async function loadMe() {
   const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (error) throw error;
   ME = data || { id: user.id, email: user.email, rola: null };
+  filtryWczytaj();
   document.body.classList.remove('role-admin', 'role-manager', 'role-handlowiec');
   if (ME.rola) document.body.classList.add('role-' + ME.rola);
   const n = fullName(ME);
@@ -651,15 +664,28 @@ function render() {
 }
 $('filters').addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return; STAT[k].on = e.target.checked;
-  try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
+  try { localStorage.setItem(filtrKl(), JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
   render(); fetchMissing();
 });
 $('panel').addEventListener('click', e => { if (e.target === $('panel') && e.clientX < $('panel').getBoundingClientRect().left) $('panel').classList.remove('open'); });   // dotknięcie przyciemnionej części
+// Wyjście z okna (✕, „‹ Menu”) pyta o wpisany, a niezapisany cel miesięczny i niedokończone nowe konto (23.12)
+function niezapisane(s) {
+  if (s.id === 'moje') return mojeForm && $('mcu') && $('mcu').value.trim() !== String(mojeForm.umowy ?? '') ? 'Wpisany cel miesięczny nie jest zapisany.' : '';
+  const f = s.id === 'team' && $('accform');
+  return f && !f.querySelector('[type=submit]').disabled && ($('a_imie').value.trim() || $('a_email').value.trim()) ? 'Nowe konto nie jest jeszcze utworzone, wpisane dane znikną.' : '';
+}
+async function porzuc(s) {   // true = użytkownik świadomie wychodzi bez zapisania
+  if (!(await pytaj('Wyjść bez zapisania?', niezapisane(s), 'Tak, wyjdź'))) return false;
+  if (s.id === 'moje') mojeForm = null; else if ($('accform')) $('accform').reset();
+  return true;
+}
+const zamknijPytajac = (s, zamknij) => { if (!niezapisane(s)) { zamknij(); return; } porzuc(s).then(t => { if (t) zamknij(); }); };
 $('panelclose').onclick = () => $('panel').classList.remove('open');
 // „‹ Menu” (23.12): okno zamyka się tak samo jak przyciskiem ✕ i wraca menu główne; ze śledzenia – powrót do okna „Zespół”
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const b = e.target.closest('[data-wroc]'); if (!b) return;
-  b.closest('.sheet').querySelector('.x').click();
+  const s = b.closest('.sheet'); if (niezapisane(s) && !(await porzuc(s))) return;
+  s.querySelector('.x').click();
   if (b.dataset.wroc === 'zespol') $('teambtn').click(); else $('panel').classList.add('open');
 });
 $('menubtn').onclick = () => $('panel').classList.toggle('open');
@@ -989,7 +1015,7 @@ function openTeam() {
 }
 function closeTeam() { $('team').classList.remove('open'); }
 $('teambtn').onclick = async () => { try { await loadTeam(); } catch (e) { msg('Nie udało się pobrać zespołu: ' + (e.message || e), 5000); } openTeam(); };
-$('teamclose').onclick = closeTeam;
+$('teamclose').onclick = () => zamknijPytajac($('team'), closeTeam);
 
 function terList(userId, canEdit) {
   const list = TER.filter(t => t.user_id === userId);
@@ -1245,11 +1271,11 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
   wid = stanPo(p, wid || stanKarty(p)); const w = { ...p, ...wid.v, ...notaPole(p) };   // z tekstem z pola notatki, którego nikt jeszcze nie zapisał
   $('formview').innerHTML = `<div class="fh" style="--c:${st.color}"><div class="fi">${ic(st.icon)}</div><div><b>${st.label}</b><small>${esc(title(p))}</small></div></div>` +
     formPola(k).map(([f, label, req, type]) => {
-      // nowa umowa – dziś; umowa sprzed tego pola – puste, żeby nikt nie zatwierdził przypadkiem złej daty
-      const v = f === 'termin' ? toLocalInput(w[f]) : f === 'data_umowy' && w.status !== 'umowa' ? dniTemu(0) : (w[f] || '');
+      // nowa umowa – dziś; dom miał już umowę (np. zdjętą przez pomyłkę) – jej data, z dopiskiem „poprzednio”; umowa sprzed tego pola – puste, żeby nikt nie zatwierdził przypadkiem złej daty
+      const v = f === 'termin' ? toLocalInput(w[f]) : f === 'data_umowy' && w.status !== 'umowa' ? w.data_umowy || dniTemu(0) : (w[f] || '');
       const inp = type === 'produkt' ? produktPola(v) : type === 'date' ? `<div class="dum"><input name="${f}" id="f_${f}" type="date" min="2020-01-01" max="${dniTemu(0)}" value="${esc(v)}"><button type="button" data-du="0">Dziś</button><button type="button" data-du="1">Wczoraj</button></div>` : type === 'area' ? `<div class="micw"><textarea name="${f}" id="f_${f}">${esc(v)}</textarea><button type="button" class="mic" data-mic="f_${f}" aria-label="Dyktuj notatkę">${ic('mic')}</button></div>`
         : `<input name="${f}" id="f_${f}" type="${type === 'tel' ? 'tel' : type || 'text'}" value="${esc(v)}"${type === 'tel' ? ' inputmode="tel" autocomplete="off"' : ''}>`;
-      return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}</label>${inp}<div class="fe"></div></div>`;
+      return `<div class="fld" data-f="${f}"><label for="f_${f}">${label} ${req ? '<i>*</i>' : '<em>(opcjonalnie)</em>'}${f === 'data_umowy' && w.status !== 'umowa' && w.data_umowy ? ` <em>(poprzednio ${fmtDzien(w.data_umowy)})</em>` : ''}</label>${inp}<div class="fe"></div></div>`;
     }).join('') +
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
     (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
@@ -1768,6 +1794,8 @@ function keepLocal(t0) {
 // Zwraca true, gdy zmiana została przyjęta w telefonie. Gdyby baza ją odrzuciła (uprawnienia, brak wymaganych danych),
 // po chwili pojawi się komunikat „Nie zapisano zmiany przy …”, a dom wróci do stanu z bazy.
 let ostZapis = { id: null, t: 0 };
+let zapisCzeka = false;   // ostatni zapis czeka w telefonie na internet – napis po szybkim statusie i po powodzie odmowy ma to powiedzieć
+const zCzeka = t => zapisCzeka ? 'Czeka na internet: ' + t.replace(/^Zapisano: /, '') : t;
 let ostCzas = 0;
 function nowyCzas() { ostCzas = Math.max(Date.now(), ostCzas + 1); return new Date(ostCzas).toISOString(); }   // każdy zapis z tego telefonu ma inny znacznik
 // wid – stan, na który patrzył użytkownik (formularz); domyślnie otwarta karta albo pinezka na mapie. Wysyłamy tylko pola
@@ -1782,7 +1810,7 @@ async function save(p0, patch, wid) {
   // C4: termin powrotu ma sens tylko przy „Odwiedzić ponownie” – inna zmiana statusu go czyści
   if ('status' in patch && patch.status !== 'ponownie' && v.powrot && !('powrot' in patch)) patch = { ...patch, powrot: null };
   const zm = Object.fromEntries(POLA.filter(f => f in patch && !rowne(f, patch[f], v[f])).map(f => [f, f === 'ukryta_admin' ? !!patch[f] : patch[f] || null]));
-  if (!Object.keys(zm).length) { if ('notatka' in patch) szkUsun(p.id); if (cur === p && !$('sheet').classList.contains('form')) open(p); return true; }   // nic się nie zmieniło – nie ma czego wysyłać
+  if (!Object.keys(zm).length) { zapisCzeka = false; if ('notatka' in patch) szkUsun(p.id); if (cur === p && !$('sheet').classList.contains('form')) open(p); return true; }   // nic się nie zmieniło – nie ma czego wysyłać
   const prev = Object.fromEntries(['zmieniono', 'zmienil', 'autor_statusu', ...POLA].filter(f => f in p).map(f => [f, p[f]]));
   if ('status' in zm) p.autor_statusu = zm.status ? (ME && ME.id) : null;
   Object.assign(p, zm, { zmieniono: nowyCzas(), zmienil: ME ? ME.id : p.zmienil });
@@ -1794,7 +1822,8 @@ async function save(p0, patch, wid) {
   if (p0 !== p) Object.assign(p0, zm, { zmieniono: p.zmieniono, zmienil: p.zmienil });
   if ('notatka' in patch) szkUsun(p.id);
   render(); if (cur === p) open(p);
-  if (zalegle || !navigator.onLine) msg(msg.brak ? 'Brak internetu.' : 'Zapisano w telefonie – wyślę, gdy wróci internet.', 3500);
+  zapisCzeka = zalegle || !navigator.onLine;
+  if (zapisCzeka) msg(msg.brak ? 'Brak internetu.' : 'Zapisano w telefonie – wyślę, gdy wróci internet.', 3500);
   syncQueue();   // w tle – nie czekamy
   return true;
 }
@@ -1838,7 +1867,7 @@ async function potwierdzZmiane(p, nowy) {   // true = wolno zmienić; nowy: stat
 }
 // Od 23.12 (życzenie użytkownika) po zapisie nie ma paska „Zapisano … [Cofnij]”. Na otwartej karcie widać zapis na kafelku; pomyłkę
 // poprawia dotknięcie właściwego kafelka albo ponowne dotknięcie tego samego. Bez karty (szybki status z mapy) – krótki napis bez przycisków.
-const poZapisie = (p, napis) => { if (!naKarcie(p)) msg(napis, 1800); };
+const poZapisie = (p, napis) => { if (!naKarcie(p)) msg(zCzeka(napis), zapisCzeka ? 3500 : 1800); };
 const naKarcie = p => !!cur && cur.id === p.id;
 const notaKarty = p => cur && cur.id === p.id ? ($('note').value.trim() || null) : (p.notatka ?? null);
 const notaPole = p => cur && cur.id === p.id && notaZmieniona() ? { notatka: notaKarty(p) } : {};   // tekst z pola, z którego nikt jeszcze nie wyszedł
@@ -1848,6 +1877,7 @@ async function ustawStatus(p, s, wid) {   // status bez formularza (albo skasowa
   if (!(await save(p, { status: s, ...pole }, wid))) return false;
   tPo(p, s);
   // „Nie zainteresowany” jest domyślnie wyłączony w „Pokaż na mapie” – pinezka znika, więc mówimy to wprost (szybka poprawka 11)
+  if (!s && naKarcie(p)) msg(zCzeka('Status wyczyszczony'), zapisCzeka ? 3500 : 1800);   // skasowanie statusu nigdy nie jest ciche
   poZapisie(p, s ? 'Zapisano: ' + STAT[s].label + (STAT[s].on ? '' : '. Ukryto na mapie – włączysz w Menu → Pokaż na mapie') : 'Status wyczyszczony');
   return true;
 }
@@ -1884,7 +1914,7 @@ async function odmowaKlik(p0, v) {   // drugie dotknięcie tego samego powodu = 
   if (dyktuje(p0)) await dykKoniec(p0);
   const p = teraz(p0), nv = odmowaZ(p.notatka) === v ? null : v;
   if (!(await save(p, { notatka: odmowaUstaw(notaKarty(p), nv) }))) return false;
-  msg(nv ? 'Powód odmowy: ' + nv : 'Powód odmowy usunięty', 1800); return true;
+  msg(zCzeka(nv ? 'Powód odmowy: ' + nv : 'Powód odmowy usunięty'), zapisCzeka ? 3500 : 1800); return true;
 }
 function renderOdm(p) {
   const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
@@ -1940,13 +1970,14 @@ async function setStatus(s0, clear) {
   await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
-// trafiłoby w inny status (np. formularz BZK). Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
+// trafiłoby w inny status (np. formularz BZK), a na tym samym kafelku skasowałoby status. Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
 let kafTap = null;
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.st'); if (!b) return;
   if (e.isTrusted) {
-    const l = kafTap; kafTap = { t: Date.now(), x: e.clientX, y: e.clientY, k: b.dataset.s };
-    if (l && l.k !== b.dataset.s && Date.now() - l.t < 700 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24) { kafTap = { ...l, t: Date.now() }; return; }
+    // ts – chwila dotknięcia: na wolnym telefonie drugie dotknięcie bywa obsłużone dużo później, niż nastąpiło
+    const l = kafTap, t = Date.now(), ts = e.timeStamp, id = cur && cur.id; kafTap = { t, ts, x: e.clientX, y: e.clientY, k: b.dataset.s, id };
+    if (l && Math.min(t - l.t, ts - l.ts) < 700 && (l.k === b.dataset.s ? l.id === id : Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24)) { kafTap = { ...l, t, ts }; return; }
   }
   setStatus(b.dataset.s);
 });
@@ -3733,7 +3764,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 // karta domu: podyktowana notatka zapisuje się przy wyjściu z pola (zmiana z programu nie wywołuje „change”)
 $('note').addEventListener('blur', notaDyk);
 
-$('mojeclose').onclick = () => { $('moje').classList.remove('open'); mojeForm = null; };
+$('mojeclose').onclick = () => zamknijPytajac($('moje'), () => { $('moje').classList.remove('open'); mojeForm = null; });
 $('mojebody').addEventListener('click', e => {
   const mm = e.target.closest('[data-mm]');
   if (mm) { const d = new Date(mojeMies[0], mojeMies[1] + Number(mm.dataset.mm), 1); mojeMies = [d.getFullYear(), d.getMonth()]; fillMoje(); return; }
