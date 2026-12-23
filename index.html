@@ -975,6 +975,12 @@
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
 <script src="config.js?v=2026121601"></script>
+<script>
+// Plik, który się nie pobrał (słaby zasięg), wczytujemy od razu drugi raz, w tej samej kolejności, zanim ruszy app.js
+[['lib/leaflet.js', function () { return window.L; }], ['lib/proj4.js', function () { return window.proj4; }], ['lib/proj4leaflet.js', function () { return window.L && L.Proj; }],
+  ['lib/supabase.js', function () { return window.supabase; }], ['config.js', function () { return window.PV_CONFIG; }]]
+  .forEach(function (p) { if (!p[1]()) document.write('<script src="' + p[0] + '?ponow=1"><\/script>'); });
+</script>
 <script src="app.js?v=2026122307"></script>
 </body>
 </html>

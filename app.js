@@ -41,6 +41,20 @@ const $ = id => {
   if (!BRAKI.has(id)) { BRAKI.add(id); zapiszBlad('brak elementu', 'brak #' + id + ' w index.html'); }
   return document.createElement('div');
 };
+// Pliki aplikacji, które nie pobrały się mimo drugiej próby z index.html (23.12): zamiast błędu – trzy samoczynne otwarcia od nowa, potem przycisk
+{
+  const PL = /[?&]pliki=(\d+)/, brak = [['mapa', window.L && window.L.Proj && window.proj4], ['baza', window.supabase], ['ustawienia', window.PV_CONFIG]].filter(x => !x[1]).map(x => x[0]);
+  if (brak.length) {
+    const n = +((location.search.match(PL) || [])[1] || 0), od = i => location.replace(location.pathname + '?pliki=' + i), sam = n < 3 && navigator.onLine;
+    $('stats').innerHTML = '<button type="button" class="chip" id="plikiod" style="white-space:normal;text-align:left">Nie pobrały się wszystkie pliki aplikacji. ' +
+      (sam ? 'Próbuję jeszcze raz…' : 'Sprawdź internet i dotknij tutaj, aby spróbować ponownie.') + '</button>';
+    $('plikiod').onclick = () => od(0);
+    zapiszBlad('brak pliku', brak.join(', ') + ', próba ' + (n + 1));
+    if (sam) setTimeout(() => od(n + 1), [1000, 3000, 8000][n]); else window.addEventListener('online', () => setTimeout(() => od(0), 1000), { once: true });
+    return;
+  }
+  if (PL.test(location.search)) history.replaceState(null, '', location.pathname);
+}
 const cfg = window.PV_CONFIG || {};
 // Limit czasu każdego zapytania (C3, 21.12.2026): przy słabym zasięgu zapytanie nie może wisieć bez końca – po limicie
 // kończy się jak brak internetu (zapisy czekają wtedy w kolejce telefonu i wysyłają się same).
@@ -1745,6 +1759,7 @@ function konfRysuj(it) {
   const widac = JSON.stringify(it.row), guz = document.querySelectorAll('#konf [data-kf]');
   // okno potrafi wyskoczyć pod palcem w trakcie pisania – przyciski działają po 0,7 s
   guz.forEach(b => { b.disabled = true; }); clearTimeout(konfRysuj.h); konfRysuj.h = setTimeout(() => guz.forEach(b => { b.disabled = false; }), 700);
+  if (QS.otw) qsZamknij();   // otwarte koło znika: puszczenie palca nie może zapisać statusu pod oknem
   $('konf').hidden = false;
   $('konf').onclick = e => {
     const b = e.target.closest('[data-kf]'); if (!b || b.disabled) return; $('konf').hidden = true; const co = b.dataset.kf;   // dotknięcie obok okna nic nie robi
@@ -3652,6 +3667,7 @@ function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselac
 function qsAnuluj() { clearTimeout(QS.h); QS.h = null; }
 function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; QS.wid = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
 function qsOtworz(p) {
+  if (!$('konf').hidden) return;   // okno konfliktu wyskoczyło w trakcie przytrzymania pinezki
   QS.otw = true; QS.p = p; QS.wid = widok(p); QS.blok = Date.now(); map.dragging.disable(); if (navigator.vibrate) try { navigator.vibrate(25); } catch (e) {}
   const L0 = QS_LISTA(), r = map.getContainer().getBoundingClientRect(), m = QS_R + 40;
   const cx = Math.max(r.left + m, Math.min(r.right - m, QS.x)), cy = Math.max(r.top + m + 20, Math.min(r.bottom - m, QS.y));
