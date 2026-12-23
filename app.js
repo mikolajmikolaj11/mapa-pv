@@ -656,6 +656,7 @@ $('filters').addEventListener('change', e => {
   try { localStorage.setItem('pv_filters', JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
   render(); fetchMissing();
 });
+$('panel').addEventListener('click', e => { if (e.target === $('panel') && e.clientX < $('panel').getBoundingClientRect().left) $('panel').classList.remove('open'); });   // dotknięcie przyciemnionej części
 $('panelclose').onclick = () => $('panel').classList.remove('open');
 $('menubtn').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
@@ -2736,9 +2737,9 @@ function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybran
     `<text x="${W}" y="${y - 4}" text-anchor="end" font-size="10" fill="#15803d" font-weight="700">cel ${cel}</text>`; }
   ms.forEach((x, i) => {
     const X = i * (bw + gap), h = x.n * sc, y = H - bot - h, on = x.y === sel[0] && x.m === sel[1], r = Math.min(4, bw / 2, h);
-    if (h > 0) s += `<path d="M${X} ${H - bot}V${y + r}Q${X} ${y} ${X + r} ${y}H${X + bw - r}Q${X + bw} ${y} ${X + bw} ${y + r}V${H - bot}Z" fill="${on ? '#172033' : '#a3adbb'}"/>`;
-    if (on) s += `<text x="${X + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="12" font-weight="800" fill="#172033">${x.n}</text>`;
-    s += `<text x="${X + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${on ? '#172033' : '#5b6678'}" font-weight="${on ? 800 : 500}">${MIES_K[x.m]}</text>`;
+    if (h > 0) s += `<path d="M${X} ${H - bot}V${y + r}Q${X} ${y} ${X + r} ${y}H${X + bw - r}Q${X + bw} ${y} ${X + bw} ${y + r}V${H - bot}Z" fill="${on ? '#0b5a69' : '#a3adbb'}"/>`;
+    if (on) s += `<text x="${X + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="12" font-weight="800" fill="#0b5a69">${x.n}</text>`;
+    s += `<text x="${X + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${on ? '#0b5a69' : '#5b6678'}" font-weight="${on ? 800 : 500}">${MIES_K[x.m]}</text>`;
     s += `<rect x="${X - gap / 2}" y="0" width="${bw + gap}" height="${H}" fill="transparent" data-ym="${x.y}-${x.m}"><title>${MIES[x.m]} ${x.y}: ${x.n} ${umowWord(x.n)}${x.zl ? ', ' + zl(x.zl) : ''}</title></rect>`;
   });
   return s + '</svg>';
