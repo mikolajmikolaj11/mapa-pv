@@ -1952,7 +1952,17 @@ async function setStatus(s0, clear) {
   }
   await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
-$('tiles').addEventListener('click', e => { const b = e.target.closest('.st'); if (b) setStatus(b.dataset.s); });
+// Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
+// trafiłoby w inny status (np. formularz BZK). Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
+let kafTap = null;
+$('tiles').addEventListener('click', e => {
+  const b = e.target.closest('.st'); if (!b) return;
+  if (e.isTrusted) {
+    const l = kafTap; kafTap = { t: Date.now(), x: e.clientX, y: e.clientY, k: b.dataset.s };
+    if (l && l.k !== b.dataset.s && Date.now() - l.t < 700 && Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24) { kafTap = { ...l, t: Date.now() }; return; }
+  }
+  setStatus(b.dataset.s);
+});
 // Usuwanie (tylko u administratora): gdy dom nie ma jeszcze oceny PV, najpierw pytamy o nią –
 // dzięki temu przy każdej usuniętej pinezce zostaje w bazie informacja „jest / nie ma PV”.
 async function hidePin(pv, wid) {   // wid – stan z chwili dotknięcia „Usuń”
