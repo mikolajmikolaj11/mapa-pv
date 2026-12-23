@@ -665,6 +665,9 @@
   .tiles{gap:0;border-top:1px solid var(--line);margin:0 -16px}
   .st{border:0;border-bottom:1px solid var(--line);border-radius:0;padding:14px 12px 14px 16px;min-height:56px;font-size:15px;font-weight:600}
   .st:nth-child(odd):not(.wide){border-right:1px solid var(--line)}.st .ic{width:24px;height:24px}.st:active{background:var(--mist)}.st.on,.st.on:active{background:var(--c);border-color:var(--c)}
+  /* czytelność w słońcu: biały na pomarańczowym miał kontrast 2,1, na morskim „Lead” 3,7 */
+  .st.on[data-s=ponownie],.st.on[data-s=ponownie] .ic{color:var(--ink)}.st.on[data-s=lead]{background:#0b776d;border-color:#0b776d}
+  .st:not(.on)[data-s=ponownie] .ic,.st:not(.on)[data-s=nikogo] .ic{color:#b06a00}
   .note,.fld input,.fld textarea,.dum button,.dwf textarea,.mform select,.pw input{border-radius:10px}
   .note{background:#fff;border:1.5px solid var(--line)}.note:focus{border-color:var(--p);outline:none}
   .mic{box-shadow:none;color:var(--p);background:none}
