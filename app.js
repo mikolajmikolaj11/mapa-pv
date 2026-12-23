@@ -352,8 +352,9 @@ async function loadMe() {
   document.body.classList.remove('role-admin', 'role-manager', 'role-handlowiec');
   if (ME.rola) document.body.classList.add('role-' + ME.rola);
   const n = fullName(ME);
-  $('who').innerHTML = `<div class="ava">${esc((n || '?').trim().charAt(0).toUpperCase())}</div><div><div class="n">${esc(n)}</div>` +
-    (ME.imie ? `<small>${esc(ME.email || '')}</small>` : '') + `<span class="badge ${esc(ME.rola || '')}">${esc(ROLE_LBL[ME.rola] || 'Brak roli')}</span></div>`;
+  const rola = ROLE_LBL[ME.rola] || 'Brak roli';   // konto bez imienia: tytułem jest rola, nie długi adres e-mail
+  $('who').innerHTML = `<div class="ava">${esc((n || '?').trim().charAt(0).toUpperCase())}</div><div class="kto"><div class="wt"><div class="n">${esc(ME.imie || rola)}</div>` +
+    (ME.imie ? `<span class="badge ${esc(ME.rola || '')}">${esc(rola)}</span>` : '') + `</div><small>${esc(ME.email || '')}</small></div>`;
   updTrackInfo(); flushTrack();
   renderTiles();
   if (OQ.some(x => !x.uid)) { OQ.forEach(x => { x.uid = x.uid || ME.id; }); oqSave(); }   // kolejka z dawnej wersji nie miała konta
