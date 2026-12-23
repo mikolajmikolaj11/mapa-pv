@@ -657,6 +657,10 @@
   .dock button{background:#fff;border-radius:11px;box-shadow:var(--sh);width:50px;height:50px}.dock button:active{background:#e3ecec}
   .sheet,.sheet header,#szuk{border-radius:14px 14px 0 0!important}#szuk{border-radius:14px!important}
   .sheet .x,.panel .x{background:none}.sheet .x .ic,.panel .x .ic{width:22px;height:22px}
+  /* „Oddal”: powrót z domu do widoku z daleka; nad kartą domu albo na dole mapy (miejsce ustawia oddalGdzie) */
+  #oddal{position:fixed;left:10px;bottom:calc(22px + var(--bot));z-index:1000;display:flex;align-items:center;gap:8px;height:50px;padding:0 16px 0 13px;border:0;border-radius:11px;background:#fff;color:var(--p);font-size:16px;font-weight:700;box-shadow:var(--sh)}
+  #oddal[hidden],body.tooling #oddal{display:none}#oddal:active{background:#e3ecec}
+  @media (pointer:fine){#oddal{left:60px}}   /* na komputerze obok przycisków + i − */
   /* karta domu */
   #sheet h2{font-size:24px}
   .meta{gap:2px 6px}.meta span{background:none;padding:0;font-weight:500;border-radius:0}.meta span:not(:last-child):after{content:"·";margin-left:6px}.leaflet-container{font-family:inherit}
@@ -709,6 +713,7 @@
 <!-- ikony (własne, liniowe, 24×24) -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></symbol>
+  <symbol id="i-oddal" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2M8 11h6"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/></symbol>
   <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
@@ -793,6 +798,7 @@
   <button id="me" title="Moja pozycja" aria-label="Moja pozycja"><svg class="ic"><use href="#i-locate"/></svg></button>
   <button id="menubtn" title="Menu" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
 </div>
+<button id="oddal" hidden aria-label="Oddal mapę do widoku okolicy"><svg class="ic"><use href="#i-oddal"/></svg>Oddal</button>
 <div id="addhint">Stuknij w mapę, gdzie stoi dom z PV</div>
 <button id="tbar" class="glass" hidden></button>
 <button id="thint">Stuknij dom, od którego zaczynasz trasę ✕</button>

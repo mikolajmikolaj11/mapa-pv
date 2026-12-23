@@ -1339,15 +1339,45 @@ function doDomu(p, z) {   // wywoływać PO open(p) – mierzymy wysokość otwa
   const y = Math.max(top + 40, (top + s.y - sh) / 2);   // środek pasa nad kartą (przy bardzo wysokiej karcie – tuż pod paskiem)
   const dy = Math.max(0, s.y / 2 - y);
   const c = map.unproject(map.project([p.lat, p.lon], z).add([0, dy]), z);
+  if (!lec.trwa && map.getZoom() < Z_BLISKO) ODDZ = map.getZoom();   // stąd przyszliśmy – tu wraca „Oddal”
+  lec(c, z);
+}
+function lec(c, z) {   // płynny ruch mapy do widoku
   if (!RUCH) { map.setView(c, z, { animate: false }); return; }
   // w czasie lotu bez kafelków z poziomów pośrednich (inaczej ok. 60 kafelków i 1,3 MB na jedno stuknięcie z daleka);
   // kafelki docelowego widoku pobierają się na końcu lotu
   const kl = [orto, ...CMAP.map(x => x[2])]; kl.forEach(l => { l.options.updateWhenZooming = false; });
   // na końcu lotu warstwa przechodzi na poziom docelowy (_resetView – Leaflet z lib/; gdy ostatnia klatka lotu trafi
   // dokładnie w poziom docelowy, Leaflet nie wysyła już zdarzenia „zoom” i kafelki zostałyby z poziomu startowego)
+  lec.trwa = true;
+  map.once('moveend', () => { lec.trwa = false; oddalGdzie(); });
   map.once('moveend', () => kl.forEach(l => { l.options.updateWhenZooming = true; if (map.hasLayer(l)) l._resetView(); }));
   map.flyTo(c, z, { duration: 0.7 });
 }
+// „Oddal” (23.12, życzenie użytkownika): jedno dotknięcie wraca z domu do przybliżenia sprzed stuknięcia pinezki. Oglądany dom zostaje
+// na środku, żeby widać było sąsiednie. Przy przybliżeniu palcami – do ostatniego widoku z daleka, a bez niego do Z_OKOLICA.
+const Z_OKOLICA = 8;   // ok. 1,8 km szerokości ekranu telefonu
+let ODDZ = null;
+function oddalGdzie() {
+  const b = $('oddal'), s = $('sheet'), karta = s.classList.contains('open'), bar = $('tbar');
+  let ukryj = map.getZoom() < Z_BLISKO || (karta && s.classList.contains('form'));   // w trakcie formularza nie – zamknąłby wpisane dane
+  b.style.bottom = '';
+  if (karta && !ukryj) {
+    const gora = Math.max($('stats').getBoundingClientRect().bottom, bar.hidden ? 0 : bar.getBoundingClientRect().bottom) + 8;
+    if (innerHeight - s.offsetHeight - 62 < gora) ukryj = true;   // wysoka karta: nie ma miejsca, przycisk wraca po jej zamknięciu
+    else b.style.bottom = s.offsetHeight + 12 + 'px';
+  }
+  b.hidden = ukryj;
+}
+$('oddal').onclick = () => {
+  const p = cur, c = p && map.getBounds().contains([p.lat, p.lon]) ? [p.lat, p.lon] : map.getCenter();
+  close(); lec(c, ODDZ === null ? Z_OKOLICA : ODDZ);
+};
+map.on('zoomend', () => { if (!lec.trwa) oddalGdzie(); });
+new MutationObserver(oddalGdzie).observe($('sheet'), { attributes: true, attributeFilter: ['class'] });
+if (window.ResizeObserver) new ResizeObserver(oddalGdzie).observe($('sheet'));
+window.addEventListener('resize', oddalGdzie);
+oddalGdzie();
 const zDaleka = p => { if (map.getZoom() < Z_BLISKO) doDomu(p, Z_DOM); };   // stuknięcie pinezki na mapie
 const zListy = (p, z) => { open(p); doDomu(p, Math.max(map.getZoom(), z)); };   // klik w liście: karta + mapa do domu
 
