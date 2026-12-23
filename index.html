@@ -102,6 +102,18 @@
   .meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
   .meta span{font-size:13.5px;font-weight:600;color:var(--mut);background:var(--mist);border-radius:999px;padding:4px 9px}
   .nav{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;background:var(--ink);color:#fff;border-radius:18px;padding:15px;font-weight:700;font-size:16px;margin-bottom:12px}
+  .navr{display:flex;gap:8px;margin-bottom:12px}
+  .navr .nav{flex:1;margin:0}
+  .navs{flex:none;width:66px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;border:0;border-radius:16px;background:var(--mist);color:var(--ink);font-size:13px;font-weight:700;text-decoration:none}
+  .navs[hidden]{display:none}.navs .ic{width:20px;height:20px}
+  .saved{display:block;color:var(--mut);font-size:13px;margin:6px 2px 0}.saved:empty{display:none}
+  .zwin>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:50px;padding:0 14px;border-radius:16px;background:var(--mist);font-size:15px;font-weight:700;cursor:pointer}
+  .zwin>summary::-webkit-details-marker{display:none}
+  .zwin>summary span{flex:none}.zwin>summary small{flex:1;min-width:0;text-align:right;color:var(--mut);font-size:13px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .zwin>summary .ic{width:20px;height:20px;margin-left:auto;color:var(--mut)}.zwin[open]>summary .ic{transform:rotate(180deg)}
+  .zwin[open]>summary{margin-bottom:10px}
+  #wiecej{margin-top:12px}
+  .stgrp:not(.um)>summary{display:none}
   .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--mist);border-radius:16px;padding:4px;margin-bottom:12px}
   .seg button{display:flex;align-items:center;justify-content:center;gap:8px;border:0;background:transparent;border-radius:12px;padding:10px 6px;font-size:14px;font-weight:650;color:var(--mut)}
   .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 4px rgba(15,23,42,.16)}
@@ -735,34 +747,40 @@
   <div id="cardview">
   <h2 id="t"></h2>
   <div class="meta" id="sub"></div>
-  <a class="nav" id="nav" target="_blank" rel="noopener"><svg class="ic"><use href="#i-nav"/></svg><span id="navt">Nawiguj</span></a>
+  <div class="navr">
+    <a class="nav" id="nav" target="_blank" rel="noopener"><svg class="ic"><use href="#i-nav"/></svg><span id="navt">Nawiguj</span></a>
+    <a class="navs" id="sv" target="_blank" rel="noopener" aria-label="Street View – widok z ulicy"><svg class="ic"><use href="#i-ext"/></svg>Ulica</a>
+    <button class="navs" id="mzkbtn" aria-label="Zdjęcie z góry"><svg class="ic"><use href="#i-map"/></svg>Z góry</button>
+  </div>
   <div class="tcard" id="tcard" hidden></div>
   <div class="klient" id="klient"></div>
-  <div class="przek" id="przek" hidden></div>
+  <div class="przek" id="przekinfo" hidden></div>
   <div class="dok" id="dok" hidden></div>
-  <div class="seg" id="pvseg">
-    <button class="pvb" data-v="jest"><svg class="ic"><use href="#i-sun"/></svg>Jest PV</button>
-    <button class="pvb" data-v="nie"><svg class="ic"><use href="#i-sunoff"/></svg>Nie ma PV</button>
-  </div>
-  <div class="tiles" id="tiles"></div>
-  <div class="odm" id="odm" hidden></div>
-  <div class="odm powr" id="powr" hidden></div>
+  <!-- wynik wizyty; przy umowie zwinięty (ux 23.12) -->
+  <details class="zwin stgrp" id="stgrp" open><summary><span>Zmień status</span><svg class="ic"><use href="#i-down"/></svg></summary>
+    <div class="tiles" id="tiles"></div>
+    <div class="odm" id="odm" hidden></div>
+    <div class="odm powr" id="powr" hidden></div>
+  </details>
   <div class="micw"><textarea class="note" id="note" placeholder="Notatka, np. wrócić w sobotę po 16"></textarea><button type="button" class="mic" data-mic="note" aria-label="Dyktuj notatkę"><svg class="ic"><use href="#i-mic"/></svg></button></div>
-  <div class="foot">
-    <small id="saved"></small>
-    <a class="lnk" id="gm" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>Google Maps</a>
-  </div>
-  <div class="foot"><a class="lnk" id="sv" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>Street View</a>
-    <button class="lnk" id="mzkbtn"><svg class="ic"><use href="#i-map"/></svg>Zdjęcie z góry</button></div>
-  <div class="foot"><button class="lnk" id="tstartbtn"><svg class="ic"><use href="#i-route"/></svg>Zacznij trasę stąd</button></div>
-  <details class="hist" id="hist" hidden><summary>Historia domu <small id="histn"></small></summary><ul id="histul"></ul></details>
-  <div class="foot only-admin"><button class="lnk red" id="delbtn"><svg class="ic"><use href="#i-trash"/></svg><span>Usuń pinezkę</span></button></div>
-  <div class="delask only-admin" id="delask" hidden>
-    <b>Czy jest tu fotowoltaika?</b>
-    <small>Odpowiedź zapisze się przy tym domu.</small>
-    <div class="r"><button data-pv="jest">Jest PV</button><button data-pv="nie">Nie ma PV</button><button data-pv="nie_wiem">Nie wiem</button></div>
-    <button class="lnk" data-pv="anuluj">Anuluj</button>
-  </div>
+  <small class="saved" id="saved"></small>
+  <details class="zwin" id="wiecej"><summary><span>Więcej</span><small id="wiecejsum"></small><svg class="ic"><use href="#i-down"/></svg></summary>
+    <div class="seg" id="pvseg">
+      <button class="pvb" data-v="jest"><svg class="ic"><use href="#i-sun"/></svg>Jest PV</button>
+      <button class="pvb" data-v="nie"><svg class="ic"><use href="#i-sunoff"/></svg>Nie ma PV</button>
+    </div>
+    <div class="przek" id="przek" hidden></div>
+    <div class="foot"><button class="lnk" id="tstartbtn"><svg class="ic"><use href="#i-route"/></svg>Zacznij trasę stąd</button>
+      <a class="lnk" id="gm" target="_blank" rel="noopener"><svg class="ic"><use href="#i-ext"/></svg>Google Maps</a></div>
+    <details class="hist" id="hist" hidden><summary>Historia domu <small id="histn"></small></summary><ul id="histul"></ul></details>
+    <div class="foot only-admin"><button class="lnk red" id="delbtn"><svg class="ic"><use href="#i-trash"/></svg><span>Usuń pinezkę</span></button></div>
+    <div class="delask only-admin" id="delask" hidden>
+      <b>Czy jest tu fotowoltaika?</b>
+      <small>Odpowiedź zapisze się przy tym domu.</small>
+      <div class="r"><button data-pv="jest">Jest PV</button><button data-pv="nie">Nie ma PV</button><button data-pv="nie_wiem">Nie wiem</button></div>
+      <button class="lnk" data-pv="anuluj">Anuluj</button>
+    </div>
+  </details>
   </div>
   <form id="formview" novalidate></form>
 </div>

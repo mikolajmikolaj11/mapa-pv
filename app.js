@@ -91,7 +91,7 @@ let POT = new Set();   // id domów „najlepszych” dla tego konta (puste, gdy
 const widziPot = () => !!ME && !isAdmin() && ME.widzi_potencjal === true;
 const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (STAT[k].who === 'admin') === isAdmin();
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
-const TILES = ['nikogo', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal', 'nie', 'bzk'];
+const TILES = ['nikogo', 'nie', 'ponownie', 'spotkanie', 'lead', 'umowa', 'potencjal', 'bzk'];   // od najczęstszych pod drzwiami (ux 23.12)
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
 try { const f = JSON.parse(localStorage.getItem('pv_filters') || 'null'); if (f) for (const k in f) if (STAT[k]) STAT[k].on = f[k]; } catch (e) {}
 
@@ -1211,6 +1211,9 @@ const canAssign = () => !!ME && (ME.rola === 'admin' || ME.rola === 'manager');
 // („idź tam”). Baza pozwalała na to od początku (administrator – każdemu; menedżer – sobie i swoim handlowcom);
 // brakowało tylko pola na karcie. Dom z danymi klienta ma „Prowadzi” w ramce klienta – tu go nie powtarzamy.
 function renderPrzek(p) {
+  const inf = $('przekinfo'), dlaMnie = !canAssign() && !!p.przypisany && !!ME && p.przypisany === ME.id && !DEALS.includes(p.status) && p.status !== 'bzk';
+  inf.hidden = !dlaMnie; inf.innerHTML = dlaMnie ? `<span>${ic('user')}Ten dom został przekazany Tobie</span>` : '';   // widać od razu, nie pod „Więcej”
+  $('wiecejsum').textContent = [p.pv === 'jest' ? 'jest PV' : p.pv === 'nie' ? 'nie ma PV' : '', canAssign() && p.przypisany && !DEALS.includes(p.status) && p.status !== 'bzk' ? 'dla: ' + uname(p.przypisany) : ''].filter(Boolean).join(' · ');
   const b = $('przek'), zKlientem = DEALS.includes(p.status) || p.status === 'bzk';
   if (zKlientem || (p._lite && !('przypisany' in p))) { b.hidden = true; b.innerHTML = ''; return; }
   if (canAssign()) {
@@ -1220,8 +1223,7 @@ function renderPrzek(p) {
     b.hidden = false;
     b.innerHTML = `<label>${ic('user')}Przekaż dom <select id="przeksel">${o('', 'nikomu')}${ppl.map(u => o(u.id, u.id === ME.id ? 'Ja' : fullName(u) || 'inny użytkownik')).join('')}</select></label>`;
     $('przeksel').onchange = async e => { const v = e.target.value || null, pole = notaPole(p); if (await save(p, { przypisany: v, ...pole }, widPola(p, wid, pole))) msg(v ? 'Przekazano: ' + uname(v) : 'Cofnięto przekazanie'); };
-  } else if (p.przypisany && ME && p.przypisany === ME.id) { b.hidden = false; b.innerHTML = `<span>${ic('user')}Ten dom został przekazany Tobie</span>`; }
-  else { b.hidden = true; b.innerHTML = ''; }
+  } else { b.hidden = true; b.innerHTML = ''; }
 }
 function assignOptions(p) {
   const o = (id, l) => `<option value="${id}" ${(p.przypisany || '') === id ? 'selected' : ''}>${esc(l)}</option>`;
@@ -1295,6 +1297,9 @@ function open(p) {
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;   // C8: widok z ulicy przed wizytą
   document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
+  const sg = $('stgrp'), um = p.status === 'umowa';   // przy umowie kafelki statusów są zwinięte
+  if (!um) sg.open = true; else if (cur !== open.lastHist || !sg.classList.contains('um')) sg.open = false;
+  sg.classList.toggle('um', um);
   renderOdm(p); renderPowr(p);
   document.querySelectorAll('.pvb').forEach(b => b.classList.toggle('on', b.dataset.v === p.pv));
   $('delbtn').querySelector('span').textContent = p.ukryta_admin || (adm && adm.status === 'ukryj') ? 'Przywróć pinezkę' : 'Usuń pinezkę (tylko u mnie)';
@@ -1308,7 +1313,7 @@ function open(p) {
     if (inne) { render(); if (kartaCzysta() && !p._lite) { open(p); return; } }   // dom zmienił się od wczytania mapy
     $('t').textContent = title(p); renderKlient(p); renderPrzek(p); renderDok(p); $('saved').textContent = savedLine(p); if (!inne) KARTA = widok(p);
   });
-  if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = false; $('delask').hidden = true; loadHist(p); }
+  if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = $('wiecej').open = false; $('sheet').scrollTop = 0; $('delask').hidden = true; loadHist(p); }
   tCard(p);
   $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
   if (COFNIJ && COFNIJ.id !== p.id) $('qundo').hidden = true; cofnijGdzie();   // „Cofnij” innego domu nie wisi nad tą kartą
