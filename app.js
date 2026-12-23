@@ -1321,6 +1321,7 @@ function open(p) {
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
+$('wiecej').addEventListener('toggle', () => { if ($('wiecej').open) $('wiecej').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
 function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
@@ -2556,7 +2557,7 @@ function fillDeals() {
   $('dealssub').textContent = dealTab === 'spotkanie' ? 'Najbliższe terminy na górze' : dealTab === 'bzk' ? 'BZK/BIK: tylko Twoje, najnowsze na górze' : 'Najnowsze na górze';
   $('dealsul').innerHTML = list.map(p => {
     const um = p.status === 'umowa';
-    const info = [dealTab === 'wszyscy' ? STAT[p.status].label : '', um && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', p.status === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.notatka || ''].filter(Boolean);
+    const info = [dealTab === 'wszyscy' ? STAT[p.status].label : '', um && p.produkt ? 'Produkt: ' + p.produkt : '', umBezDaty(p) ? 'Data umowy do sprawdzenia' : '', p.status === 'spotkanie' && p.termin ? 'Spotkanie: ' + fmtWhen(p.termin) : '', p.klient_telefon ? 'Tel. ' + p.klient_telefon : '', p.notatka || ''].filter(Boolean);
     return `<li class="deal" data-id="${esc(p.id)}">` +
       `<div class="d1"><span class="dot" style="background:${STAT[p.status].color}"></span><b>${esc(clientName(p) || 'Brak danych klienta')}</b><small>${esc((um ? new Date(umDnia(p) + 'T12:00:00') : new Date(p.zmieniono)).toLocaleDateString('pl-PL'))}</small></div>` +
       `<div class="d2">${esc(title(p))}${p.gmina ? ', gm. ' + esc(p.gmina) : ''}</div>` +
