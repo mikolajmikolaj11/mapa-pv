@@ -700,6 +700,8 @@
   .panel{--pw:min(400px,calc(100vw - 52px));top:0;right:0;bottom:0;width:var(--pw);max-width:none;max-height:none;border-radius:0;background:#fff;padding:calc(14px + var(--top)) 16px calc(16px + var(--bot));z-index:1003}
   .panel.open:before{content:"";position:fixed;top:0;bottom:0;left:0;right:var(--pw);background:rgba(8,30,37,.5)}
   #filters .lb small{display:block;color:var(--mut);font-size:12.5px;font-weight:500}
+  /* „‹ Menu” w oknach otwieranych z menu */
+  .wrc{display:flex;align-items:center;gap:4px;min-height:44px;margin:-10px 0 -4px -8px;padding:0 14px 0 4px;border:0;background:none;color:var(--p);font-size:16px;font-weight:700}.wrc .ic{width:22px;height:22px}.wrc:active{opacity:.6}
   /* przycisk menu: prawy górny róg (życzenie użytkownika 23.12) */
   #menubtn{pointer-events:auto;flex:none;width:50px;height:50px;border:0;border-radius:11px;background:var(--p);color:#fff;display:grid;place-items:center;box-shadow:var(--sh)}
   #menubtn .ic{width:26px;height:26px}#menubtn:active{background:#08444f}
@@ -853,7 +855,7 @@
 </div>
 
 <div id="deals" class="sheet">
-  <header><div class="grab"></div><b id="dealstit">Klienci</b><small id="dealssub"></small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b id="dealstit">Klienci</b><small id="dealssub"></small>
     <button class="x" id="dealsclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <div class="tabs wyntabs" id="dealswyn" hidden></div>
     <button class="lnk" id="dealsback" hidden><svg class="ic"><use href="#i-back"/></svg>Wróć do wyników zespołu</button>
@@ -865,7 +867,7 @@
 </div>
 
 <div id="grafik" class="sheet">
-  <header><div class="grab"></div><b>Grafik spotkań</b><small id="grafiksub"></small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b>Grafik spotkań</b><small id="grafiksub"></small>
     <button class="x" id="grafikclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <div class="seg" id="grafikseg" style="margin:10px 0 0"><button data-p="0" class="on">Nadchodzące</button><button data-p="1">Minione</button><button data-p="2" hidden>Powroty</button></div>
     <div class="whorow only-team" id="grafikwho"></div>
@@ -903,7 +905,7 @@
 </div>
 
 <div id="dzien" class="sheet">
-  <header><div class="grab"></div><b>Wyniki</b><small id="dziensub"></small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b>Wyniki</b><small id="dziensub"></small>
     <button class="x" id="dzienclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <div class="tabs wyntabs"></div>
     <div class="seg" id="dzienseg" style="margin:10px 0 0"><button data-d="0" class="on">Dziś</button><button data-d="1">Wczoraj</button></div>
@@ -913,7 +915,7 @@
 </div>
 
 <div id="moje" class="sheet">
-  <header><div class="grab"></div><b>Wyniki</b><small id="mojesub">Widzisz ją tylko Ty</small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b>Wyniki</b><small id="mojesub">Widzisz ją tylko Ty</small>
     <button class="x" id="mojeclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <div class="tabs wyntabs"></div>
   </header>
@@ -921,7 +923,7 @@
 </div>
 
 <div id="track" class="sheet">
-  <header><div class="grab"></div><b>Śledzenie zespołu</b><small id="tracksub">Pozycje wysyłane z otwartej aplikacji</small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="zespol"><svg class="ic"><use href="#i-back"/></svg>Zespół</button><b>Śledzenie zespołu</b><small id="tracksub">Pozycje wysyłane z otwartej aplikacji</small>
     <button class="x" id="trackclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <div class="dayrow"><input type="date" id="trackday" aria-label="Dzień trasy"><button id="trackall"><svg class="ic"><use href="#i-users"/></svg>Wszyscy na mapie</button></div>
   </header>
@@ -929,7 +931,7 @@
 </div>
 
 <div id="trasa" class="sheet">
-  <header><div class="grab"></div><b>Trasa</b><small id="trasasub"></small>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b>Trasa</b><small id="trasasub"></small>
     <button class="x" id="trasaclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
   </header>
   <div id="trasabody"></div>
@@ -950,7 +952,7 @@
 </div>
 
 <div id="team" class="sheet">
-  <header><div class="grab"></div><b id="teamtitle">Zespół i tereny</b><small id="teamsub"></small><button class="x" id="teamclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b id="teamtitle">Zespół i tereny</b><small id="teamsub"></small><button class="x" id="teamclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button>
     <button class="csvbtn" id="trackbtn"><svg class="ic"><use href="#i-route"/></svg>Śledzenie zespołu</button></header>
   <div id="teambody"></div>
 </div>

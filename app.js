@@ -656,6 +656,12 @@ $('filters').addEventListener('change', e => {
 });
 $('panel').addEventListener('click', e => { if (e.target === $('panel') && e.clientX < $('panel').getBoundingClientRect().left) $('panel').classList.remove('open'); });   // dotknięcie przyciemnionej części
 $('panelclose').onclick = () => $('panel').classList.remove('open');
+// „‹ Menu” (23.12): okno zamyka się tak samo jak przyciskiem ✕ i wraca menu główne; ze śledzenia – powrót do okna „Zespół”
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-wroc]'); if (!b) return;
+  b.closest('.sheet').querySelector('.x').click();
+  if (b.dataset.wroc === 'zespol') $('teambtn').click(); else { $('qundo').hidden = true; $('panel').classList.add('open'); }
+});
 $('menubtn').onclick = () => { $('qundo').hidden = true; $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
