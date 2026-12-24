@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026122401">
+<meta name="pv-wersja" content="2026122402">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -975,13 +975,13 @@
 <script src="lib/proj4.js"></script>
 <script src="lib/proj4leaflet.js"></script>
 <script src="lib/supabase.js"></script>
-<script src="config.js?v=2026121601"></script>
+<script src="config.js?v=2026122402"></script>
 <script>
 // Plik, który się nie pobrał (słaby zasięg), wczytujemy od razu drugi raz, w tej samej kolejności, zanim ruszy app.js
 [['lib/leaflet.js', function () { return window.L; }], ['lib/proj4.js', function () { return window.proj4; }], ['lib/proj4leaflet.js', function () { return window.L && L.Proj; }],
   ['lib/supabase.js', function () { return window.supabase; }], ['config.js', function () { return window.PV_CONFIG; }]]
   .forEach(function (p) { if (!p[1]()) document.write('<script src="' + p[0] + '?ponow=1"><\/script>'); });
 </script>
-<script src="app.js?v=2026122401"></script>
+<script src="app.js?v=2026122402"></script>
 </body>
 </html>
