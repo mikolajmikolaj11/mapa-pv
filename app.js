@@ -720,7 +720,8 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 const CECHY = [
   { k: 'rok', i: 0, t: 'Zasady rozliczania (prawdopodobnie)', o: ['stare', 'nowe'], ko: ['prawdop. stare zasady', 'prawdop. nowe zasady'],
     h: 'Ocena ze zdjęć, nie z umowy. Stare: panele widać już wiosną 2022. Nowe: wtedy ich nie było. Są wyjątki, więc zapytaj klienta o umowę. Dane tylko: świętokrzyskie i 25 powiatów mazowieckiego.' },
-  { k: 'panele', i: 1, t: 'Wielkość instalacji', o: ['mała (≤10 pan.)', 'duża (>10 pan.)'], ko: ['mała inst.', 'duża inst.'] },
+  { k: 'panele', i: 1, t: 'Wielkość instalacji (prawdopodobnie)', o: ['mała (do 16 paneli)'], ko: ['prawdop. mała inst.'],   // jedna klasa: „dużej” nie pokazujemy (kontroler 23.12)
+    h: 'Ocena ze zdjęć. Gdy panele da się policzyć, trafia ok. 80 na 100. „Bez danych” nie znaczy, że instalacja jest duża. Brak danych dla: śląskiego, dolnośląskiego, pomorskiego, zachodniopomorskiego i małopolskiego.' },
   { k: 'dom', i: 2, t: 'Dom (obrys budynku)', o: ['mały (≤120 m²)', 'duży (>120 m²)'], ko: ['mały dom', 'duży dom'] },
   { k: 'droga', i: 3, t: 'Przy głównej drodze (do 50 m)', o: ['tak', 'nie'], ko: ['przy drodze', 'z dala od drogi'] },
   { k: 'miejscowosc', i: 4, t: 'Wielkość miejscowości (mieszkańców)', o: ['do 5 tys.', '5–10 tys.', '10–20 tys.', '20–50 tys.', 'ponad 50 tys.'],
@@ -748,7 +749,7 @@ let CERR = null, CBUSY = false;
 const cechyGr = () => CECHY.filter(f => Array.isArray(cfg.cechy) && cfg.cechy.includes(f.k));
 const cechyWidoczne = () => cechyGr().length > 0;
 const cfIle = f => CF[f.k].filter(Boolean).length;
-const cfOn = f => { const n = cfIle(f); return n > 0 && n < f.o.length; };  // włączone niektóre klasy (nie żadna i nie wszystkie)
+const cfOn = f => { const n = cfIle(f); return n > 0 && (n < f.o.length || f.o.length === 1); };  // włączone niektóre klasy (nie żadna i nie wszystkie); grupa z jedną klasą – włączona
 const cechyAkt = () => cechyGr().filter(cfOn);
 function cechyOk(p) {   // true – dom przechodzi filtr cech
   const act = cechyAkt(); if (!act.length || !CASK.has(p.id)) return true;   // jeszcze nie wiemy – nie ukrywamy
