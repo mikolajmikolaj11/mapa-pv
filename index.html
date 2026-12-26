@@ -23,19 +23,19 @@
   @font-face{font-family:"Red Hat Display";font-weight:700 800;font-display:swap;src:url(lib/redhat-display-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20AB,U+20AD-20C4,U+2113}
   @font-face{font-family:"Red Hat Display";font-weight:700 800;font-display:swap;src:url(lib/redhat-display.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
   :root{
-    --p:#0b5a69;   /* kolor główny: przyciski, zaznaczenia, odnośniki */
-    --ink:#12262d; --mut:#54676e; --line:#d6dfe1; --mist:#f1f5f5; --paper:#fff;
-    --glass:#fff; --sh:0 1px 2px rgba(10,40,50,.2),0 6px 18px rgba(10,40,50,.18);
+    --p:#172033;   /* kolor główny: przyciski, zaznaczenia, odnośniki */
+    --ink:#111827; --mut:#566176; --line:#d8dde6; --mist:#f2f4f8; --paper:#fff;
+    --glass:#fff; --sh:0 1px 2px rgba(15,23,42,.2),0 6px 18px rgba(15,23,42,.18);
     --top:env(safe-area-inset-top); --bot:env(safe-area-inset-bottom)
   }
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{margin:0;height:100%;font-family:"Red Hat Text",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;color:var(--ink);background:#16323a;-webkit-font-smoothing:antialiased}
+  html,body{margin:0;height:100%;font-family:"Red Hat Text",system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;color:var(--ink);background:#172033;-webkit-font-smoothing:antialiased}
   button{font:inherit;color:inherit;cursor:pointer}
   button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #60a5fa;outline-offset:2px}
   .ic{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
   .glass{background:var(--glass);-webkit-backdrop-filter:saturate(1.5) blur(14px);backdrop-filter:saturate(1.5) blur(14px);box-shadow:var(--sh)}
   .dot{display:inline-block;width:10px;height:10px;border-radius:50%;flex:none}
-  #map{position:fixed;inset:0;background:#16323a}
+  #map{position:fixed;inset:0;background:#172033}
 
   /* górny pasek: liczniki + menu */
   .bar{position:fixed;top:calc(10px + var(--top));left:10px;right:10px;z-index:1000;display:flex;gap:8px;align-items:center;pointer-events:none}
@@ -44,7 +44,7 @@
   .stats::-webkit-scrollbar{display:none}
   .chip{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:7px 11px 7px 9px;border-radius:999px;font-size:14px;font-weight:600;color:var(--mut)}
   button.chip{border:0;background:#fff;cursor:pointer;min-height:42px}
-  button.chip:active{background:#e3ecec}
+  button.chip:active{background:#e4e8f0}
   .chip.dzis{background:var(--p);color:#fff}.chip.dzis b{color:#fff}
   .chip b{color:var(--ink);font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
   .round{pointer-events:auto;width:50px;height:50px;border-radius:50%;border:0;display:grid;place-items:center;flex:none}
@@ -89,7 +89,7 @@
   .sw:checked{background:var(--p)}
   .sw:checked:after{transform:translateX(18px)}
   .act{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border:0;background:transparent;border-radius:14px;padding:11px 10px;font-size:14px;font-weight:600}
-  .act:active{background:#e3ecec}
+  .act:active{background:#e4e8f0}
   .act .ic{color:var(--mut)}
   .act .cnt{margin-left:auto;color:var(--mut);font-size:13px;font-weight:650;font-variant-numeric:tabular-nums}
 
@@ -655,7 +655,7 @@
   #celmapa{position:fixed;right:10px;top:calc(68px + env(safe-area-inset-top));z-index:1000;width:50px;height:50px;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:var(--sh);color:var(--ink)}
   #celmapa[hidden],body.tooling #celmapa{display:none}
   #celmapa svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg)}
-  #celmapa circle{fill:none;stroke:#dfe7e8;stroke-width:4.5}#celmapa circle.p{stroke:var(--p);stroke-linecap:round}
+  #celmapa circle{fill:none;stroke:#dfe3eb;stroke-width:4.5}#celmapa circle.p{stroke:var(--p);stroke-linecap:round}
   #celmapa.ok circle.p{stroke:#16a34a}#celmapa b{position:relative;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums}
   /* ===== Atlas: kształty i układ (nad regułami wyżej; usunięcie tego bloku przywraca dawne kształty) ===== */
   #sheet h2,.sheet header>b,.who .n,.fh b,.mhero .big b,.tabs button b{font-family:"Red Hat Display","Red Hat Text",system-ui,sans-serif;font-weight:800;letter-spacing:-.01em}
@@ -663,12 +663,12 @@
   .stats{background:none;box-shadow:none;border-radius:0;padding:2px 2px 8px;margin:-2px -2px -8px;gap:6px}
   .chip{border-radius:9px;box-shadow:var(--sh)}.stats span.chip{background:#fff}
   .dock{background:none;box-shadow:none;border-radius:0;padding:0;gap:8px}
-  .dock button{background:#fff;border-radius:11px;box-shadow:var(--sh);width:50px;height:50px}.dock button:active{background:#e3ecec}
+  .dock button{background:#fff;border-radius:11px;box-shadow:var(--sh);width:50px;height:50px}.dock button:active{background:#e4e8f0}
   .sheet,.sheet header,#szuk{border-radius:14px 14px 0 0!important}#szuk{border-radius:14px!important}
   .sheet .x,.panel .x{background:none}.sheet .x .ic,.panel .x .ic{width:22px;height:22px}
   /* „Oddal”: powrót z domu do widoku z daleka; nad kartą domu albo na dole mapy (miejsce ustawia oddalGdzie) */
   #oddal{position:fixed;left:10px;bottom:calc(22px + var(--bot));z-index:1000;display:flex;align-items:center;gap:8px;height:50px;padding:0 16px 0 13px;border:0;border-radius:11px;background:#fff;color:var(--p);font-size:16px;font-weight:700;box-shadow:var(--sh)}
-  #oddal[hidden],body.tooling #oddal{display:none}#oddal:active{background:#e3ecec}
+  #oddal[hidden],body.tooling #oddal{display:none}#oddal:active{background:#e4e8f0}
   @media (pointer:fine){#oddal{left:60px}}   /* na komputerze obok przycisków + i − */
   /* karta domu */
   #sheet h2{font-size:24px}
@@ -708,7 +708,7 @@
   #login form{border-radius:16px}.mark{border-radius:12px}#login input,#login button{border-radius:10px}#login h1{font-family:"Red Hat Display","Red Hat Text",sans-serif;font-weight:800}
   /* menu: panel z prawej na całą wysokość, reszta przyciemniona (dotknięcie obok zamyka) */
   .panel{--pw:min(400px,calc(100vw - 52px));top:0;right:0;bottom:0;width:var(--pw);max-width:none;max-height:none;border-radius:0;background:#fff;padding:calc(14px + var(--top)) 16px calc(16px + var(--bot));z-index:1003}
-  .panel.open:before{content:"";position:fixed;top:0;bottom:0;left:0;right:var(--pw);background:rgba(8,30,37,.5)}
+  .panel.open:before{content:"";position:fixed;top:0;bottom:0;left:0;right:var(--pw);background:rgba(15,23,42,.5)}
   #filters .lb small{display:block;color:var(--mut);font-size:12.5px;font-weight:500}
   /* „‹ Menu” w oknach otwieranych z menu */
   .wrc{position:relative;z-index:1;display:flex;align-items:center;gap:4px;min-height:44px;margin:-10px 0 -4px -8px;padding:0 14px 0 4px;border:0;background:none;color:var(--p);font-size:16px;font-weight:700}.wrc .ic{width:22px;height:22px}.wrc:active{opacity:.6}
@@ -724,7 +724,7 @@
   .panel .act{border-radius:0;border-bottom:1px solid var(--line);min-height:54px;font-size:16px;padding-left:4px;padding-right:4px}.panel .grp.mtop .act:last-child,.panel #cechygrp .act{border-bottom:0}.act .ic{color:var(--p)}
   .panel details.grp summary{min-height:54px;padding:10px 4px}.panel details.grp summary .grp-t{font-size:16px}
   .mwiecej{text-transform:none;letter-spacing:0;font-size:14px;margin:18px 4px 8px}
-  .panel #cechygrp.on{background:#e6f1f2}.cf-off{background:var(--mist)}
+  .panel #cechygrp.on{background:#e8ecf4}.cf-off{background:var(--mist)}
   .kb{border-width:1.5px}.kb.wyl{border-color:var(--line)}
 </style>
 </head>

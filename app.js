@@ -2804,11 +2804,11 @@ function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybran
   s += `<line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#dde3ea" stroke-width="1"/>`;
   ms.forEach((x, i) => {
     const X = i * (bw + gap), h = x.n * sc, y = H - bot - h, on = x.y === sel[0] && x.m === sel[1], r = Math.min(4, bw / 2, h);
-    if (h > 0) s += `<path d="M${X} ${H - bot}V${y + r}Q${X} ${y} ${X + r} ${y}H${X + bw - r}Q${X + bw} ${y} ${X + bw} ${y + r}V${H - bot}Z" fill="${on ? '#0b5a69' : '#a3adbb'}"/>`;
-    if (on) s += `<text x="${X + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="12" font-weight="800" fill="#0b5a69">${x.n}</text>`;
+    if (h > 0) s += `<path d="M${X} ${H - bot}V${y + r}Q${X} ${y} ${X + r} ${y}H${X + bw - r}Q${X + bw} ${y} ${X + bw} ${y + r}V${H - bot}Z" fill="${on ? '#172033' : '#a3adbb'}"/>`;
+    if (on) s += `<text x="${X + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="12" font-weight="800" fill="#172033">${x.n}</text>`;
     const cel = celNa(x.k), cy = H - bot - cel * sc;
     if (cel) s += `<line x1="${X - 1}" x2="${X + bw + 1}" y1="${cy}" y2="${cy}" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round"/>`;
-    s += `<text x="${X + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${on ? '#0b5a69' : '#5b6678'}" font-weight="${on ? 800 : 500}">${MIES_K[x.m]}</text>`;
+    s += `<text x="${X + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${on ? '#172033' : '#5b6678'}" font-weight="${on ? 800 : 500}">${MIES_K[x.m]}</text>`;
     s += `<rect x="${X - gap / 2}" y="0" width="${bw + gap}" height="${H}" fill="transparent" data-ym="${x.y}-${x.m}"><title>${MIES[x.m]} ${x.y}: ${x.n} ${umowWord(x.n)}${x.zl ? ', ' + zl(x.zl) : ''}</title></rect>`;
   });
   return s + '</svg>';
@@ -2971,8 +2971,8 @@ function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc 
   const W = 360, H = 92, bot = 18, top = 6, bw = W / dni.length, max = Math.max(1, biez && cel || 0, ...dni.map(vizIle)), sc = (H - top - bot) / max;
   h += `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Odwiedzone domy dzień po dniu"><line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#dde3ea"/>` + dni.map((d, i) => {
     const v = vizIle(d) * sc, on = d === vizDz, X = i * bw;
-    return (v ? `<rect x="${X + 1.2}" y="${H - bot - v}" width="${bw - 2.4}" height="${v}" rx="2" fill="${on ? '#0b5a69' : '#a3adbb'}"/>` : '') +
-      (on || (i % 7 === 0 && Math.abs(i + 1 - Number((vizDz || '').slice(8) || -9)) > 2) ? `<text x="${X + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${on ? '#0b5a69' : '#5b6678'}" font-weight="${on ? 800 : 500}">${i + 1}</text>` : '') +
+    return (v ? `<rect x="${X + 1.2}" y="${H - bot - v}" width="${bw - 2.4}" height="${v}" rx="2" fill="${on ? '#172033' : '#a3adbb'}"/>` : '') +
+      (on || (i % 7 === 0 && Math.abs(i + 1 - Number((vizDz || '').slice(8) || -9)) > 2) ? `<text x="${X + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${on ? '#172033' : '#5b6678'}" font-weight="${on ? 800 : 500}">${i + 1}</text>` : '') +
       `<rect x="${X}" y="0" width="${bw}" height="${H}" fill="transparent" data-viz="${d}"/>`; }).join('') + '</svg>';
   if (vizDz) {
     const d = new Date(vizDz + 'T12:00:00'), a = poniedz(d), b = dodajDni(a, 6), t = x => x.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' });
