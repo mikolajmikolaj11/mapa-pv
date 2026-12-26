@@ -2725,7 +2725,7 @@ const MIES = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lip
 const MIES_D = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
 const MIES_K = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
 let MOJE = { cele: {}, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;   // MQ – kolejka zapisów bez internetu (cele)
-// Cele (26.12, sql/34): osobno na każdy miesiąc („2026-12”) i na cały rok („2027”); MOJE.cele = { okres: liczba umów }
+// Cele (26.12, sql/34): osobno na każdy miesiąc („2026-12”) i na cały rok („2027”); MOJE.cele = { okres: liczba umów }; „dzien” = ile domów odwiedzić dziennie
 const okrM = (y, m) => y + '-' + String(m + 1).padStart(2, '0'), wielka = t => t.charAt(0).toUpperCase() + t.slice(1);
 const celNa = o => Number((MOJE.cele || {})[o]) || 0;
 const mKey = () => 'pv_moje_' + (ME && ME.id), mQKey = () => 'pv_moje_q_' + (ME && ME.id);
@@ -2852,7 +2852,7 @@ function fillMoje(info) {
   const best = (() => { let b = null; for (let i = 0; i < 12; i++) { const q = new Date(od.getFullYear(), od.getMonth() + i, 1), s = mStat(q.getFullYear(), q.getMonth(), list);
     if (s.n && (!b || s.n > b.n)) b = { ...s, m: q.getMonth(), y: q.getFullYear() }; } return b; })();
   if (best && best.n > 1) h += `<div class="vs">Najlepszy miesiąc w ostatnim roku: ${MIES[best.m]} ${best.y} – ${best.n} ${umowWord(best.n)}.</div>`;
-  h += '</div>' + celRokHtml(list, y, m);
+  h += '</div>' + vizHtml(y, m) + celRokHtml(list, y, m);
   if (cur.n) {
     h += '<div class="mk"><h3>Produkty</h3>';
     for (const k of Object.keys(PROD)) { const u = cur.u.filter(x => x.produkt === k); if (!u.length) continue;
@@ -2860,7 +2860,7 @@ function fillMoje(info) {
     const mcAll = mMoc(cur.u); if (mcAll) h += `<div class="mprod msum"><span>Moc razem</span><small>${mcAll}</small></div>`;
     h += '</div>';
   }
-  h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.${Object.keys(MOJE.cele).some(o => o.length > 4) ? ' Zielona kreska to cel.' : ''}</div></div>`;
+  h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.${Object.keys(MOJE.cele).some(o => /-/.test(o)) ? ' Zielona kreska to cel.' : ''}</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
     const dd = new Date(u.data + 'T12:00:00'), g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
     return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}${u.wpisana ? '' : '<br>' + g}</div>` +
@@ -2890,15 +2890,95 @@ function celRokHtml(list, y, m) {   // karta roku pod wybranym miesiącem i wej�
 function celPokaz() {
   const k = $('celmenu'), r = $('celmapa'), d = new Date(), Y = d.getFullYear(), M = d.getMonth();
   const wiem = !!ME && !MOJE.bezCeli && (MOJE.ok || Object.keys(MOJE.cele || {}).length > 0), cm = wiem ? celNa(okrM(Y, M)) : 0, cr = wiem ? celNa(String(Y)) : 0;
-  k.hidden = !wiem; r.hidden = !cm;
-  if (!wiem) return;
-  const list = cm || cr ? mojeAuto() : [], n = wOkresie(list, okrM(Y, M)), nr = wOkresie(list, String(Y));
-  k.innerHTML = (cm ? celPas(n, cm, wielka(MIES[M])) : `<span class="celbrak">Ustaw cel na ${MIES[M]}</span>`) + (cr ? celPas(nr, cr, 'Rok ' + Y) : '');
+  r.hidden = !cm;
+  vizLok(); vizPlan();
+  const list = cm || cr ? mojeAuto() : [], n = wOkresie(list, okrM(Y, M)), nr = wOkresie(list, String(Y)), pn = poniedz(d), cd = wiem ? celNa('dzien') : 0, vd = vizIle(ymd(d));
+  const viz = ME && VIZ.pelne ? cd ? celPas(vd, cd, 'Domy dziś') : `<span class="celviz">Odwiedzone domy: <b>dziś ${vd}</b> · tydzień ${vizSuma(dniOd(pn, dodajDni(pn, 6)))}</span>` : '';
+  k.innerHTML = (cm ? celPas(n, cm, 'Umowy: ' + MIES[M]) : wiem ? `<span class="celbrak">Ustaw cel na ${MIES[M]}</span>` : '') + (cr ? celPas(nr, cr, 'Umowy: rok ' + Y) : '') + viz;
+  k.hidden = !k.innerHTML;
   if (!cm) return;
   const O = 2 * Math.PI * 21, p = Math.min(1, n / cm);
   r.className = n >= cm ? 'ok' : ''; r.setAttribute('aria-label', `Cel na ${MIES[M]}: ${n} z ${cm} umów. Otwórz wyniki`);
   r.innerHTML = `<svg viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="21"/><circle class="p" cx="25" cy="25" r="21" stroke-dasharray="${p * O} ${O}" ${p ? '' : 'style="display:none"'}/></svg><b>${n}/${cm}</b>`;
 }
+// ---------- Licznik odwiedzonych domów (życzenie użytkownika 26.12.2026) ----------
+// Te same zasady co „Podsumowanie dnia” (podsumDnia): dom liczy się raz dziennie, gdy to konto nadało mu status albo „Nikogo nie ma”.
+// Dane z historii, tylko własne wpisy. VIZ.dni = { dzień: [id domów] }; pełne pobranie (miesiąc i tydzień) raz dziennie, potem ostatnie
+// 3 dni. VIZ.lok = zmiany z tego telefonu, których nie ma jeszcze w pobranej historii (licznik rośnie od razu, także bez internetu).
+let VIZ = { dni: {}, pelne: '', mies: {}, lok: {} }, vizH = null, vizP = null, vizDz = null;
+const vKey = () => 'pv_viz_' + (ME && ME.id);
+const dodajDni = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n), poniedz = d => dodajDni(d, -((d.getDay() + 6) % 7));
+const dniOd = (a, b) => { const w = []; for (let d = a; d <= b; d = dodajDni(d, 1)) w.push(ymd(d)); return w; };
+const domow = n => n === 1 ? 'dom' : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 'domy' : 'domów';
+function vizWczytaj() { VIZ = { dni: {}, pelne: '', mies: {}, lok: {} }; try { const c = JSON.parse(localStorage.getItem(vKey()) || 'null'); if (c && c.dni) Object.assign(VIZ, { dni: c.dni, pelne: c.pelne }); } catch (e) {} }
+function vizIle(dz) {   // liczba domów w dniu: historia i to, co czeka w telefonie
+  const s = new Set(VIZ.dni[dz] || []), l = VIZ.lok[dz]; if (l) for (const id in l) if (l[id]) s.add(id); else s.delete(id);
+  return s.size;
+}
+const vizSuma = dni => dni.reduce((n, d) => n + vizIle(d), 0);
+function vizLok() {   // zmiany czekające w kolejce telefonu
+  for (const x of OQ) {
+    if (!moj(x) || x.konflikt || !x.row || !x.row.zmieniono) continue;
+    const d = new Date(x.row.zmieniono), dz = ymd(d), dop = `Nikogo nie było ${dz.slice(8)}.${dz.slice(5, 7)} `, nik = String(x.row.notatka || '').includes(dop);
+    if (!('status' in x.row) && !nik) continue;
+    (VIZ.lok[dz] || (VIZ.lok[dz] = {}))[x.id] = nik || DZ_KAT.some(([k]) => k === x.row.status);
+  }
+}
+async function vizPobierz(a, b) {   // dni od a do b (włącznie) z historii w bazie, stronami po 1000
+  const R = [], uid = ME.id;
+  for (const nota of [false, true]) for (let od = 0; ; od += 1000) {
+    let q = sb.from('historia').select('pin_id,czas,user_id,rodzaj,status_po,opis').eq('rodzaj', nota ? 'notatka' : 'status').eq('user_id', uid)
+      .gte('czas', a.toISOString()).lt('czas', dodajDni(b, 1).toISOString());
+    if (nota) q = q.ilike('opis', '%Nikogo nie było%');
+    const r = await q.order('czas').order('id').range(od, od + 999); if (r.error) throw r.error;
+    R.push(...r.data); if (r.data.length < 1000) break;
+  }
+  if (!ME || ME.id !== uid) throw new Error('inne konto');
+  const wg = {}; for (const r of R) { const k = ymd(new Date(r.czas)); (wg[k] || (wg[k] = [])).push(r); }
+  for (const k of dniOd(a, b)) { const w = wg[k] && podsumDnia(wg[k], new Date(k + 'T00:00:00'))[uid]; if (w && w.domy) VIZ.dni[k] = [...w.piny]; else delete VIZ.dni[k]; }
+}
+function vizSwiez() {   // bieżący miesiąc i tydzień; jedno pobranie naraz, nieudane = zostaje ostatni stan
+  if (vizP || !ME) return vizP; clearTimeout(vizH); vizH = null;
+  const now = new Date(), dz = ymd(now), pocz = poniedz(new Date(now.getFullYear(), now.getMonth(), 1)), pelne = VIZ.pelne === dz, V = VIZ;
+  const czeka = new Set(OQ.filter(x => moj(x)).map(x => x.id)), lok = Object.keys(V.lok).flatMap(d => Object.keys(V.lok[d]).filter(i => !czeka.has(i)).map(i => [d, i]));
+  vizP = vizPobierz(pelne ? dodajDni(now, -2) : pocz, now).then(() => {
+    if (V !== VIZ) return;
+    V.pelne = dz; for (const [d, i] of lok) if (V.lok[d]) delete V.lok[d][i];
+    const od = ymd(pocz); try { localStorage.setItem(vKey(), JSON.stringify({ pelne: dz, dni: Object.fromEntries(Object.entries(V.dni).filter(([k]) => k >= od)) })); } catch (e) {}
+    celPokaz(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje();
+  }).catch(() => {}).finally(() => { vizP = null; });
+  return vizP;
+}
+function vizPlan() {   // po zmianie statusu: gdy kolejka się wyśle, liczba z bazy zastępuje liczoną w telefonie
+  if (vizH || !ME) return;
+  if (VIZ.pelne === ymd(new Date()) && !Object.values(VIZ.lok).some(l => Object.keys(l).length)) return;
+  vizH = setTimeout(() => { vizH = null; if (navigator.onLine && document.visibilityState === 'visible' && !OQ.some(x => moj(x) && !x.konflikt)) vizSwiez(); else vizPlan(); }, 5000);
+}
+function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc i słupek na każdy dzień wybranego miesiąca
+  const now = new Date(), dzis = ymd(now), biez = y === now.getFullYear() && m === now.getMonth(), k = okrM(y, m), ost = new Date(y, m + 1, 0);
+  if (!biez && !VIZ.mies[k]) {
+    if (VIZ.mies[k] === undefined) { VIZ.mies[k] = null; const V = VIZ, od = () => { if (V === VIZ && $('moje').classList.contains('open') && !mojeForm) fillMoje(); };
+      vizPobierz(poniedz(new Date(y, m, 1)), dodajDni(poniedz(ost), 6)).then(() => { V.mies[k] = true; od(); }, () => { V.mies[k] = false; od(); }); }
+    return `<div class="mk"><h3>Odwiedzone domy</h3><div class="vs">${VIZ.mies[k] === false ? 'Ten miesiąc wczyta się, gdy będzie internet.' : 'Liczę…'}</div></div>`;
+  }
+  const dni = dniOd(new Date(y, m, 1), ost), n = vizSuma(dni), pn = poniedz(now), cel = celNa('dzien');
+  if (!vizDz || !vizDz.startsWith(k)) vizDz = biez ? dzis : null;
+  let h = '<div class="mk mviz"><h3>Odwiedzone domy</h3><div class="vizl">' + (biez ? `<div><b>${vizIle(dzis)}</b><span>dziś</span></div><div><b>${vizSuma(dniOd(pn, dodajDni(pn, 6)))}</b><span>ten tydzień</span></div>` : '') +
+    `<div><b>${n}</b><span>${MIES[m]}</span></div></div>`;
+  if (biez && cel) h += celPas(vizIle(dzis), cel, 'Cel na dziś');
+  const W = 360, H = 92, bot = 18, top = 6, bw = W / dni.length, max = Math.max(1, biez && cel || 0, ...dni.map(vizIle)), sc = (H - top - bot) / max;
+  h += `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Odwiedzone domy dzień po dniu"><line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#dde3ea"/>` + dni.map((d, i) => {
+    const v = vizIle(d) * sc, on = d === vizDz, X = i * bw;
+    return (v ? `<rect x="${X + 1.2}" y="${H - bot - v}" width="${bw - 2.4}" height="${v}" rx="2" fill="${on ? '#0b5a69' : '#a3adbb'}"/>` : '') +
+      (on || (i % 7 === 0 && Math.abs(i + 1 - Number((vizDz || '').slice(8) || -9)) > 2) ? `<text x="${X + bw / 2}" y="${H - 4}" text-anchor="middle" font-size="10" fill="${on ? '#0b5a69' : '#5b6678'}" font-weight="${on ? 800 : 500}">${i + 1}</text>` : '') +
+      `<rect x="${X}" y="0" width="${bw}" height="${H}" fill="transparent" data-viz="${d}"/>`; }).join('') + '</svg>';
+  if (vizDz) {
+    const d = new Date(vizDz + 'T12:00:00'), a = poniedz(d), b = dodajDni(a, 6), t = x => x.toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' });
+    h += `<div class="vizo"><b>${d.toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' })}: ${vizIle(vizDz)} ${domow(vizIle(vizDz))}</b><small>Tydzień ${a.getMonth() === b.getMonth() ? a.getDate() : t(a)}–${t(b)}: ${vizSuma(dniOd(a, b))}</small></div>`;
+  }
+  return h + `<div class="cap">Stuknij dzień, by zobaczyć jego liczbę. Dom liczy się raz dziennie, gdy zmienisz mu status albo oznaczysz „Nikogo nie ma”.</div></div>`;
+}
+$('mojebody').addEventListener('click', e => { const d = e.target.closest('[data-viz]'); if (d) { vizDz = d.dataset.viz; const s = $('mojebody').scrollTop; fillMoje(); $('mojebody').scrollTop = s; } });
 function celForm(rok) {   // otwarcie formularza; v = wpisane wartości (tekst), rok = pokazany rok
   const v = {}; for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
   mojeForm = { rok, v };
@@ -2907,6 +2987,7 @@ const celOkresy = rok => { const d = new Date(), od = rok === d.getFullYear() ? 
 const celZmiany = () => { const w = {}; for (const [o, t] of Object.entries(mojeForm ? mojeForm.v : {})) if ((Number(t) || 0) !== celNa(o)) w[o] = Number(t) || null; return w; };
 const celSuma = () => { const f = mojeForm, ms = celOkresy(f.rok), s = ms.reduce((a, o) => a + (Number(f.v[o]) || 0), 0), byly = wOkresie(mojeAuto().filter(x => x.data.slice(0, 7) < ms[0]), String(f.rok));
   return { ms, s, byly, rok: Number(f.v[f.rok]) || 0 }; };
+const celMax = o => o === 'dzien' ? 500 : o.length > 4 ? 1000 : 12000;
 function celSumaTxt() {
   const { s, byly, rok } = celSuma(); if (!s && !rok) return '';
   return `Miesiące razem: ${s + byly}${rok ? ' z ' + rok : ''}${byly ? ` (w tym ${byly} już podpisanych wcześniej)` : ''}`;
@@ -2918,6 +2999,7 @@ function mFormHtml() {
     pole(String(f.rok), 'Cały rok ' + f.rok, 12000) +
     `<div class="celmies">${celOkresy(f.rok).map(o => pole(o, wielka(MIES[Number(o.slice(5)) - 1]), 1000)).join('')}</div>` +
     `<div class="vs" id="celsuma">${celSumaTxt()}</div><button type="button" class="mlink" data-f="rozloz">Rozłóż rok na puste miesiące</button>` +
+    '<h3 class="celh">Cel: odwiedzone domy</h3>' + pole('dzien', 'Ile domów dziennie', 500) +
     `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
 }
 $('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); $('celsuma').textContent = celSumaTxt(); });
@@ -2958,7 +3040,7 @@ function podsumDnia(rows, d0) {   // rows: historia (rodzaj status/notatka) z je
       k[st]++; domy.add(pin);
       if (st === 'nie') { const o = odmowaZ(x.nota[pin] !== undefined ? x.nota[pin] : byId[pin] && byId[pin].notatka); if (o) pow[o] = (pow[o] || 0) + 1; }
     }
-    wyn[id] = { domy: domy.size, k, pow, proby: Object.values(x.nik).reduce((s, v) => s + v.size, 0) };
+    wyn[id] = { domy: domy.size, piny: domy, k, pow, proby: Object.values(x.nik).reduce((s, v) => s + v.size, 0) };
   }
   return wyn;
 }
@@ -3855,9 +3937,9 @@ $('mojebody').addEventListener('click', e => {
     puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); fillMoje(); return;
   }
   if (a === 'cel') {
-    for (const i of $('mojebody').querySelectorAll('[data-okres]')) if (i.validity.badInput) { msg('Cel to liczba umów, np. 9.'); i.focus(); return; }
-    const v = celZmiany(), zle = Object.entries(v).find(([o, n]) => n !== null && !(Number.isInteger(n) && n > 0 && n <= (o.length > 4 ? 1000 : 12000)));
-    if (zle) { msg(zle[0].length > 4 ? 'Cel na miesiąc: liczba umów od 0 do 1000.' : 'Cel na rok: liczba umów od 0 do 12000.'); return; }
+    for (const i of $('mojebody').querySelectorAll('[data-okres]')) if (i.validity.badInput) { msg('Cel to liczba, np. 9.'); i.focus(); return; }
+    const v = celZmiany(), zle = Object.entries(v).find(([o, n]) => n !== null && !(Number.isInteger(n) && n > 0 && n <= celMax(o)));
+    if (zle) { msg(zle[0] === 'dzien' ? 'Cel dzienny: od 0 do 500 domów.' : `Cel na ${zle[0].length > 4 ? 'miesiąc' : 'rok'}: liczba umów od 0 do ${celMax(zle[0])}.`); return; }
     mojeForm = null;
     if (Object.keys(v).length) {
       for (const o in v) if (v[o]) MOJE.cele[o] = v[o]; else delete MOJE.cele[o];
@@ -4040,7 +4122,7 @@ const wyloguj = async scope => {
   }
   const n = OQ.filter(moj).length;
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
-  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) localStorage.removeItem('pv_moje_' + ME.id); } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
@@ -4064,7 +4146,7 @@ async function start(fresh) {
   await reload(true);
   szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
   loadGranice();
-  if (ME) { mojeLoadLocal(); celPokaz(); mojeWyslij(); dokSync(); }   // cele do pokazania na mapie; niewysłane wpisy – wyślij
+  if (ME) { mojeLoadLocal(); vizWczytaj(); celPokaz(); mojeWyslij(); vizSwiez(); dokSync(); }   // cele do pokazania na mapie; niewysłane wpisy – wyślij
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
   else if (!isAdmin()) {
     const mine = TER.filter(t => t.user_id === ME.id);
