@@ -2905,7 +2905,7 @@ function celPokaz() {
 // Te same zasady co „Podsumowanie dnia” (podsumDnia): dom liczy się raz dziennie, gdy to konto nadało mu status albo „Nikogo nie ma”.
 // Dane z historii, tylko własne wpisy. VIZ.dni = { dzień: [id domów] }; pełne pobranie (miesiąc i tydzień) raz dziennie, potem ostatnie
 // 3 dni. VIZ.lok = zmiany z tego telefonu, których nie ma jeszcze w pobranej historii (licznik rośnie od razu, także bez internetu).
-let VIZ = { dni: {}, pelne: '', mies: {}, lok: {} }, vizH = null, vizP = null, vizDz = null;
+let VIZ = { dni: {}, pelne: '', mies: {}, lok: {} }, vizH = null, vizP = null, vizDz = null, vizNie = 0;   // vizNie – chwila ostatniego nieudanego pobrania
 const vKey = () => 'pv_viz_' + (ME && ME.id);
 const dodajDni = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n), poniedz = d => dodajDni(d, -((d.getDay() + 6) % 7));
 const dniOd = (a, b) => { const w = []; for (let d = a; d <= b; d = dodajDni(d, 1)) w.push(ymd(d)); return w; };
@@ -2943,19 +2943,21 @@ function vizSwiez() {   // bieżący miesiąc i tydzień; jedno pobranie naraz, 
   const czeka = new Set(OQ.filter(x => moj(x)).map(x => x.id)), lok = Object.keys(V.lok).flatMap(d => Object.keys(V.lok[d]).filter(i => !czeka.has(i)).map(i => [d, i]));
   vizP = vizPobierz(pelne ? dodajDni(now, -2) : pocz, now).then(() => {
     if (V !== VIZ) return;
-    V.pelne = dz; for (const [d, i] of lok) if (V.lok[d]) delete V.lok[d][i];
+    vizNie = 0; V.pelne = dz; for (const [d, i] of lok) if (V.lok[d]) delete V.lok[d][i];
     const od = ymd(pocz); try { localStorage.setItem(vKey(), JSON.stringify({ pelne: dz, dni: Object.fromEntries(Object.entries(V.dni).filter(([k]) => k >= od)) })); } catch (e) {}
     celPokaz(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje();
-  }).catch(() => {}).finally(() => { vizP = null; });
+  }).catch(() => { vizNie = Date.now(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(); }).finally(() => { vizP = null; });
   return vizP;
 }
+addEventListener('online', () => { if (vizNie && started) { vizNie = 0; clearTimeout(vizH); vizH = null; vizPlan(); } });
 function vizPlan() {   // po zmianie statusu: gdy kolejka się wyśle, liczba z bazy zastępuje liczoną w telefonie
   if (vizH || !ME) return;
   if (VIZ.pelne === ymd(new Date()) && !Object.values(VIZ.lok).some(l => Object.keys(l).length)) return;
-  vizH = setTimeout(() => { vizH = null; if (navigator.onLine && document.visibilityState === 'visible' && !OQ.some(x => moj(x) && !x.konflikt)) vizSwiez(); else vizPlan(); }, 5000);
+  vizH = setTimeout(() => { vizH = null; if (navigator.onLine && document.visibilityState === 'visible' && !OQ.some(x => moj(x) && !x.konflikt)) vizSwiez(); else vizPlan(); }, vizNie ? 120000 : 5000);   // po nieudanej próbie najwyżej raz na 2 minuty
 }
 function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc i słupek na każdy dzień wybranego miesiąca
   const now = new Date(), dzis = ymd(now), biez = y === now.getFullYear() && m === now.getMonth(), k = okrM(y, m), ost = new Date(y, m + 1, 0);
+  if (biez && !VIZ.pelne) return `<div class="mk"><h3>Odwiedzone domy</h3><div class="vs">${vizNie ? 'Nie udało się policzyć. Aplikacja spróbuje ponownie.' : 'Liczę…'}</div></div>`;   // jeszcze nic nie pobrano – nie udajemy zera
   if (!biez && !VIZ.mies[k]) {
     if (VIZ.mies[k] === undefined) { VIZ.mies[k] = null; const V = VIZ, od = () => { if (V === VIZ && $('moje').classList.contains('open') && !mojeForm) fillMoje(); };
       vizPobierz(poniedz(new Date(y, m, 1)), dodajDni(poniedz(ost), 6)).then(() => { V.mies[k] = true; od(); }, () => { V.mies[k] = false; od(); }); }
