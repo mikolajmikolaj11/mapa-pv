@@ -12,7 +12,7 @@ const WERSJA_APP = '2026122604';
     const zAdresu = +((location.search.match(/[?&]odswiez=(\d+)\./) || [])[1] || 0);
     let n = zAdresu; try { n = Math.max(n, +sessionStorage.getItem(k) || 0); sessionStorage.setItem(k, n + 1); } catch (e) {}
     if (n < 2) { location.replace(location.pathname + '?odswiez=' + (n + 1) + '.' + Date.now()); return; }
-    const st = document.getElementById('stats'); if (st) st.textContent = 'Aplikacja się zaktualizowała. Zamknij ją i otwórz ponownie.';
+    const st = document.getElementById('stats'); if (st) st.innerHTML = '<div class="glow"><span class="chip">Aplikacja się zaktualizowała. Zamknij ją i otwórz ponownie.</span></div>';
     return;
   }
   try { sessionStorage.removeItem(k); } catch (e) {}
@@ -28,8 +28,8 @@ const zapiszBlad = (co, e) => {
   } catch (x) {}
   if (!GOTOWE) {
     const st = document.getElementById('stats');
-    if (st && /Ładowanie/.test(st.textContent)) st.innerHTML = '<span class="chip" style="white-space:normal">Coś poszło nie tak przy uruchamianiu. Zamknij aplikację i otwórz ją ponownie. (' +
-      String((e && e.message) || e).slice(0, 80).replace(/[&<>"]/g, '') + ')</span>';
+    if (st && /Ładowanie/.test(st.textContent)) st.innerHTML = '<div class="glow"><span class="chip">Coś poszło nie tak przy uruchamianiu. Zamknij aplikację i otwórz ją ponownie. (' +
+      String((e && e.message) || e).slice(0, 80).replace(/[&<>"]/g, '') + ')</span></div>';
   }
 };
 window.addEventListener('error', ev => zapiszBlad('błąd', ev.error || ev.message));
@@ -46,8 +46,8 @@ const $ = id => {
   const PL = /[?&]pliki=(\d+)/, brak = [['mapa', window.L && window.L.Proj && window.proj4], ['baza', window.supabase], ['ustawienia', window.PV_CONFIG]].filter(x => !x[1]).map(x => x[0]);
   if (brak.length) {
     const n = +((location.search.match(PL) || [])[1] || 0), od = i => location.replace(location.pathname + '?pliki=' + i), sam = n < 3 && navigator.onLine;
-    $('stats').innerHTML = '<button type="button" class="chip" id="plikiod" style="white-space:normal;text-align:left">Nie pobrały się wszystkie pliki aplikacji. ' +
-      (sam ? 'Próbuję jeszcze raz…' : 'Sprawdź internet i dotknij tutaj, aby spróbować ponownie.') + '</button>';
+    $('stats').innerHTML = '<div class="glow"><button type="button" class="chip" id="plikiod" style="white-space:normal;text-align:left">Nie pobrały się wszystkie pliki aplikacji. ' +
+      (sam ? 'Próbuję jeszcze raz…' : 'Sprawdź internet i dotknij tutaj, aby spróbować ponownie.') + '</button></div>';
     $('plikiod').onclick = () => od(0);
     zapiszBlad('brak pliku', brak.join(', ') + ', próba ' + (n + 1));
     if (sam) setTimeout(() => od(n + 1), [1000, 3000, 8000][n]); else window.addEventListener('online', () => setTimeout(() => od(0), 1000), { once: true });
@@ -619,10 +619,21 @@ async function reload(quiet, opts) {
   }
 }
 
-let lastCnt = () => 0;
+// Górny nagłówek (wersja B, wybór użytkownika 26.12): liczby statusów w równych kolumnach, bez przesuwania, pod nimi pasek celu (celPokaz).
+// Komunikaty (Do wysłania, filtr, spotkania…) są pod nagłówkiem i tylko wtedy, gdy są potrzebne. „Potencjał” administratora jest w menu.
+let lastCnt = () => 0, CELH = '<button type="button" id="celmapa" hidden></button>';
+const tysiace = n => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
+const skrot = n => n >= 1e6 ? String(Math.floor(n / 1e5) / 10).replace('.', ',') + '\u00a0mln' : n >= 1e4 ? Math.floor(n / 1e3) + '\u00a0tys.' : tysiace(n);   // dokładna liczba jest na liście po dotknięciu
+const gorny = n => [n, Math.max(0, $('stats').getBoundingClientRect().bottom) + n];   // wolne miejsce pod nagłówkiem przy dopasowaniu mapy
+function dopasujLicz() {   // za wąsko (mały telefon, więcej kolumn, duża liczba): mniejsze litery zamiast ucinania
+  const l = document.querySelector('#stats .licz'); if (!l) return;
+  for (const c of ['', 'c1', 'c2']) { l.className = 'licz ' + c; if (l.scrollWidth <= l.clientWidth && [...l.children].every(e => e.scrollWidth <= e.clientWidth)) break; }
+}
+if (window.ResizeObserver) new ResizeObserver(() => { dopasujLicz(); document.documentElement.style.setProperty('--hg', Math.max(0, Math.round($('stats').getBoundingClientRect().bottom)) + 'px'); }).observe($('stats'));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(dopasujLicz);
 function renderStats() {
   const C = lastCnt;
-  const chip = (k, label, n) => `<button class="chip" data-licz="${k}"><span class="dot" style="background:${STAT[k].color}"></span>${label} <b>${n}</b></button>`;   // dotknięcie = lista (ux 23.12)
+  const chip = (k, label, n) => `<button class="lk" data-licz="${k}" aria-label="${STAT[k].label}: ${tysiace(n)}. Pokaż listę"><b><span class="dot" style="background:${STAT[k].color}"></span>${skrot(n)}</b><span>${label}</span></button>`;   // dotknięcie = lista (ux 23.12)
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
   if (msg.brak) h += `<button class="chip wait" id="qchip">${ic('refresh')}Nie zamykaj aplikacji – niezapisane zmiany <b>${OQ.filter(moj).length}</b></button>`;
@@ -634,10 +645,14 @@ function renderStats() {
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
-  $('stats').innerHTML = h + chip('nowe', STAT.nowe.label, C('nowe')) +
-    ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa', 'potencjal'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('');
+  $('stats').innerHTML = '<div class="glow"><div class="licz">' + chip('nowe', 'Domy', C('nowe')) +
+    ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('') + '</div>' + CELH + '</div>' + (h ? `<div class="kom">${h}</div>` : '');
+  $('cnt_pot').textContent = C('potencjal') ? tysiace(C('potencjal')) : '';
+  dopasujLicz();
 }
+$('potbtn').onclick = () => openList('potencjal');
 $('stats').addEventListener('click', e => {
+  if (e.target.closest('#celmapa')) celOtworz();
   if (e.target.closest('#qchip')) { msg(oqCzeka() + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('#kchip')) konfPokaz(OQ.find(x => x.konflikt && moj(x)), true);
   if (e.target.closest('#zoomchip')) map.setZoom(MINZ);
@@ -857,7 +872,7 @@ function renderTer() {
   }
 }
 function fitTer(list) {
-  const pts = list.flatMap(t => rings(t.poly).flat()); if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30] });
+  const pts = list.flatMap(t => rings(t.poly).flat()); if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], paddingTopLeft: gorny(30) });
 }
 $('myterbtn').onclick = () => {
   $('panel').classList.remove('open'); const mine = TER.filter(t => ME && t.user_id === ME.id);
@@ -2111,7 +2126,7 @@ function fillList() {
   $('listnaj').hidden = !widziPot() || !!LISTK; $('listnajsw').checked = naj;
   const ws = P.filter(p => (LISTK ? cat(p) === LISTK : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
   const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
-  $('listsub').textContent = (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + (LISTK ? ', najbliższe na górze' : ', według filtrów');
+  $('listsub').textContent = (LISTK ? 'Razem ' + tysiace(lastCnt(LISTK)) + '. ' : '') + (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + (LISTK ? ', najbliższe na górze' : ', według filtrów');
   $('ul').innerHTML = vis.map(([d, p]) =>
     `<li data-id="${esc(p.id)}"><span class="dot" style="background:${STAT[cat(p)].color}"></span><div class="t"><div>${esc(title(p))}</div><small>${fmtDist(d)}${p.notatka ? ', ' + esc(p.notatka) : ''}</small></div><a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}${pieszo(p) ? 'Idź' : 'Jedź'}</a></li>`).join('') || '<li>Brak domów przy obecnych filtrach.</li>';
 }
@@ -2293,7 +2308,7 @@ function tDraw() {
   $('tbar').innerHTML = `<span class="tb1">${ic('route')}${tDoneN()}/${S.length}</span>` +
     (nx ? `<span class="tb2">Dalej: <b>${TRASA.nx + 1}. ${esc(title(tp(nx.id) || nx))}</b></span>${ic('next')}` : '<span class="tb2"><b>Trasa ukończona</b></span>');
 }
-function tFit() { if (TRASA && TRASA.stops.length) map.fitBounds(L.latLngBounds(TRASA.stops.map(s => [s.lat, s.lon])), { padding: [50, 50], maxZoom: 15 }); }
+function tFit() { if (TRASA && TRASA.stops.length) map.fitBounds(L.latLngBounds(TRASA.stops.map(s => [s.lat, s.lon])), { padding: [50, 50], paddingTopLeft: gorny(50), maxZoom: 15 }); }
 const tGo = i => { const s = TRASA && TRASA.stops[i]; const p = s && tp(s.id); if (!p) return;
   closeSheets(); zListy(p, 14); };
 // link do Map Google: kolejne nieodwiedzone domy od następnego (9 przystanków + cel; start = pozycja telefonu)
@@ -2446,7 +2461,7 @@ async function showTeamMap(focusId) {
   renderTool();
   const ids = trackPeople().map(u => u.id).filter(id => LAST[id]);
   const pts = (focusId ? [focusId] : ids).filter(id => LAST[id]).map(id => [LAST[id].lat, LAST[id].lon]);
-  if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 13)); else if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 14 });
+  if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom(), 13)); else if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], paddingTopLeft: gorny(60), maxZoom: 14 });
   clearInterval(showTeamMap.t); showTeamMap.t = setInterval(async () => { if (!tool || tool.mode !== 'zespol') return clearInterval(showTeamMap.t); try { await loadLast(); renderTool(); } catch (e) {} }, 60000);
 }
 const tmark = (u, cls) => L.divIcon({ className: '', html: `<div class="tmark ${cls || ''}" style="background:${pcolor(u ? u.id : '')}">${esc(initial(u))}</div>`, iconSize: [34, 34], iconAnchor: [17, 17] });
@@ -2886,20 +2901,17 @@ function celRokHtml(list, y, m) {   // karta roku pod wybranym miesiącem i wej�
   if (y === Y && dalej.length) h += `<div class="vs">Następne cele: ${dalej.join(' · ')}</div>`;
   return h + '<button type="button" class="celust" id="mcelbtn">Ustaw cele</button></div>';
 }
-// Postęp widoczny bez wchodzenia w „Wyniki”: pasek na górze menu i mały pierścień na mapie. Oba otwierają „Wyniki”.
+// Postęp widoczny bez wchodzenia w „Wyniki”: pasek na górze menu i pasek w nagłówku mapy. Oba otwierają „Wyniki”.
 function celPokaz() {
-  const k = $('celmenu'), r = $('celmapa'), d = new Date(), Y = d.getFullYear(), M = d.getMonth();
+  const k = $('celmenu'), d = new Date(), Y = d.getFullYear(), M = d.getMonth();
   const wiem = !!ME && !MOJE.bezCeli && (MOJE.ok || Object.keys(MOJE.cele || {}).length > 0), cm = wiem ? celNa(okrM(Y, M)) : 0, cr = wiem ? celNa(String(Y)) : 0;
-  r.hidden = !cm;
   vizLok(); vizPlan();
   const list = cm || cr ? mojeAuto() : [], n = wOkresie(list, okrM(Y, M)), nr = wOkresie(list, String(Y)), pn = poniedz(d), cd = wiem ? celNa('dzien') : 0, vd = vizIle(ymd(d));
   const viz = ME && VIZ.pelne ? cd ? celPas(vd, cd, 'Domy dziś') : `<span class="celviz">Odwiedzone domy: <b>dziś ${vd}</b> · tydzień ${vizSuma(dniOd(pn, dodajDni(pn, 6)))}</span>` : '';
   k.innerHTML = (cm ? celPas(n, cm, 'Umowy: ' + MIES[M]) : wiem ? `<span class="celbrak">Ustaw cel na ${MIES[M]}</span>` : '') + (cr ? celPas(nr, cr, 'Umowy: rok ' + Y) : '') + viz;
   k.hidden = !k.innerHTML;
-  if (!cm) return;
-  const O = 2 * Math.PI * 21, p = Math.min(1, n / cm);
-  r.className = n >= cm ? 'ok' : ''; r.setAttribute('aria-label', `Cel na ${MIES[M]}: ${n} z ${cm} umów. Otwórz wyniki`);
-  r.innerHTML = `<svg viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="21"/><circle class="p" cx="25" cy="25" r="21" stroke-dasharray="${p * O} ${O}" ${p ? '' : 'style="display:none"'}/></svg><b>${n}/${cm}</b>`;
+  CELH = !cm ? '<button type="button" id="celmapa" hidden></button>' : `<button type="button" id="celmapa"${n >= cm ? ' class="ok"' : ''} aria-label="Cel na ${MIES[M]}: ${n} z ${cm} umów. Otwórz wyniki"><span>Cel na ${MIES[M]}</span><i><u style="width:${Math.min(100, n / cm * 100)}%"></u></i><b>${n} z ${cm}</b></button>`;
+  if ($('celmapa')) $('celmapa').outerHTML = CELH;
 }
 // ---------- Licznik odwiedzonych domów (życzenie użytkownika 26.12.2026) ----------
 // Te same zasady co „Podsumowanie dnia” (podsumDnia): dom liczy się raz dziennie, gdy to konto nadało mu status albo „Nikogo nie ma”.
@@ -3005,7 +3017,8 @@ function mFormHtml() {
     `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
 }
 $('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); $('celsuma').textContent = celSumaTxt(); });
-$('celmenu').onclick = $('celmapa').onclick = () => { $('panel').classList.remove('open'); mojeMies = null; openMoje(); };
+function celOtworz() { $('panel').classList.remove('open'); mojeMies = null; openMoje(); }
+$('celmenu').onclick = celOtworz;
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
 
@@ -4155,7 +4168,7 @@ async function start(fresh) {
     if (!mine.length) msg('Nie masz jeszcze przydzielonego terenu. Poproś ' + (ME.rola === 'manager' ? 'administratora' : 'menedżera') + ' o przydział.', 6000);
     else if (fresh || !localStorage.getItem('pv_view')) fitTer(mine);
   } else if (!localStorage.getItem('pv_view') && P.length) {
-    map.fitBounds(L.latLngBounds(P.map(p => [p.lat, p.lon])), { padding: [30, 30], animate: false });
+    map.fitBounds(L.latLngBounds(P.map(p => [p.lat, p.lon])), { padding: [30, 30], paddingTopLeft: gorny(30), animate: false });
     if (viewMode() && !GLOBAL && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
@@ -4168,7 +4181,7 @@ document.addEventListener('visibilitychange', async () => {
   try { await loadTeam(); } catch (e) {} reload(true, { adm: true });
 });
 (async () => {
-  if (!cfg.url || cfg.url.startsWith('WSTAW')) { $('stats').textContent = 'Brak konfiguracji bazy (config.js).'; return; }
+  if (!cfg.url || cfg.url.startsWith('WSTAW')) { $('stats').innerHTML = '<div class="glow"><span class="chip">Brak konfiguracji bazy (config.js).</span></div>'; return; }
   const { data } = await sb.auth.getSession();
   if (data && data.session) start(); else $('login').style.display = 'flex';
 })();
