@@ -49,6 +49,7 @@
   .lk>span{display:block;margin-top:3px;font-size:12px;font-weight:600;line-height:1.2;white-space:nowrap;color:#c9d1df}
   .licz.c1 .lk{padding-left:2px;padding-right:2px}.licz.c1 b{font-size:14.5px;gap:3px}.licz.c1 .lk>span{font-size:11px}.licz.c1 .dot{width:7px;height:7px}
   .licz.c2 .lk{padding-left:1px;padding-right:1px}.licz.c2 b{font-size:13px;gap:3px}.licz.c2 .lk>span{font-size:10px;letter-spacing:-.02em}.licz.c2 .dot{width:6px;height:6px}
+  .licz.c3{overflow-x:auto;padding-left:0}.licz.c3 .lk{padding-left:1px;padding-right:1px}.licz.c3 b{font-size:12.5px}.licz.c3 .lk>span{font-size:9.5px;letter-spacing:-.04em}.licz.c3 .dot{display:none}
   .glow .chip{color:#fff;background:none;box-shadow:none;white-space:normal;min-height:56px;padding:8px 14px;margin-right:58px}
   .glow button.chip{background:rgba(255,255,255,.14);margin:0 62px 8px 8px}
   /* cel miesiąca: cienki pasek na dole nagłówka, dotknięcie otwiera Wyniki */
@@ -57,6 +58,8 @@
   #celmapa i{flex:1;height:6px;border-radius:3px;background:#3a4866;overflow:hidden}#celmapa u{display:block;height:100%;border-radius:3px;background:#d9822b}
   #celmapa.ok u{background:#22c55e}
   .kom{display:flex;flex-wrap:wrap;gap:8px;padding:10px 10px 0;pointer-events:none}.kom>*{pointer-events:auto}
+  /* otwarta karta domu: na mapę zostaje mało miejsca, więc komunikaty czekają do jej zamknięcia (zostaje tylko „Nie zamykaj aplikacji”) */
+  body.karta .kom{padding-top:0}body.karta .kom>:not(.pilne){display:none}body.karta .kom>.pilne{margin-top:10px}
   .kom button.chip{min-height:44px;max-width:100%}.kom span.chip{background:#fff}
   .chip{display:flex;align-items:center;gap:6px;white-space:nowrap;padding:7px 11px 7px 9px;border-radius:999px;font-size:14px;font-weight:600;color:var(--mut)}
   button.chip{border:0;background:#fff;cursor:pointer;min-height:42px}
@@ -673,6 +676,7 @@
   .chip{border-radius:9px;box-shadow:var(--sh)}
   .dock{background:none;box-shadow:none;border-radius:0;padding:0;gap:8px}
   .dock button{background:#fff;border-radius:11px;box-shadow:var(--sh);width:50px;height:50px}.dock button:active{background:#e4e8f0}
+  @media (max-height:400px) and (min-width:480px){.dock{flex-direction:row}}   /* telefon poziomo: przyciski w rzędzie, nie wchodzą na nagłówek */
   .sheet,.sheet header,#szuk{border-radius:14px 14px 0 0!important}#szuk{border-radius:14px!important}
   .sheet .x,.panel .x{background:none}.sheet .x .ic,.panel .x .ic{width:22px;height:22px}
   /* „Oddal”: powrót z domu do widoku z daleka; nad kartą domu albo na dole mapy (miejsce ustawia oddalGdzie) */

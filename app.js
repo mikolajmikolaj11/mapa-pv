@@ -625,9 +625,10 @@ let lastCnt = () => 0, CELH = '<button type="button" id="celmapa" hidden></butto
 const tysiace = n => String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 const skrot = n => n >= 1e6 ? String(Math.floor(n / 1e5) / 10).replace('.', ',') + '\u00a0mln' : n >= 1e4 ? Math.floor(n / 1e3) + '\u00a0tys.' : tysiace(n);   // dokładna liczba jest na liście po dotknięciu
 const gorny = n => [n, Math.max(0, $('stats').getBoundingClientRect().bottom) + n];   // wolne miejsce pod nagłówkiem przy dopasowaniu mapy
+const dolNagl = () => ($('stats').querySelector('.glow') || $('stats')).getBoundingClientRect().bottom;   // sam nagłówek, bez komunikatów: przy otwartej karcie są schowane
 function dopasujLicz() {   // za wąsko (mały telefon, więcej kolumn, duża liczba): mniejsze litery zamiast ucinania
   const l = document.querySelector('#stats .licz'); if (!l) return;
-  for (const c of ['', 'c1', 'c2']) { l.className = 'licz ' + c; if (l.scrollWidth <= l.clientWidth && [...l.children].every(e => e.scrollWidth <= e.clientWidth)) break; }
+  for (const c of ['', 'c1', 'c2', 'c3']) { l.className = 'licz ' + c; if (l.scrollWidth <= l.clientWidth && [...l.children].every(e => e.scrollWidth <= e.clientWidth)) break; }
 }
 if (window.ResizeObserver) new ResizeObserver(() => { dopasujLicz(); document.documentElement.style.setProperty('--hg', Math.max(0, Math.round($('stats').getBoundingClientRect().bottom)) + 'px'); }).observe($('stats'));
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(dopasujLicz);
@@ -636,7 +637,7 @@ function renderStats() {
   const chip = (k, label, n) => `<button class="lk" data-licz="${k}" aria-label="${STAT[k].label}: ${tysiace(n)}. Pokaż listę"><b><span class="dot" style="background:${STAT[k].color}"></span>${skrot(n)}</b><span>${label}</span></button>`;   // dotknięcie = lista (ux 23.12)
   let h = '';
   const czeka = oqCzeka();   // zapis wysyłany właśnie teraz (pierwsze sekundy) nie miga licznikiem
-  if (msg.brak) h += `<button class="chip wait" id="qchip">${ic('refresh')}Nie zamykaj aplikacji – niezapisane zmiany <b>${OQ.filter(moj).length}</b></button>`;
+  if (msg.brak) h += `<button class="chip wait pilne" id="qchip">${ic('refresh')}Nie zamykaj aplikacji – niezapisane zmiany <b>${OQ.filter(moj).length}</b></button>`;
   else if (czeka) h += `<button class="chip wait" id="qchip">${ic('refresh')}Do wysłania <b>${czeka}</b></button>`;
   const spor = OQ.filter(x => x.konflikt && moj(x)).length;
   if (spor) h += `<button class="chip wait" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
@@ -647,7 +648,7 @@ function renderStats() {
   if (viewMode() && !GLOBAL && map.getZoom() < MINZ) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
   $('stats').innerHTML = '<div class="glow"><div class="licz">' + chip('nowe', 'Domy', C('nowe')) +
     ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('') + '</div>' + CELH + '</div>' + (h ? `<div class="kom">${h}</div>` : '');
-  $('cnt_pot').textContent = C('potencjal') ? tysiace(C('potencjal')) : '';
+  $('cnt_pot').textContent = tysiace(C('potencjal'));
   dopasujLicz();
 }
 $('potbtn').onclick = () => openList('potencjal');
@@ -1380,12 +1381,12 @@ function open(p) {
   });
   if (cur !== open.lastHist) { open.lastHist = cur; $('hist').open = $('wiecej').open = false; $('sheet').scrollTop = 0; $('delask').hidden = true; loadHist(p); }
   tCard(p);
-  $('sheet').classList.add('open'); $('panel').classList.remove('open'); $('list').classList.remove('open');
+  $('sheet').classList.add('open'); document.body.classList.add('karta'); $('panel').classList.remove('open'); $('list').classList.remove('open');
 }
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
 $('wiecej').addEventListener('toggle', () => { if ($('wiecej').open) $('wiecej').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
+function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); document.body.classList.remove('karta'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -1397,7 +1398,7 @@ const Z_DOM = 13;      // dom i dach dobrze widoczne (ok. 55 m szerokości ekran
 const RUCH = !(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 function doDomu(p, z) {   // wywoływać PO open(p) – mierzymy wysokość otwartej karty
   const s = map.getSize(), sh = $('sheet').classList.contains('open') ? $('sheet').offsetHeight : 0;
-  const top = Math.max(0, $('stats').getBoundingClientRect().bottom - $('map').getBoundingClientRect().top) + 16;
+  const top = Math.max(0, dolNagl() - $('map').getBoundingClientRect().top) + 16;
   const y = Math.max(top + 40, (top + s.y - sh) / 2);   // środek pasa nad kartą (przy bardzo wysokiej karcie – tuż pod paskiem)
   const dy = Math.max(0, s.y / 2 - y);
   const c = map.unproject(map.project([p.lat, p.lon], z).add([0, dy]), z);
@@ -1425,7 +1426,7 @@ function oddalGdzie() {
   let ukryj = map.getZoom() < Z_BLISKO || (karta && s.classList.contains('form'));   // w trakcie formularza nie – zamknąłby wpisane dane
   b.style.bottom = '';
   if (karta && !ukryj) {
-    const gora = Math.max($('stats').getBoundingClientRect().bottom, bar.hidden ? 0 : bar.getBoundingClientRect().bottom) + 8;
+    const gora = Math.max(dolNagl(), bar.hidden ? 0 : bar.getBoundingClientRect().bottom) + 8;
     if (innerHeight - s.offsetHeight - 62 < gora) ukryj = true;   // wysoka karta: nie ma miejsca, przycisk wraca po jej zamknięciu
     else b.style.bottom = s.offsetHeight + 12 + 'px';
   }
