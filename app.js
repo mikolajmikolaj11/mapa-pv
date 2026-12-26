@@ -671,7 +671,7 @@ function render() {
     `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span><span class="lb">${v.label}${k === 'ponownie' ? '<small>razem z „Nikogo nie ma”</small>' : ''}</span><span class="cnt">${C(k)}</span></label>`).join('');
   $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; zebrSprawdz();
   const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
-  renderCechy(); $('menubtn').classList.toggle('filt', cf);
+  celPokaz(); renderCechy(); $('menubtn').classList.toggle('filt', cf);
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
   if ($('grafik').classList.contains('open')) fillGrafik();
@@ -682,9 +682,9 @@ $('filters').addEventListener('change', e => {
   render(); fetchMissing();
 });
 $('panel').addEventListener('click', e => { if (e.target === $('panel') && e.clientX < $('panel').getBoundingClientRect().left) $('panel').classList.remove('open'); });   // dotknięcie przyciemnionej części
-// Wyjście z okna (✕, „‹ Menu”) pyta o wpisany, a niezapisany cel miesięczny i niedokończone nowe konto (23.12)
+// Wyjście z okna (✕, „‹ Menu”) pyta o wpisany, a niezapisane cele i niedokończone nowe konto (23.12)
 function niezapisane(s) {
-  if (s.id === 'moje') return mojeForm && $('mcu') && $('mcu').value.trim() !== String(mojeForm.umowy ?? '') ? 'Wpisany cel miesięczny nie jest zapisany.' : '';
+  if (s.id === 'moje') return mojeForm && Object.keys(celZmiany()).length ? 'Wpisane cele nie są zapisane.' : '';
   const f = s.id === 'team' && $('accform');
   return f && !f.querySelector('[type=submit]').disabled && ($('a_imie').value.trim() || $('a_email').value.trim()) ? 'Nowe konto nie jest jeszcze utworzone, wpisane dane znikną.' : '';
 }
@@ -2724,7 +2724,10 @@ function produktKlasa(t) {
 const MIES = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 const MIES_D = ['styczniu', 'lutym', 'marcu', 'kwietniu', 'maju', 'czerwcu', 'lipcu', 'sierpniu', 'wrześniu', 'październiku', 'listopadzie', 'grudniu'];
 const MIES_K = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
-let MOJE = { cel: null, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;   // MQ – kolejka zapisów bez internetu (cel miesięczny)
+let MOJE = { cele: {}, hist: {}, ok: false }, MQ = [], mojeMies = null, mojeForm = null;   // MQ – kolejka zapisów bez internetu (cele)
+// Cele (26.12, sql/34): osobno na każdy miesiąc („2026-12”) i na cały rok („2027”); MOJE.cele = { okres: liczba umów }
+const okrM = (y, m) => y + '-' + String(m + 1).padStart(2, '0'), wielka = t => t.charAt(0).toUpperCase() + t.slice(1);
+const celNa = o => Number((MOJE.cele || {})[o]) || 0;
 const mKey = () => 'pv_moje_' + (ME && ME.id), mQKey = () => 'pv_moje_q_' + (ME && ME.id);
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const mOd = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth() - 11, 1); };   // początek okna 12 miesięcy
@@ -2735,9 +2738,11 @@ const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : 'xxxxxxxx-xxxx-4xx
 function mojeLoadLocal() {
   try { const c = JSON.parse(localStorage.getItem(mKey()) || 'null'); if (c) MOJE = { ...MOJE, ...c }; } catch (e) {}
   try { MQ = JSON.parse(localStorage.getItem(mQKey()) || '[]'); } catch (e) { MQ = []; }
+  // niewysłany cel z wersji sprzed 26.12 (jeden, ten sam co miesiąc) = cel na bieżący miesiąc
+  MQ = MQ.map(o => { if (o.op !== 'cel') return o; const d = new Date(); return { op: 'cele', v: { [okrM(d.getFullYear(), d.getMonth())]: o.cel && o.cel.umowy || null } }; });
 }
 function mojeSaveLocal() {
-  try { localStorage.setItem(mKey(), JSON.stringify({ cel: MOJE.cel, hist: MOJE.hist })); } catch (e) {}
+  try { localStorage.setItem(mKey(), JSON.stringify({ cele: MOJE.cele, hist: MOJE.hist })); } catch (e) {}
   try { if (MQ.length) localStorage.setItem(mQKey(), JSON.stringify(MQ)); else localStorage.removeItem(mQKey()); } catch (e) {}
 }
 function mojeSync() {   // jedna wysyłka naraz (zdarzenie „online” bywa podwójne)
@@ -2751,7 +2756,7 @@ async function mojeSyncRaz() {   // wysyła kolejkę po kolei; błąd sieci = zo
       // 'up' / 'del' – ręczne wpisy umów czekające w telefonie od wersji sprzed 17.12; wysyłamy je, żeby nie przepadły
       if (o.op === 'up') { const { _wait, ...row } = o.row; r = await sb.from('moje_umowy').upsert(row); }
       else if (o.op === 'del') r = await sb.from('moje_umowy').delete().eq('id', o.id);
-      else if (o.op === 'cel') r = await sb.from('moj_cel').upsert({ user_id: ME.id, umowy: o.cel.umowy, wartosc: o.cel.wartosc });
+      else if (o.op === 'cele') r = await sb.from('moje_cele').upsert(Object.entries(o.v).map(([okres, umowy]) => ({ user_id: ME.id, okres, umowy })));
     } catch (e) { return false; }
     if (!r) { MQ.shift(); mojeSaveLocal(); continue; }   // nieznany wpis kolejki – pomijamy
     if (r.error) {
@@ -2766,16 +2771,17 @@ async function mojeFetch() {
   if (!(await mojeSync())) return 'siec';
   try {
     const [c, hi] = await Promise.all([
-      sb.from('moj_cel').select('umowy,wartosc').maybeSingle(),
+      sb.from('moje_cele').select('okres,umowy').eq('user_id', ME.id),
       // chwila nadania statusu „Umowa” przez to konto (tylko własne wpisy; kilkadziesiąt bajtów na umowę)
       sb.from('historia').select('pin_id,czas').eq('rodzaj', 'status').eq('status_po', 'umowa').eq('user_id', ME.id)
         .order('czas', { ascending: false }).limit(5000)]);
-    if (c.error && (c.error.code === 'PGRST205' || c.error.code === '42P01')) throw c.error;
-    MOJE.cel = c.error ? MOJE.cel : c.data; MOJE.ok = true;
+    MOJE.bezCeli = !!c.error && /^(PGRST205|42P01)$/.test(c.error.code || '');   // baza bez tabeli celów: same umowy, bez celów
+    if (c.error && !MOJE.bezCeli) throw c.error;
+    if (!c.error) MOJE.cele = Object.fromEntries((c.data || []).filter(x => x.umowy).map(x => [x.okres, x.umowy]));
+    MOJE.ok = true;
     if (!hi.error) { MOJE.hist = {}; for (const r of hi.data || []) if (!MOJE.hist[r.pin_id]) MOJE.hist[r.pin_id] = r.czas; }
-    mojeSaveLocal(); return 'ok';
+    mojeSaveLocal(); celPokaz(); return 'ok';
   } catch (e) {
-    if (e && (e.code === '42P01' || e.code === 'PGRST205')) return 'brak';   // tabela jeszcze nie założona w bazie
     return 'siec';
   }
 }
@@ -2783,26 +2789,25 @@ async function openMoje() {
   closeSheets(); mojeLoadLocal(); mojeForm = null; if (!mojeMies) { const d = new Date(); mojeMies = [d.getFullYear(), d.getMonth()]; }
   wynTabs('moje'); $('moje').classList.add('open'); fillMoje(MOJE.ok ? '' : 'Wczytuję…');
   const r = await mojeFetch();
-  if (r === 'brak') { $('mojesub').textContent = 'Wkrótce'; $('mojebody').innerHTML = '<div class="mk"><div class="mempty">Ta funkcja nie jest jeszcze włączona. Pojawi się tu, gdy administrator ją uruchomi.</div></div>'; return; }
   if ($('moje').classList.contains('open') && !mojeForm)
-    fillMoje(r === 'brak' ? 'Ta funkcja nie jest jeszcze włączona w bazie.' : r === 'siec' ? 'Bez internetu – pokazuję ostatnio zapisany stan.' : '');
+    fillMoje(r === 'siec' ? 'Bez internetu – pokazuję ostatnio zapisany stan.' : '');
 }
 function mStat(y, m, list) {
   const k = y + '-' + String(m + 1).padStart(2, '0'), u = list.filter(x => x.data.startsWith(k));
   return { k, u, n: u.length, zl: u.reduce((s, x) => s + (Number(x.wartosc) || 0), 0), zlN: u.filter(x => x.wartosc != null).length };
 }
-function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybrany miesiąc ciemny z liczbą, linia celu przerywana
+function mChart(list, sel) {   // 12 słupków: liczba umów w miesiącu; wybrany miesiąc ciemny z liczbą, kreska = cel tego miesiąca
   const od = mOd(), W = 360, H = 132, top = 18, bot = 22, gap = 6, bw = (W - gap * 11) / 12, ms = [];
   for (let i = 0; i < 12; i++) { const d = new Date(od.getFullYear(), od.getMonth() + i, 1); ms.push({ y: d.getFullYear(), m: d.getMonth(), ...mStat(d.getFullYear(), d.getMonth(), list) }); }
-  const cel = MOJE.cel && MOJE.cel.umowy, max = Math.max(1, cel || 0, ...ms.map(x => x.n)), sc = (H - top - bot) / max;
+  const max = Math.max(1, ...ms.map(x => Math.max(x.n, celNa(x.k)))), sc = (H - top - bot) / max;
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Umowy w ostatnich 12 miesiącach">`;
   s += `<line x1="0" x2="${W}" y1="${H - bot}" y2="${H - bot}" stroke="#dde3ea" stroke-width="1"/>`;
-  if (cel) { const y = H - bot - cel * sc; s += `<line x1="0" x2="${W}" y1="${y}" y2="${y}" stroke="#16a34a" stroke-width="1.5" stroke-dasharray="5 4"/>` +
-    `<text x="${W}" y="${y - 4}" text-anchor="end" font-size="10" fill="#15803d" font-weight="700">cel ${cel}</text>`; }
   ms.forEach((x, i) => {
     const X = i * (bw + gap), h = x.n * sc, y = H - bot - h, on = x.y === sel[0] && x.m === sel[1], r = Math.min(4, bw / 2, h);
     if (h > 0) s += `<path d="M${X} ${H - bot}V${y + r}Q${X} ${y} ${X + r} ${y}H${X + bw - r}Q${X + bw} ${y} ${X + bw} ${y + r}V${H - bot}Z" fill="${on ? '#0b5a69' : '#a3adbb'}"/>`;
     if (on) s += `<text x="${X + bw / 2}" y="${y - 5}" text-anchor="middle" font-size="12" font-weight="800" fill="#0b5a69">${x.n}</text>`;
+    const cel = celNa(x.k), cy = H - bot - cel * sc;
+    if (cel) s += `<line x1="${X - 1}" x2="${X + bw + 1}" y1="${cy}" y2="${cy}" stroke="#16a34a" stroke-width="2.5" stroke-linecap="round"/>`;
     s += `<text x="${X + bw / 2}" y="${H - 7}" text-anchor="middle" font-size="10" fill="${on ? '#0b5a69' : '#5b6678'}" font-weight="${on ? 800 : 500}">${MIES_K[x.m]}</text>`;
     s += `<rect x="${X - gap / 2}" y="0" width="${bw + gap}" height="${H}" fill="transparent" data-ym="${x.y}-${x.m}"><title>${MIES[x.m]} ${x.y}: ${x.n} ${umowWord(x.n)}${x.zl ? ', ' + zl(x.zl) : ''}</title></rect>`;
   });
@@ -2836,12 +2841,10 @@ function fillMoje(info) {
   const d = cur.n - prev.n;
   h += `<div class="vs">W ${MIES_D[pd.getMonth()]}: ${prev.n} ${umowWord(prev.n)}${prev.zlN ? ', ' + zl(prev.zl) : ''}` +
     (d > 0 ? ` · <span class="up">▲ ${d} więcej</span>` : d < 0 ? ` · <span class="dn">▼ ${-d} mniej</span>` : prev.n ? ' · tyle samo' : '') + '</div>';
-  const cel = MOJE.cel || {};
-  const bar = (v, c, lbl, f) => { const p = Math.min(100, Math.round(100 * v / c));
-    return `<div class="mbar ${v >= c ? 'ok' : ''}"><div class="l"><span>${lbl}: ${f(v)} z ${f(c)}</span><small>${p}%</small></div><div class="t"><i style="width:${p}%"></i></div></div>`; };
-  if (cel.umowy) h += bar(cur.n, cel.umowy, 'Cel umów', v => v);
-  if (biez && cel.umowy) {
-    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel.umowy - cur.n;
+  const cel = celNa(okrM(y, m));
+  if (cel) h += celPas(cur.n, cel, 'Cel na ' + MIES[m]);
+  if (biez && cel) {
+    const dni = new Date(y, m + 1, 0).getDate() - now.getDate(), brak = cel - cur.n;
     h += brak <= 0 ? '<div class="mmot ok">Cel na ten miesiąc osiągnięty. Brawo!</div>'
       : `<div class="mmot">Do celu brakuje ${brak + ' ' + (brak === 1 ? 'umowy' : 'umów')}` +
         ` – ${dni === 0 ? 'to ostatni dzień miesiąca' : 'zostało ' + dni + (dni === 1 ? ' dzień' : ' dni')}.</div>`;
@@ -2849,7 +2852,7 @@ function fillMoje(info) {
   const best = (() => { let b = null; for (let i = 0; i < 12; i++) { const q = new Date(od.getFullYear(), od.getMonth() + i, 1), s = mStat(q.getFullYear(), q.getMonth(), list);
     if (s.n && (!b || s.n > b.n)) b = { ...s, m: q.getMonth(), y: q.getFullYear() }; } return b; })();
   if (best && best.n > 1) h += `<div class="vs">Najlepszy miesiąc w ostatnim roku: ${MIES[best.m]} ${best.y} – ${best.n} ${umowWord(best.n)}.</div>`;
-  h += `<button class="mlink" id="mcelbtn">${cel.umowy ? 'Zmień cel miesięczny' : 'Ustaw cel miesięczny'}</button></div>`;
+  h += '</div>' + celRokHtml(list, y, m);
   if (cur.n) {
     h += '<div class="mk"><h3>Produkty</h3>';
     for (const k of Object.keys(PROD)) { const u = cur.u.filter(x => x.produkt === k); if (!u.length) continue;
@@ -2857,7 +2860,7 @@ function fillMoje(info) {
     const mcAll = mMoc(cur.u); if (mcAll) h += `<div class="mprod msum"><span>Moc razem</span><small>${mcAll}</small></div>`;
     h += '</div>';
   }
-  h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.</div></div>`;
+  h += `<div class="mk mchart"><h3>Ostatnie 12 miesięcy – liczba umów</h3>${mChart(list, mojeMies)}<div class="cap">Stuknij słupek, by zobaczyć ten miesiąc.${Object.keys(MOJE.cele).some(o => o.length > 4) ? ' Zielona kreska to cel.' : ''}</div></div>`;
   h += `<div class="mk"><h3>Umowy – ${MIES[m]} ${y}</h3>` + (cur.u.length ? cur.u.map(u => {
     const dd = new Date(u.data + 'T12:00:00'), g = new Date(u.czas).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
     return `<div class="mrow" data-pin="${esc(u.pin)}"><div class="d"><b>${dd.getDate()}</b>${MIES_K[dd.getMonth()]}${u.wpisana ? '' : '<br>' + g}</div>` +
@@ -2865,13 +2868,60 @@ function fillMoje(info) {
     : '<div class="mempty">Brak umów w tym miesiącu. Umowa policzy się sama, gdy oznaczysz dom statusem „Umowa”.</div>') + '</div>';
   $('mojebody').innerHTML = h;
 }
-function mFormHtml() {   // formularz celu miesięcznego
-  const f = mojeForm;
-  $('mojebody').innerHTML = `<div class="mk mform"><h3>Cel miesięczny (ten sam co miesiąc)</h3><div class="mcel">` +
-    `<div class="fld"><label for="mcu">Liczba umów</label><input id="mcu" type="number" inputmode="numeric" min="0" max="1000" value="${f.umowy ?? ''}"></div>` +
-    '</div>' +
-    `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cel</button></div></div>`;
+// ---------- Cele: miesiąc i rok (życzenie użytkownika 26.12.2026) ----------
+const celPas = (n, c, lbl) => { const p = Math.min(100, Math.floor(100 * n / c));
+  return `<div class="mbar ${n >= c ? 'ok' : ''}"><div class="l"><span>${lbl}: ${n} z ${c}</span><small>${p}%</small></div><div class="t"><i style="width:${p}%"></i></div></div>`; };
+const wOkresie = (list, o) => list.filter(x => x.data.startsWith(o)).length;
+function celRokHtml(list, y, m) {   // karta roku pod wybranym miesiącem i wejście do ustawiania celów
+  if (MOJE.bezCeli) return '';
+  const now = new Date(), Y = now.getFullYear(), n = wOkresie(list, String(y)), c = celNa(String(y)), nast = new Date(Y, now.getMonth() + 1, 1);
+  let h = `<div class="mk mrok"><h3>Rok ${y}</h3>`;
+  if (c) {
+    h += celPas(n, c, 'Cel na rok');
+    const ile = 12 - now.getMonth(), brak = c - n;
+    if (y === Y) h += brak <= 0 ? '<div class="mmot ok">Cel na ten rok osiągnięty. Brawo!</div>'
+      : `<div class="mmot">Do celu brakuje ${brak} ${brak === 1 ? 'umowy' : 'umów'}${ile > 1 ? ', czyli ok. ' + Math.ceil(brak / ile) + ' na miesiąc' : ''}.</div>`;
+  } else h += `<div class="vs"><b>${n}</b> ${umowWord(n)}, cel na ten rok nieustawiony.</div>`;
+  const dalej = [celNa(okrM(nast.getFullYear(), nast.getMonth())) ? `${MIES[nast.getMonth()]}: ${celNa(okrM(nast.getFullYear(), nast.getMonth()))}` : '', celNa(String(Y + 1)) ? `rok ${Y + 1}: ${celNa(String(Y + 1))}` : ''].filter(Boolean);
+  if (y === Y && dalej.length) h += `<div class="vs">Następne cele: ${dalej.join(' · ')}</div>`;
+  return h + '<button type="button" class="celust" id="mcelbtn">Ustaw cele</button></div>';
 }
+// Postęp widoczny bez wchodzenia w „Wyniki”: pasek na górze menu i mały pierścień na mapie. Oba otwierają „Wyniki”.
+function celPokaz() {
+  const k = $('celmenu'), r = $('celmapa'), d = new Date(), Y = d.getFullYear(), M = d.getMonth();
+  const wiem = !!ME && !MOJE.bezCeli && (MOJE.ok || Object.keys(MOJE.cele || {}).length > 0), cm = wiem ? celNa(okrM(Y, M)) : 0, cr = wiem ? celNa(String(Y)) : 0;
+  k.hidden = !wiem; r.hidden = !cm;
+  if (!wiem) return;
+  const list = cm || cr ? mojeAuto() : [], n = wOkresie(list, okrM(Y, M)), nr = wOkresie(list, String(Y));
+  k.innerHTML = (cm ? celPas(n, cm, wielka(MIES[M])) : `<span class="celbrak">Ustaw cel na ${MIES[M]}</span>`) + (cr ? celPas(nr, cr, 'Rok ' + Y) : '');
+  if (!cm) return;
+  const O = 2 * Math.PI * 21, p = Math.min(1, n / cm);
+  r.className = n >= cm ? 'ok' : ''; r.setAttribute('aria-label', `Cel na ${MIES[M]}: ${n} z ${cm} umów. Otwórz wyniki`);
+  r.innerHTML = `<svg viewBox="0 0 50 50" aria-hidden="true"><circle cx="25" cy="25" r="21"/><circle class="p" cx="25" cy="25" r="21" stroke-dasharray="${p * O} ${O}" ${p ? '' : 'style="display:none"'}/></svg><b>${n}/${cm}</b>`;
+}
+function celForm(rok) {   // otwarcie formularza; v = wpisane wartości (tekst), rok = pokazany rok
+  const v = {}; for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
+  mojeForm = { rok, v };
+}
+const celOkresy = rok => { const d = new Date(), od = rok === d.getFullYear() ? d.getMonth() : 0; return Array.from({ length: 12 - od }, (_, i) => okrM(rok, od + i)); };   // minionych miesięcy nie ustawiamy
+const celZmiany = () => { const w = {}; for (const [o, t] of Object.entries(mojeForm ? mojeForm.v : {})) if ((Number(t) || 0) !== celNa(o)) w[o] = Number(t) || null; return w; };
+const celSuma = () => { const f = mojeForm, ms = celOkresy(f.rok), s = ms.reduce((a, o) => a + (Number(f.v[o]) || 0), 0), byly = wOkresie(mojeAuto().filter(x => x.data.slice(0, 7) < ms[0]), String(f.rok));
+  return { ms, s, byly, rok: Number(f.v[f.rok]) || 0 }; };
+function celSumaTxt() {
+  const { s, byly, rok } = celSuma(); if (!s && !rok) return '';
+  return `Miesiące razem: ${s + byly}${rok ? ' z ' + rok : ''}${byly ? ` (w tym ${byly} już podpisanych wcześniej)` : ''}`;
+}
+function mFormHtml() {
+  const f = mojeForm, Y = new Date().getFullYear(), pole = (o, l, max) => `<div class="fld"><label for="cel_${o}">${l}</label><input id="cel_${o}" data-okres="${o}" type="number" inputmode="numeric" min="0" max="${max}" value="${esc(f.v[o] ?? '')}"></div>`;
+  $('mojebody').innerHTML = `<div class="mk mform"><h3>Cele: liczba umów</h3><div class="celrok" role="group" aria-label="Rok">` +
+    [Y, Y + 1].map(r => `<button type="button" data-celrok="${r}" aria-pressed="${r === f.rok}">${r}</button>`).join('') + '</div>' +
+    pole(String(f.rok), 'Cały rok ' + f.rok, 12000) +
+    `<div class="celmies">${celOkresy(f.rok).map(o => pole(o, wielka(MIES[Number(o.slice(5)) - 1]), 1000)).join('')}</div>` +
+    `<div class="vs" id="celsuma">${celSumaTxt()}</div><button type="button" class="mlink" data-f="rozloz">Rozłóż rok na puste miesiące</button>` +
+    `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
+}
+$('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); $('celsuma').textContent = celSumaTxt(); });
+$('celmenu').onclick = $('celmapa').onclick = () => { $('panel').classList.remove('open'); mojeMies = null; openMoje(); };
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
 $('mojebtn').onclick = () => { $('panel').classList.remove('open'); openMoje(); };
 
@@ -3790,17 +3840,29 @@ $('mojebody').addEventListener('click', e => {
   const mm = e.target.closest('[data-mm]');
   if (mm) { const d = new Date(mojeMies[0], mojeMies[1] + Number(mm.dataset.mm), 1); mojeMies = [d.getFullYear(), d.getMonth()]; fillMoje(); return; }
   const ym = e.target.closest('[data-ym]'); if (ym) { const [a, b] = ym.dataset.ym.split('-').map(Number); mojeMies = [a, b]; fillMoje(); return; }
-  if (e.target.closest('#mcelbtn')) { const c = MOJE.cel || {}; mojeForm = { cel: 1, umowy: c.umowy, wartosc: c.wartosc }; fillMoje(); return; }
+  if (e.target.closest('#mcelbtn')) { const Y = new Date().getFullYear(); celForm(mojeMies[0] > Y ? mojeMies[0] : Y); fillMoje(); $('mojebody').scrollTop = 0; return; }
+  const cr = e.target.closest('[data-celrok]'); if (cr) { mojeForm.rok = Number(cr.dataset.celrok); fillMoje(); return; }
   const pr = e.target.closest('[data-pin]');
   if (pr) { const p = byId[pr.dataset.pin]; if (p) { $('moje').classList.remove('open'); zListy(p, 14); } return; }
   const fb = e.target.closest('[data-f]'); if (!fb) return;
   const a = fb.dataset.f;
   if (a === 'anuluj') { mojeForm = null; fillMoje(); return; }
+  if (a === 'rozloz') {   // rok minus to, co już podpisane i wpisane, po równo na puste miesiące
+    const { ms, s, byly, rok } = celSuma(), puste = ms.filter(o => !Number(mojeForm.v[o])), zost = rok - s - byly;
+    if (!rok) { msg('Najpierw wpisz cel na cały rok.'); return; }
+    if (!puste.length) { msg('Wszystkie miesiące mają już cel.'); return; }
+    if (zost <= 0) { msg('Miesiące już dają cel na ten rok.'); return; }
+    puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); fillMoje(); return;
+  }
   if (a === 'cel') {
-    const u = $('mcu').value.trim(), w = String((MOJE.cel || {}).wartosc ?? '');   // wartość w zł (dawne ręczne umowy) zostaje, jak była
-    if (u && !(Number(u) >= 0 && Number(u) <= 1000 && Number.isInteger(Number(u)))) { msg('Cel: liczba umów od 0 do 1000.'); return; }
-    MOJE.cel = { umowy: u ? Number(u) : null, wartosc: w ? Number(w) : null };
-    MQ = MQ.filter(o => o.op !== 'cel'); MQ.push({ op: 'cel', cel: MOJE.cel }); mojeForm = null; mojeSaveLocal(); msg('Zapisano cel.'); fillMoje(); mojeWyslij();
+    for (const i of $('mojebody').querySelectorAll('[data-okres]')) if (i.validity.badInput) { msg('Cel to liczba umów, np. 9.'); i.focus(); return; }
+    const v = celZmiany(), zle = Object.entries(v).find(([o, n]) => n !== null && !(Number.isInteger(n) && n > 0 && n <= (o.length > 4 ? 1000 : 12000)));
+    if (zle) { msg(zle[0].length > 4 ? 'Cel na miesiąc: liczba umów od 0 do 1000.' : 'Cel na rok: liczba umów od 0 do 12000.'); return; }
+    mojeForm = null;
+    if (Object.keys(v).length) {
+      for (const o in v) if (v[o]) MOJE.cele[o] = v[o]; else delete MOJE.cele[o];
+      MQ.push({ op: 'cele', v }); mojeSaveLocal(); msg('Zapisano cele.'); celPokaz(); fillMoje(); mojeWyslij();
+    } else fillMoje();
   }
 });
 window.addEventListener('online', () => { if (started && ME && (localStorage.getItem(mQKey()) || '[]') !== '[]') { mojeLoadLocal(); mojeWyslij(); } });
@@ -4002,7 +4064,7 @@ async function start(fresh) {
   await reload(true);
   szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
   loadGranice();
-  if (ME) { mojeLoadLocal(); if (MQ.length) mojeWyslij(); dokSync(); }   // umowy dopisane bez internetu – wyślij
+  if (ME) { mojeLoadLocal(); celPokaz(); mojeWyslij(); dokSync(); }   // cele do pokazania na mapie; niewysłane wpisy – wyślij
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
   else if (!isAdmin()) {
     const mine = TER.filter(t => t.user_id === ME.id);
