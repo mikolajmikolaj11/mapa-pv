@@ -4131,8 +4131,9 @@ map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { s
 // gdy pliki się nie pobiorą, jest tylko komunikat. Po podmianie folderu modułu wpisz tu numer z jego most.js.
 const WIZ_WERSJA = '202612271124';
 const wizCzas = (co, ms) => Promise.race([co, new Promise((ok, no) => setTimeout(() => no(new Error('za długo')), ms))]);
-const wizMost = () => window.WizualizacjaMontazu ? Promise.resolve() : new Promise((ok, no) => {
-  const s = document.createElement('script'); s.src = 'wizualizacja/most.js?v=' + WIZ_WERSJA; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('most.js')); }; document.head.append(s); });
+// jedno pobieranie naraz: spóźniony plik wczytany drugi raz podmieniłby otwarty już moduł na nowy, pusty; po błędzie następne dotknięcie próbuje od nowa
+const wizMost = () => wizMost.p = wizMost.p || new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'wizualizacja/most.js?v=' + WIZ_WERSJA; s.onload = ok; s.onerror = () => { s.remove(); wizMost.p = null; no(new Error('most.js')); }; document.head.append(s); });
 const wizAdres = p => p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' ');   // bez napisu „Dom z PV (bez adresu)”
 $('wizbtn').onclick = async () => {
   const id = cur && cur.id, b = $('wizbtn'); if (!id || b.disabled) return;
