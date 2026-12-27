@@ -4135,6 +4135,22 @@ const wizCzas = (co, ms) => Promise.race([co, new Promise((ok, no) => setTimeout
 const wizMost = () => wizMost.p = wizMost.p || new Promise((ok, no) => {
   const s = document.createElement('script'); s.src = 'wizualizacja/most.js?v=' + WIZ_WERSJA; s.onload = ok; s.onerror = () => { s.remove(); wizMost.p = null; no(new Error('most.js')); }; document.head.append(s); });
 const wizAdres = p => p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' ');   // bez napisu „Dom z PV (bez adresu)”
+// Moduł bierze adres z karty tylko przy innym domu niż ostatnio; przy tym samym czyta szkic, a tego może nie być albo ma pusty adres.
+// Dlatego po starcie modułu (WIZ.gotowe) puste pole uzupełniamy; wpisanego adresu nie ruszamy. „change” zapisuje cały szkic: moduł przy odtwarzaniu
+// zdjęć zapisuje go bez widoku z góry. Gdy pamięć urządzenia nie odpowiada, adres wpisujemy po 3 s bez zapisu („input”), żeby nie nadpisać szkicu.
+function wizAdresPilnuj(adres) {
+  const o = document.querySelector('iframe[src*="/wizualizacja/"]'), t0 = Date.now(); let wpisany = false; if (!o) return;
+  const t = setInterval(() => {
+    if (!o.isConnected) return clearInterval(t);
+    try {
+      const w = o.contentWindow, a = w.document.getElementById('adres'), gotowe = !!(w.WIZ && w.WIZ.gotowe);
+      if (!a || (!gotowe && (wpisany || Date.now() - t0 < 3000))) return;
+      if (gotowe) clearInterval(t);
+      wpisany = true; if (!a.value.trim()) a.value = adres;
+      a.dispatchEvent(new w.Event(gotowe ? 'change' : 'input', { bubbles: true }));
+    } catch (e) {}
+  }, 50);
+}
 $('wizbtn').onclick = async () => {
   const id = cur && cur.id, b = $('wizbtn'); if (!id || b.disabled) return;
   if (!navigator.onLine) return msg('Wizualizacja wymaga internetu – otwórz ją, gdy wróci zasięg.', 4000);
@@ -4147,6 +4163,7 @@ $('wizbtn').onclick = async () => {
     micOdlacz(); notaDyk();
     window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
       token: async () => { const { data } = await sb.auth.getSession(); return data && data.session && data.session.access_token; } });
+    wizAdresPilnuj(wizAdres(p));
   } catch (e) { msg('Nie udało się otworzyć wizualizacji. Sprawdź internet i spróbuj ponownie.', 4000); }
   finally { b.disabled = false; }
 };
