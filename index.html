@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#172033">
-<meta name="pv-wersja" content="2026122605">
+<meta name="pv-wersja" content="2026122701">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Bażant D2D">
 <meta name="mobile-web-app-capable" content="yes">
@@ -868,6 +868,7 @@
     <div class="przek" id="przek" hidden></div>
     <div class="foot"><button class="lnk" id="tstartbtn"><svg class="ic"><use href="#i-route"/></svg>Zacznij trasę stąd</button>
       <button class="lnk" id="mzkbtn"><svg class="ic"><use href="#i-map"/></svg>Zdjęcie z góry</button></div>
+    <div class="foot"><button class="lnk" id="wizbtn"><svg class="ic"><use href="#i-home"/></svg>Wizualizacja montażu</button></div>
     <details class="hist" id="hist" hidden><summary>Historia domu <small id="histn"></small></summary><ul id="histul"></ul></details>
     <div class="foot only-admin"><button class="lnk red" id="delbtn"><svg class="ic"><use href="#i-trash"/></svg><span>Usuń pinezkę</span></button></div>
     <div class="delask only-admin" id="delask" hidden>
@@ -1017,6 +1018,6 @@
   ['lib/supabase.js', function () { return window.supabase; }], ['config.js', function () { return window.PV_CONFIG; }]]
   .forEach(function (p) { if (!p[1]()) document.write('<script src="' + p[0] + '?ponow=1"><\/script>'); });
 </script>
-<script src="app.js?v=2026122605"></script>
+<script src="app.js?v=2026122701"></script>
 </body>
 </html>

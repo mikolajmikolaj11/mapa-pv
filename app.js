@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122605';
+const WERSJA_APP = '2026122701';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -4126,6 +4126,37 @@ $('szul').addEventListener('click', e => {
 });
 map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { szMark.remove(); szMark = null; } });
 
+// ---------- Wizualizacja montażu (27.12.2026) ----------
+// Osobny moduł w folderze wizualizacja/. Jego most.js wczytujemy dopiero po dotknięciu przycisku, więc start aplikacji od niego nie zależy;
+// gdy pliki się nie pobiorą, jest tylko komunikat. Po podmianie folderu modułu wpisz tu numer z jego most.js.
+const WIZ_WERSJA = '202612271124';
+const wizCzas = (co, ms) => Promise.race([co, new Promise((ok, no) => setTimeout(() => no(new Error('za długo')), ms))]);
+const wizMost = () => window.WizualizacjaMontazu ? Promise.resolve() : new Promise((ok, no) => {
+  const s = document.createElement('script'); s.src = 'wizualizacja/most.js?v=' + WIZ_WERSJA; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('most.js')); }; document.head.append(s); });
+const wizAdres = p => p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Boolean).join(' ');   // bez napisu „Dom z PV (bez adresu)”
+$('wizbtn').onclick = async () => {
+  const id = cur && cur.id, b = $('wizbtn'); if (!id || b.disabled) return;
+  if (!navigator.onLine) return msg('Wizualizacja wymaga internetu – otwórz ją, gdy wróci zasięg.', 4000);
+  b.disabled = true;
+  try {
+    // strona modułu musi odpowiadać, zanim zasłoni mapę: bez niej ramka byłaby pusta i bez przycisku powrotu
+    await wizCzas(Promise.all([wizMost(), fetch('wizualizacja/index.html', { method: 'HEAD', cache: 'no-store' }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); })]), 10000);
+    await wizCzas(ensureFull(cur), 3000).catch(() => {});   // administrator: kod pocztowy jest dopiero w pełnym wierszu
+    const p = cur; if (!p || p.id !== id) return;   // w tym czasie zamknięto kartę albo otwarto inny dom
+    micOdlacz(); notaDyk();
+    window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
+      token: async () => { const { data } = await sb.auth.getSession(); return data && data.session && data.session.access_token; } });
+  } catch (e) { msg('Nie udało się otworzyć wizualizacji. Sprawdź internet i spróbuj ponownie.', 4000); }
+  finally { b.disabled = false; }
+};
+// Wylogowanie: usuwa z urządzenia zdjęcia i formularz ostatniego klienta. Bez wczytanego modułu robi to samo; najwyżej 1 s i nigdy nie zatrzymuje wylogowania.
+async function wizWyczysc() {
+  try {
+    if (window.WizualizacjaMontazu) return await wizCzas(window.WizualizacjaMontazu.wyczysc(), 1000);
+    localStorage.removeItem('wiz_klient'); indexedDB.deleteDatabase('wizualizacja');
+  } catch (e) {}
+}
+
 // ---------- Logowanie i start ----------
 $('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true }); };
 // Wyloguj – tylko to urządzenie (13.12: domyślne signOut() wylogowywało wszystkie urządzenia i narzędzia na tym koncie)
@@ -4138,7 +4169,7 @@ const wyloguj = async scope => {
   }
   const n = OQ.filter(moj).length;
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
-  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
