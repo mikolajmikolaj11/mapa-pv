@@ -1,0 +1,214 @@
+// Dwie warstwy mapy włączane w menu (28.12.2026, życzenie użytkownika): „Radar wyłączeń prądu” i „Dużo paneli na ulicy”.
+// Plik pobiera się dopiero po włączeniu którejś z nich (app.js: warstwyPlik), więc start aplikacji od niego nie zależy. Nic nie zapisuje w bazie.
+//  * Radar: dane PGE Dystrybucja (planowane wyłączenia i trwające awarie) czyta telefon, najwyżej raz na 10 minut i tylko przy włączonej warstwie.
+//    Do PGE idzie wyłącznie zakres dat, taki sam dla każdego: bez położenia, adresów i danych domów. Energa, Tauron i Enea: brak danych (mówi o tym opis).
+//  * Ulice: przebieg z OpenStreetMap (folder ulice/, kwadraty 8 km), a kolor liczy telefon z domów, które i tak ma wczytane. W plikach nie ma niczego o domach
+//    (repozytorium jest publiczne). Ulica, której okolicy telefon nie ma w całości, jest szara („brak danych”), nigdy zielona.
+window.PVW = A => {
+  'use strict';
+  const { map, L, esc, msg, wersja } = A, $ = i => document.getElementById(i), E = [];
+  const proj = ll => map.options.crs.projection.project(ll), odproj = (x, y) => map.options.crs.projection.unproject(L.point(x, y));
+  const naraz = { rad: false, ul: false };
+  const pane = (n, z, op) => { const p = map.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; if (op) p.style.opacity = op; };
+  pane('radarpole', 332); pane('natez', 336); pane('radardomy', 405);
+
+  // ---------- Ulice ----------
+  const BOK = 8000, UZ = 7, OKNO = 150, KROK = 100;   // UZ – od tego przybliżenia (ok. 5 km szerokości telefonu); kolor = domy z PV na ok. 300 m tej samej ulicy
+  const PROGI = [[6, '#dc2626'], [4, '#f97316'], [3, '#facc15'], [2, '#a3e635'], [1, '#22c55e']], SZARY = '#94a3b8';
+  const nazwa = s => (s || '').toLowerCase().replace(/^(ulica|ul\.|aleja|aleje|al\.|plac|pl\.|osiedle|os\.)\s*/, '').replace(/\s+/g, ' ').trim();
+  const kafle = new Map(), kaflK = (x, y) => x + '_' + y, ulW = L.layerGroup(), ulR = L.canvas({ pane: 'natez', padding: .3 });
+  let ulStan = '', ulH = null;
+  function kafel(k) {   // { czesci: [{ u: nazwa, x, y, p: [[x,y],…] }] }; null = brak pliku (kwadrat bez ulic albo poza Polską)
+    if (kafle.has(k)) return kafle.get(k);
+    const f = fetch('ulice/' + k + '.json?v=1').then(r => r.status === 404 ? null : r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).then(d => {
+      const [kx, ky] = k.split('_').map(v => v * BOK), czesci = [];
+      if (d) d.d.forEach(q => {
+        let x = kx, y = ky; const p = []; for (let i = 1; i < q.length; i += 2) p.push([x += q[i], y += q[i + 1]]);
+        const u = nazwa(d.n[q[0]]), s = [0]; for (let i = 1; i < p.length; i++) s.push(s[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+        const dl = s[s.length - 1]; if (!dl) return; const n = Math.max(1, Math.round(dl / KROK));
+        const w = m => { let i = 1; while (i < s.length - 1 && s[i] < m) i++; const t = (m - s[i - 1]) / (s[i] - s[i - 1] || 1); return [p[i - 1][0] + t * (p[i][0] - p[i - 1][0]), p[i - 1][1] + t * (p[i][1] - p[i - 1][1])]; };
+        for (let j = 0; j < n; j++) { const a = dl * j / n, b = dl * (j + 1) / n, c = w((a + b) / 2);
+          czesci.push({ u, x: c[0], y: c[1], p: [w(a), ...p.filter((_, i) => s[i] > a && s[i] < b), w(b)] }); }
+      });
+      const o = { czesci }; kafle.set(k, o); return o;
+    }).catch(e => { kafle.delete(k); throw e; });
+    kafle.set(k, f); return f;
+  }
+  const kl = (x, y) => Math.floor(x / 150) + ':' + Math.floor(y / 150);
+  const wkolo = (S, x, y, n, f) => { const a = Math.floor(x / 150), b = Math.floor(y / 150); for (let i = a - n; i <= a + n; i++) for (let j = b - n; j <= b + n; j++) { const l = S.get(i + ':' + j); if (l) for (const e of l) f(e); } };
+  const doS = (S, k, e) => { const l = S.get(k); if (l) l.push(e); else S.set(k, [e]); };
+  function policz(czesci, domy) {   // dom → jego ulica (po nazwie z adresu, a na wsi bez nazw najbliższa droga) → ile domów ma każdy odcinek w zasięgu 150 m w obie strony
+    const S = new Map(), D = new Map(); czesci.forEach(c => doS(S, kl(c.x, c.y), c));
+    for (const p of domy) {
+      const q = proj(L.latLng(p.lat, p.lon)), a = (p.adres || '').replace(/\s+\S*\d.*$/, ''), u = a && a !== p.miejscowosc ? nazwa(a) : '';
+      let n = null, nd = 160, z = null, zd = 300;
+      wkolo(S, q.x, q.y, 2, c => { const d = Math.hypot(c.x - q.x, c.y - q.y); if (d < nd) { nd = d; n = c; } if (u && c.u === u && d < zd) { zd = d; z = c; } });
+      const c = z || n; if (c) doS(D, kl(c.x, c.y), { x: c.x, y: c.y, u: c.u });
+    }
+    for (const c of czesci) { let i = 0; wkolo(D, c.x, c.y, 1, d => { if (d.u === c.u && Math.hypot(d.x - c.x, d.y - c.y) <= OKNO) i++; }); c.n = i; }
+  }
+  async function ulice() {
+    if (!naraz.ul) return; const cz = performance.now();
+    if (map.getZoom() < UZ) { ulW.clearLayers(); ulStan = 'daleko'; legenda(); return; }
+    const b = map.getBounds().pad(.15), r = [b.getSouthWest(), b.getNorthEast(), b.getNorthWest(), b.getSouthEast()].map(proj), t = ulice.t = {}, K = [];
+    const x0 = Math.min(...r.map(q => q.x)), x1 = Math.max(...r.map(q => q.x)), y0 = Math.min(...r.map(q => q.y)), y1 = Math.max(...r.map(q => q.y));
+    // kwadraty z zapasem: ulica przy krawędzi kwadratu liczy domy także z sąsiedniego
+    for (let i = Math.floor((x0 - 400) / BOK); i <= Math.floor((x1 + 400) / BOK); i++) for (let j = Math.floor((y0 - 400) / BOK); j <= Math.floor((y1 + 400) / BOK); j++) K.push(kaflK(i, j));
+    let T; try { T = await Promise.all(K.map(kafel)); } catch (e) { if (ulice.t !== t) return; ulStan = 'blad'; ulW.clearLayers(); legenda(); return; }
+    if (ulice.t !== t || !naraz.ul) return;
+    const z = 500, wR = c => c.x > x0 - z && c.x < x1 + z && c.y > y0 - z && c.y < y1 + z, czesci = T.flatMap(k => k ? k.czesci.filter(wR) : []);
+    const pb = b.pad(.3), domy = A.domy().filter(p => pb.contains([p.lat, p.lon]));
+    policz(czesci, domy);
+    const gr = PROGI.map(() => []), brak = [], pam = new Map(); let sz = 0;
+    for (const c of czesci) {
+      if (c.x < x0 || c.x > x1 || c.y < y0 || c.y > y1) continue;
+      // 4 punkty 200 m od odcinka muszą leżeć w miejscu, z którego telefon ma wszystkie domy
+      const kk = Math.round(c.x / 50) + ':' + Math.round(c.y / 50); let ok = pam.get(kk);
+      if (ok === undefined) pam.set(kk, ok = [[-200, -200], [200, -200], [-200, 200], [200, 200]].every(([dx, dy]) => A.maDomy(odproj(c.x + dx, c.y + dy))));
+      const ll = () => c.p.map(q => odproj(q[0], q[1]));
+      if (ok) c.w = c.n;   // przy dużym zbliżeniu telefon ma tylko najbliższe domy: zostaje ostatni pełny wynik tego odcinka
+      if (c.w === undefined) { brak.push(ll()); sz++; } else if (c.w) gr[PROGI.findIndex(q => c.w >= q[0])].push(ll());
+    }
+    ulW.clearLayers();
+    const g = map.getZoom(), w = g >= 12 ? 11 : g >= 10 ? 9 : g >= 9 ? 8 : 6, o = { renderer: ulR, pane: 'natez', interactive: false, lineCap: 'round' };
+    if (brak.length) L.polyline(brak, { ...o, color: SZARY, weight: w / 2, opacity: .55, dashArray: '2 8' }).addTo(ulW);
+    gr.forEach(l => l.length && L.polyline(l, { ...o, color: '#0f172a', weight: w + 3, opacity: .55 }).addTo(ulW));
+    for (let i = gr.length - 1; i >= 0; i--) if (gr[i].length) L.polyline(gr[i], { ...o, color: PROGI[i][1], weight: w, opacity: .95 }).addTo(ulW);
+    ulStan = !czesci.length ? 'pusto' : sz && !gr.some(l => l.length) ? 'brak' : sz ? 'czesc' : 'ok';
+    ulice.ost = { ile: gr.map(l => l.length), brak: sz, domy: domy.length, ms: Math.round(performance.now() - cz) }; legenda();
+  }
+  const uliceZa = ms => { if (!naraz.ul) return; clearTimeout(ulH); ulH = setTimeout(ulice, ms); };
+
+  // ---------- Radar wyłączeń ----------
+  const PGE = 'https://power-outage.gkpge.pl/api/power-outage', PK = 'pv_radar', CO = 10 * 60e3, DNI = 14, DZ = 864e5;
+  const KOL = { teraz: '#db2777', jutro: '#7c3aed', tydzien: '#2563eb', dalej: '#0891b2', bylo: '#475569' };
+  const OPIS = { teraz: 'teraz', jutro: 'do jutra', tydzien: 'do 7 dni', dalej: 'później', bylo: 'było (3 dni)' };
+  let RAD = { t: 0, l: [] }, radBlad = '', radLeci = null, radH = null, wybr = null; const radP = L.layerGroup(), radD = L.layerGroup(), radE = L.layerGroup();
+  const rR = L.canvas({ pane: 'radarpole', padding: .3 }), rD = L.canvas({ pane: 'radardomy', padding: .3 });
+  try { const r = JSON.parse(localStorage.getItem(PK) || 'null'); if (r && Array.isArray(r.l)) RAD = r; } catch (e) {}
+  const czasPL = s => new Date(s.replace(' ', 'T')).getTime(), dz = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+  const ymd = d => { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+  const godz = t => new Date(t).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
+  function chudy(x) {   // tylko to, co pokazujemy
+    return { i: x.uuid, a: x.type === 1 ? 1 : 0, r: x.regionName || '', z: (x.dateRanges && x.dateRanges.length ? x.dateRanges : [x]).map(d => [czasPL(d.startAt), czasPL(d.stopAt)]),
+      m: (x.addresses || []).map(a => [a.teryt.communeName || '', a.teryt.cityName || '', a.teryt.streetName || '', a.numbers || '']),
+      p: (x.coordinates || []).map(c => [+(+c.latitude).toFixed(4), +(+c.longitude).toFixed(4)]).filter((c, i, l) => c[0] && l.findIndex(d => d[0] === c[0] && d[1] === c[1]) === i) };
+  }
+  const koniec = o => Math.max(...o.z.map(z => z[1]));
+  function kiedy(o, n) {   // najpilniejszy z terminów
+    n = n || Date.now(); if (o.z.some(z => z[0] <= n && z[1] > n)) return 'teraz';
+    const p = Math.min(...o.z.filter(z => z[0] > n).map(z => z[0])); if (p === Infinity) return 'bylo';
+    const d = Math.round((dz(p) - dz(n)) / DZ); return d <= 1 ? 'jutro' : d <= 7 ? 'tydzien' : 'dalej';
+  }
+  function termin(o) {
+    const n = Date.now(), z = o.z.find(q => q[1] > n) || o.z[o.z.length - 1], d = Math.round((dz(z[0]) - dz(n)) / DZ);
+    const dn = d === 0 ? 'dziś' : d === 1 ? 'jutro' : d === -1 ? 'wczoraj' : new Date(z[0]).toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric' });
+    return dn + ' ' + godz(z[0]) + '–' + (dz(z[0]) === dz(z[1]) ? '' : new Date(z[1]).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' }) + ' ') + godz(z[1]);
+  }
+  async function radPobierz(sila) {   // najwyżej raz na 10 min (przycisk „Odśwież”: raz na minutę); po błędzie następna próba też dopiero po minucie
+    const n = Date.now(); if (radLeci || !naraz.rad || n - RAD.t < (sila ? 6e4 : CO) || n - (radPobierz.pr || 0) < 6e4) return;
+    radPobierz.pr = n;
+    const u = PGE + '?startAtTo=' + ymd(n + DNI * DZ) + '%2023:59:59&stopAtFrom=' + ymd(n) + '%2000:00:00&types%5B%5D=1&types%5B%5D=2';
+    const st = new AbortController(), h = setTimeout(() => st.abort(), 25000);
+    radLeci = fetch(u, { signal: st.signal, credentials: 'omit', referrerPolicy: 'no-referrer' }).then(r => r.ok ? r.json() : Promise.reject(new Error('HTTP ' + r.status))).then(d => {
+      if (!Array.isArray(d)) throw new Error('zła odpowiedź');
+      const l = d.filter(x => x && !x.revoked && x.startAt && x.stopAt).map(chudy), id = new Set(d.map(x => x.uuid));   // odwołane znikają
+      // PGE usuwa zakończone po kilku godzinach; te, które telefon widział, zostają 3 dni jako „było”
+      const st = RAD.l.filter(o => !id.has(o.i) && koniec(o) <= n && koniec(o) > n - 3 * DZ && koniec(o) <= RAD.t + CO);
+      RAD = { t: n, l: l.concat(st) }; radBlad = ''; try { localStorage.setItem(PK, JSON.stringify(RAD)); } catch (e) { try { localStorage.removeItem(PK); } catch (_) {} }
+    }).catch(() => { radBlad = navigator.onLine ? 'PGE teraz nie odpowiada' : 'Brak internetu'; }).finally(() => { clearTimeout(h); radLeci = null; radar(); });
+    legenda();
+  }
+  const nr = s => (s || '').toLowerCase().replace(/\s/g, '');
+  function numery(s) {   // PGE pisze różnie: „2, 4a, 12 A”, „5 8”, „2-35”, „nr 96-137”, „od nr 111 do 151”; działki pomijamy
+    const w = new Set(), t = (s || '').toLowerCase().replace(/dz\.?\s*(nr)?\s*[\d/. ]+/g, ',').replace(/\bod\b|\bnr\b/g, ' ').replace(/(\d+)\s*(?:-|–|\bdo\b)\s*(\d+)/g, (m, a, b) => {
+      if (+b > +a && b - a <= 400) { for (let i = +a; i <= +b; i++) w.add(String(i)); return ','; } return a + ',' + b; });
+    for (const m of t.matchAll(/\d+(?:\/\d+)?(?:\s?[a-z](?![a-z]))?/g)) w.add(m[0].replace(/\s/g, ''));
+    return w;
+  }
+  function radDomy(o) {   // wczytane domy z PV: adres z listy wyłączenia albo do 25 m od punktu podanego przez PGE (przy części adresów nie ma numerów). To szacunek
+    if (radDomy.w !== A.domy() || radDomy.n !== A.domy().length) { radDomy.w = A.domy(); radDomy.n = radDomy.w.length; radDomy.m = new Map(); radDomy.k = new Map(); radDomy.s = new Map();
+      for (const p of radDomy.w) { doS(radDomy.s, Math.floor(p.lat * 1000) + ':' + Math.floor(p.lon * 1000), p); const q = /^(.*?)\s+(\S*\d\S*(?:\s?[a-zA-Z])?)$/.exec((p.adres || '').trim()); if (!q) continue; const u = q[1] === p.miejscowosc ? '' : nazwa(q[1]); doS(radDomy.m, nazwa(p.miejscowosc) + '|' + u + '|' + nr(q[2]), p); } }
+    if (radDomy.k.has(o.i)) return radDomy.k.get(o.i); const S = new Set();
+    for (const a of o.m) for (const n of numery(a[3])) for (const p of radDomy.m.get(nazwa(a[1]) + '|' + nazwa(a[2]) + '|' + n) || [])
+      if (!o.p.length || o.p.some(c => Math.abs(c[0] - p.lat) < .05 && Math.abs(c[1] - p.lon) < .08)) S.add(p);   // ta sama nazwa wsi bywa w innej gminie
+    for (const c of o.p) { const i = Math.floor(c[0] * 1000), j = Math.floor(c[1] * 1000);
+      for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) for (const p of radDomy.s.get(a + ':' + b) || []) if (Math.hypot((p.lat - c[0]) * 111320, (p.lon - c[1]) * 111320 * Math.cos(c[0] * Math.PI / 180)) <= 25) S.add(p); }
+    const l = [...S]; radDomy.k.set(o.i, l); return l;
+  }
+  const srodek = o => { const s = o.p.map(c => c[0]).sort((a, b) => a - b), w = o.p.map(c => c[1]).sort((a, b) => a - b), i = s.length >> 1; return [s[i], w[i]]; };
+  const domow = n => n + ' ' + (n === 1 ? 'dom' : n % 10 >= 2 && n % 10 <= 4 && !(n % 100 >= 12 && n % 100 <= 14) ? 'domy' : 'domów');
+  function radar() {
+    if (!naraz.rad) return; radP.clearLayers(); radD.clearLayers(); radE.clearLayers(); map.getPane('radarpole').style.opacity = map.getZoom() < 6 ? .85 : map.getZoom() < 9 ? .55 : .38;
+    const z = map.getZoom(), b = map.getBounds().pad(.3), KO = ['bylo', 'dalej', 'tydzien', 'jutro', 'teraz'], zaj = [];
+    const l = RAD.l.filter(o => o.p.length).map(o => ({ o, k: kiedy(o) })).filter(x => x.k !== 'bylo' || koniec(x.o) > Date.now() - 3 * DZ).sort((a, c) => KO.indexOf(a.k) - KO.indexOf(c.k));
+    const r = Math.max(9, 90 / (map.options.crs.options.resolutions[z] || 1));   // plama ok. 90 m wokół punktu, z daleka stała wielkość
+    for (const { o, k } of l) {
+      const w = o.p.filter(c => b.contains(c)); if (!w.length) continue;
+      for (const c of z < 6 ? [srodek(o)] : w) L.circleMarker(c, { renderer: rR, pane: 'radarpole', interactive: false, radius: r, stroke: false, fillColor: KOL[k], fillOpacity: 1 }).addTo(radP);
+      if (z >= 9) for (const p of radDomy(o)) L.circleMarker([p.lat, p.lon], { renderer: rD, pane: 'radardomy', interactive: false, radius: 14, color: KOL[k], weight: 4, fill: false }).addTo(radD);
+    }
+    if (z >= 4) for (const { o, k } of l.slice().reverse()) {   // podpisy: najpilniejsze pierwsze, nachodzące pomijamy
+      const w = o.p.filter(c => map.getBounds().contains(c)); if (!w.length) continue; const c = b.contains(srodek(o)) && map.getBounds().contains(srodek(o)) ? srodek(o) : w[0], q = map.latLngToContainerPoint(c);
+      if (zaj.some(e => Math.abs(e.x - q.x) < 128 && Math.abs(e.y - q.y) < 40)) continue; zaj.push(q);
+      L.marker(c, { icon: L.divIcon({ className: 'radpin', iconSize: [0, 0], html: `<button type="button" style="--k:${KOL[k]}"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>${esc(k === 'teraz' ? (o.a ? 'awaria, do ' : 'teraz, do ') + godz(o.z.find(z => z[1] > Date.now())[1]) : termin(o))}</button>` }), keyboard: false, zIndexOffset: 500 })
+        .on('click', e => { L.DomEvent.stop(e); pokaz(o); }).addTo(radE);
+    }
+    radar.ost = l.length; legenda(); if (wybr) { const o = RAD.l.find(x => x.i === wybr); if (o) karta(o); else zamknij(); }
+  }
+  // ---------- Okienko wyłączenia i lista ----------
+  const okno = document.createElement('div'); okno.id = 'radkarta'; okno.hidden = true; document.body.append(okno);
+  const zamknij = () => { okno.hidden = true; wybr = null; okno.lista = false; legenda(); };
+  const miejsca = o => { const m = new Map(); for (const a of o.m) { if (!m.has(a[1])) m.set(a[1], new Set()); if (a[2]) m.get(a[1]).add(a[2]); } return [...m].map(([w, u]) => w + (u.size ? ': ' + [...u].join(', ') : '')).join('; '); };
+  function karta(o) {
+    const k = kiedy(o), d = radDomy(o), pewne = A.maDomy(L.latLng(srodek(o)));
+    okno.innerHTML = `<button type="button" class="rx" aria-label="Zamknij">✕</button><div class="rt" style="--k:${KOL[k]}">${o.a ? 'Awaria' : 'Planowane wyłączenie'}</div><b class="rc">${esc(termin(o))}</b>` +
+      `<div class="rm">${esc(miejsca(o) || o.r)}</div><div class="rd">${d.length ? `Bez prądu ${k === 'bylo' ? 'było' : k === 'teraz' ? 'jest' : 'będzie'} ok. <b>${domow(d.length)}</b> z panelami` : pewne ? 'Nie widzę tu domów z panelami' : 'Przybliż mapę, żeby policzyć domy z panelami'}</div>` +
+      `<div class="rb"><button type="button" data-rp>Pokaż na mapie</button><button type="button" data-rl>Wszystkie wyłączenia</button></div>`;
+    okno.hidden = false; okno.lista = false; legenda();
+  }
+  function pokaz(o) { wybr = o.i; A.zamknijKarty(); karta(o); }
+  function doMapy(o) { const b = L.latLngBounds(o.p); map.fitBounds(b, { maxZoom: 10, paddingTopLeft: [30, A.gora() + 30], paddingBottomRight: [30, okno.offsetHeight + 40] }); }
+  function lista() {
+    wybr = null; const c = map.getCenter(), l = RAD.l.filter(o => o.p.length).map(o => ({ o, k: kiedy(o), km: map.options.crs.distance ? L.CRS.Earth.distance(c, L.latLng(srodek(o))) / 1000 : 0 }))
+      .filter(x => x.k !== 'bylo').sort((a, b) => a.km - b.km).slice(0, 40);
+    okno.innerHTML = '<button type="button" class="rx" aria-label="Zamknij">✕</button><b class="rc">Najbliższe wyłączenia</b><div class="rm">Od środka mapy, następne 14 dni</div><div class="rl">' +
+      (l.map(x => `<button type="button" data-ro="${esc(x.o.i)}" style="--k:${KOL[x.k]}"><span><b>${esc(termin(x.o))}</b><small>${esc(miejsca(x.o) || x.o.r)}</small></span><em>${x.km < 10 ? x.km.toFixed(1).replace('.', ',') : Math.round(x.km)} km</em></button>`).join('') || '<div class="rm">Brak wyłączeń w danych PGE.</div>') + '</div>';
+    okno.hidden = false; okno.lista = true; legenda();
+  }
+  okno.addEventListener('click', e => {
+    const o = RAD.l.find(x => x.i === (e.target.closest('[data-ro]') ? e.target.closest('[data-ro]').dataset.ro : wybr));
+    if (e.target.closest('.rx')) zamknij(); else if (e.target.closest('[data-rl]')) lista(); else if (e.target.closest('[data-ro]') && o) { pokaz(o); doMapy(o); } else if (e.target.closest('[data-rp]') && o) doMapy(o);
+  });
+  L.DomEvent.disableClickPropagation(okno); L.DomEvent.disableScrollPropagation(okno);
+
+  // ---------- Opis kolorów na mapie ----------
+  const leg = document.createElement('div'); leg.id = 'warleg'; leg.hidden = true; document.body.append(leg);
+  const zwiniete = () => { try { return localStorage.getItem('pv_warleg') === '1'; } catch (e) { return false; } };
+  function legenda() {
+    const h = [];
+    if (naraz.ul) h.push('<div class="wl"><b>Domy z panelami przy ulicy</b><div class="ws">' + (ulStan === 'daleko' ? 'Przybliż mapę, żeby zobaczyć ulice' : ulStan === 'blad' ? 'Nie udało się pobrać ulic. Porusz mapą, żeby spróbować znowu'
+      : ulStan === 'brak' ? A.czemuBrak() : '<span class="wg">' + PROGI.slice().reverse().map(([n, k]) => `<i style="background:${k}">${n === 6 ? '6+' : n === 4 ? '4–5' : n}</i>`).join('') + '</span> na 300 m') + (ulStan === 'czesc' ? '<br>Szare: brak danych' : '') + '</div></div>');
+    if (naraz.rad) { const st = RAD.t && Date.now() - RAD.t > 3 * CO;
+      h.push('<div class="wl"><b>Wyłączenia prądu</b><div class="ws">' + ['teraz', 'jutro', 'tydzien', 'dalej'].map(k => `<span class="wk"><i style="background:${KOL[k]}"></i>${OPIS[k]}</span>`).join('') +
+        `</div><div class="ws${radBlad || st ? ' wz' : ''}">${radLeci ? 'Sprawdzam w PGE…' : (radBlad ? esc(radBlad) + '. ' : '') + (RAD.t ? 'PGE, stan z ' + (dz(RAD.t) === dz(Date.now()) ? '' : new Date(RAD.t).toLocaleDateString('pl-PL') + ' ') + godz(RAD.t) : 'Brak danych')}</div>` +
+        '<div class="wp"><button type="button" data-wl>Lista wyłączeń</button><button type="button" data-wo aria-label="Odśwież wyłączenia"><svg class="ic"><use href="#i-refresh"/></svg></button></div></div>'); }
+    const zw = zwiniete();
+    leg.innerHTML = `<button type="button" class="wzw" data-wz aria-expanded="${!zw}">${zw ? (naraz.ul ? 'Ulice' : '') + (naraz.ul && naraz.rad ? ' i ' : '') + (naraz.rad ? (naraz.ul ? 'wyłączenia' : 'Wyłączenia') + (radBlad ? ' (!)' : '') : '') + ' ▴' : '▾'}</button>` + (zw ? '' : h.join('')); leg.classList.toggle('zw', zw); leg.hidden = !h.length || !okno.hidden;
+    if (map.attributionControl && legenda.zr !== naraz.ul && (naraz.ul || legenda.zr)) map.attributionControl[naraz.ul ? 'addAttribution' : 'removeAttribution']('ulice © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'); legenda.zr = naraz.ul;
+  }
+  leg.addEventListener('click', e => { if (e.target.closest('[data-wz]')) { try { localStorage.setItem('pv_warleg', zwiniete() ? '0' : '1'); } catch (_) {} legenda(); } else if (e.target.closest('[data-wl]')) lista(); else if (e.target.closest('[data-wo]')) { if (Date.now() - RAD.t < 6e4) msg('Dane są sprzed chwili.', 2000); else radPobierz(true); } });
+
+  // ---------- Włączanie ----------
+  function ustaw(k, on) {
+    naraz[k] = on;
+    if (k === 'ul') { if (on) { ulW.addTo(map); ulStan = ''; ulice(); } else { ulice.t = null; ulW.remove(); } }
+    else if (on) { [radP, radD, radE].forEach(w => w.addTo(map)); radar(); radPobierz(); clearInterval(radH); radH = setInterval(() => { if (document.visibilityState === 'visible') { radPobierz(); radar(); } }, 6e4); }
+    else { clearInterval(radH); [radP, radD, radE].forEach(w => w.remove()); zamknij(); }
+    legenda();
+  }
+  map.on('moveend', () => { uliceZa(120); if (naraz.rad) radar(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && naraz.rad) { radar(); radPobierz(); } });
+  return { ustaw, dane() { uliceZa(250); if (naraz.rad) { clearTimeout(radar.h); radar.h = setTimeout(radar, 300); } }, karta() { if (!okno.hidden) zamknij(); },
+    _t: { rad: () => RAD, ul: () => ulice.ost, stan: () => ulStan, kiedy, policz, chudy, radDomy, numery, pokaz, lista, PROGI } };
+};

@@ -156,6 +156,31 @@ for (const [id, key, lyr, def] of CMAP) {
   $(id).checked = on; if (on) lyr.addTo(map);
   $(id).onchange = e => { e.target.checked ? lyr.addTo(map) : map.removeLayer(lyr); try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} cmapSum(); };
 }
+// ---------- Radar wyłączeń prądu i natężenie paneli na ulicach (28.12.2026) ----------
+// Cały kod w warstwy.js, pobieranym dopiero po włączeniu którejś warstwy; domyślnie obie wyłączone. Tu tylko przełączniki i odczyt wczytanych domów.
+const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null;
+const warstwyPlik = () => warP || (warP = new Promise((ok, nie) => { const s = document.createElement('script'); s.src = 'warstwy.js?v=' + WERSJA_APP; s.onload = ok; s.onerror = () => { s.remove(); warP = null; nie(new Error('plik')); }; document.head.append(s); })
+  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), czemuBrak: () => STAT.nowe.on ? 'Brak danych o domach w tym miejscu' : 'Włącz „Do odwiedzenia” w „Pokaż na mapie”', gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
+async function warstwa(id, k) {
+  const on = $(id).checked; if (!on && !WAR) return;
+  try { await warstwyPlik(); } catch (e) { msg('Nie udało się włączyć warstwy – sprawdź internet i spróbuj ponownie.', 4000); $(id).checked = false; cmapSum(); return; }
+  WAR.ustaw(k, $(id).checked);
+}
+function warstwyStart() { for (const [id, , k] of WARST) if ($(id).checked) warstwa(id, k); }
+for (const [id, key, k] of WARST) {
+  try { $(id).checked = localStorage.getItem(key) === '1'; } catch (e) {}
+  $(id).onchange = e => { try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} warstwa(id, k); if (e.target.checked) $('panel').classList.remove('open'); };
+}
+// Domy z panelami, które telefon ma wczytane, niezależnie od włączonych grup i filtrów (bez „Nie ma PV”). Pamiętane do następnego rysowania pinezek.
+let warD = null; function warDomy() { return warD || (warD = P.filter(p => p.pv !== 'nie' && !(isAdmin() && ADM[p.id] && ADM[p.id].pv === 'nie'))); }
+const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
+// Czy telefon ma wszystkie domy z tego miejsca: administrator – wczytany obszar z „Do odwiedzenia”; zespół – własny teren (handlowiec: część wspólna z terenem menedżera)
+function maDomy(ll) {
+  if (!ME || LOADING) return false;
+  if (viewMode()) return !!LOADED && LOADED.has('nowe') && (GLOBAL || (!!VIEWB && VIEWB.contains(ll)));
+  if (typeof KAF !== 'undefined' && !CALY && !KAF.has(kafK(Math.floor(ll.lat / KLAT), Math.floor(ll.lng / KLON)))) return false;   // wczytywanie kafelkami (gałąź „skala”)
+  const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || w(ME.manager_id));
+}
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
 // ---------- Wygląd mapy: granice i pinezki (wariant C „kontrastowy na ortofoto”, decyzja użytkownika 13.12.2026) ----------
@@ -687,7 +712,7 @@ function render() {
     `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span><span class="lb">${v.label}${k === 'ponownie' ? '<small>razem z „Nikogo nie ma”</small>' : ''}</span><span class="cnt">${C(k)}</span></label>`).join('');
   $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; zebrSprawdz();
   const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
-  celPokaz(); renderCechy(); $('menubtn').classList.toggle('filt', cf);
+  celPokaz(); renderCechy(); $('menubtn').classList.toggle('filt', cf); warD = null; if (WAR) WAR.dane();
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
   if ($('grafik').classList.contains('open')) fillGrafik();
@@ -1347,7 +1372,7 @@ function renderTiles() {
   $('tiles').innerHTML = list.map((k, i) => { const s = k === 'nikogo' ? NIKOGO : STAT[k];
     return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
-function open(p) {
+function open(p) { if (WAR) WAR.karta();
   if (cur && cur !== p) { micOdlacz(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
@@ -4222,7 +4247,7 @@ async function start(fresh) {
     if (viewMode() && !GLOBAL && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
-  GOTOWE = true;
+  GOTOWE = true; warstwyStart();
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
