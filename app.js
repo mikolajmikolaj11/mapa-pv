@@ -565,7 +565,8 @@ async function loadAllGen(gen, opts) {
   const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   if (pot) POT = pot;
-  P = np; byId = Object.fromEntries(P.map(p => [p.id, p])); PKTO = ME && ME.id;
+  P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
+  PKTO = ME && ME.id;
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
