@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122701';
+const WERSJA_APP = '2026122801';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -4129,7 +4129,7 @@ map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { s
 // ---------- Wizualizacja montażu (27.12.2026) ----------
 // Osobny moduł w folderze wizualizacja/. Jego most.js wczytujemy dopiero po dotknięciu przycisku, więc start aplikacji od niego nie zależy;
 // gdy pliki się nie pobiorą, jest tylko komunikat. Po podmianie folderu modułu wpisz tu numer z jego most.js.
-const WIZ_WERSJA = '202612271124';
+const WIZ_WERSJA = '202612281200';
 const wizCzas = (co, ms) => Promise.race([co, new Promise((ok, no) => setTimeout(() => no(new Error('za długo')), ms))]);
 // jedno pobieranie naraz: spóźniony plik wczytany drugi raz podmieniłby otwarty już moduł na nowy, pusty; po błędzie następne dotknięcie próbuje od nowa
 const wizMost = () => wizMost.p = wizMost.p || new Promise((ok, no) => {
