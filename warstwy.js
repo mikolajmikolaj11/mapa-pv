@@ -10,7 +10,7 @@ window.PVW = A => {
   const proj = ll => map.options.crs.projection.project(ll), odproj = (x, y) => map.options.crs.projection.unproject(L.point(x, y));
   const naraz = { rad: false, ul: false };
   const pane = (n, z, op) => { const p = map.createPane(n); p.style.zIndex = z; p.style.pointerEvents = 'none'; if (op) p.style.opacity = op; };
-  pane('radarpole', 332); pane('natez', 336); pane('radardomy', 405);
+  pane('radarpole', 332); pane('natez', 336); pane('radardomy', 405); map.createPane('radarznaki').style.zIndex = 655;   // nad podpisami terenów, żeby godzina była czytelna
 
   // ---------- Ulice ----------
   const BOK = 8000, UZ = 7, OKNO = 150, KROK = 100;   // UZ – od tego przybliżenia (ok. 5 km szerokości telefonu); kolor = domy z PV na ok. 300 m tej samej ulicy
@@ -151,7 +151,7 @@ window.PVW = A => {
     if (z >= 4) for (const { o, k } of l.slice().reverse()) {   // podpisy: najpilniejsze pierwsze, nachodzące pomijamy
       const w = o.p.filter(c => map.getBounds().contains(c)); if (!w.length) continue; const c = b.contains(srodek(o)) && map.getBounds().contains(srodek(o)) ? srodek(o) : w[0], q = map.latLngToContainerPoint(c);
       if (zaj.some(e => Math.abs(e.x - q.x) < 128 && Math.abs(e.y - q.y) < 40)) continue; zaj.push(q);
-      L.marker(c, { icon: L.divIcon({ className: 'radpin', iconSize: [0, 0], html: `<button type="button" style="--k:${KOL[k]}"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>${esc(k === 'teraz' ? (o.a ? 'awaria, do ' : 'teraz, do ') + godz(o.z.find(z => z[1] > Date.now())[1]) : termin(o))}</button>` }), keyboard: false, zIndexOffset: 500 })
+      L.marker(c, { pane: 'radarznaki', icon: L.divIcon({ className: 'radpin', iconSize: [0, 0], html: `<button type="button" style="--k:${KOL[k]}"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>${esc(k === 'teraz' ? (o.a ? 'awaria, do ' : 'teraz, do ') + godz(o.z.find(z => z[1] > Date.now())[1]) : (k === 'bylo' ? 'było ' : '') + termin(o))}</button>` }), keyboard: false, zIndexOffset: 500 })
         .on('click', e => { L.DomEvent.stop(e); pokaz(o); }).addTo(radE);
     }
     radar.ost = l.length; legenda(); if (wybr) { const o = RAD.l.find(x => x.i === wybr); if (o) karta(o); else zamknij(); }
