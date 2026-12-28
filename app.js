@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122801';
+const WERSJA_APP = '2026122802';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -160,7 +160,8 @@ for (const [id, key, lyr, def] of CMAP) {
 // Cały kod w warstwy.js, pobieranym dopiero po włączeniu którejś warstwy; domyślnie obie wyłączone. Tu tylko przełączniki i odczyt wczytanych domów.
 const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null;
 const warstwyPlik = () => warP || (warP = new Promise((ok, nie) => { const s = document.createElement('script'); s.src = 'warstwy.js?v=' + WERSJA_APP; s.onload = ok; s.onerror = () => { s.remove(); warP = null; nie(new Error('plik')); }; document.head.append(s); })
-  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), czemuBrak: () => STAT.nowe.on ? 'Brak danych o domach w tym miejscu' : 'Włącz „Do odwiedzenia” w „Pokaż na mapie”', gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
+  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), wMoim: ll => wMoim(ll), liczy: p => warLiczy(p), swoj: id => byId[id], kto: () => ME && ME.id, laduje: () => LOADING && !viewMode(),
+    pobierz: (s, n, w, e) => fetchWhere(q => q.is('ukryta_admin', false).gte('lat', s).lte('lat', n).gte('lon', w).lte('lon', e), LITE), gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
 async function warstwa(id, k) {
   const on = $(id).checked; if (!on && !WAR) return;
   try { await warstwyPlik(); } catch (e) { msg('Nie udało się włączyć warstwy – sprawdź internet i spróbuj ponownie.', 4000); $(id).checked = false; cmapSum(); return; }
@@ -171,15 +172,18 @@ for (const [id, key, k] of WARST) {
   try { $(id).checked = localStorage.getItem(key) === '1'; } catch (e) {}
   $(id).onchange = e => { try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} warstwa(id, k); if (e.target.checked) $('panel').classList.remove('open'); };
 }
-// Domy z panelami, które telefon ma wczytane, niezależnie od włączonych grup i filtrów (bez „Nie ma PV”). Pamiętane do następnego rysowania pinezek.
-let warD = null; function warDomy() { return warD || (warD = P.filter(p => p.pv !== 'nie' && !(isAdmin() && ADM[p.id] && ADM[p.id].pv === 'nie'))); }
+// Domy z panelami, które telefon ma wczytane, niezależnie od włączonych grup i filtrów (bez „Nie ma PV” i usuniętych). Pamiętane do następnego rysowania pinezek.
+const warLiczy = p => { const a = isAdmin() && ADM[p.id]; return p.pv !== 'nie' && !p.ukryta_admin && p.status !== 'usun' && !(a && (a.pv === 'nie' || a.status === 'ukryj')); };
+let warD = null; function warDomy() { return warD || (warD = P.filter(warLiczy)); }
 const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
-// Czy telefon ma wszystkie domy z tego miejsca: administrator – wczytany obszar z „Do odwiedzenia”; zespół – własny teren (handlowiec: część wspólna z terenem menedżera)
+// Czy konto widzi domy w tym miejscu: administrator wszędzie, zespół na własnym terenie (handlowiec: część wspólna z terenem menedżera)
+function wMoim(ll) { if (!ME) return false; if (viewMode()) return true; const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || w(ME.manager_id)); }
+// Czy wśród pinezek w telefonie są wszystkie domy z tego miejsca. Administrator ma tylko grupy włączone w „Pokaż na mapie”, więc nigdy: warstwa dociąga domy sama (warstwy.js)
+let PKTO = null;   // konto, dla którego P wczytało się do końca
 function maDomy(ll) {
-  if (!ME || LOADING) return false;
-  if (viewMode()) return !!LOADED && LOADED.has('nowe') && (GLOBAL || (!!VIEWB && VIEWB.contains(ll)));
+  if (!ME || LOADING || viewMode() || PKTO !== ME.id) return false;
   if (typeof KAF !== 'undefined' && !CALY && !KAF.has(kafK(Math.floor(ll.lat / KLAT), Math.floor(ll.lng / KLON)))) return false;   // wczytywanie kafelkami (gałąź „skala”)
-  const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || w(ME.manager_id));
+  return wMoim(ll);
 }
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
@@ -561,7 +565,7 @@ async function loadAllGen(gen, opts) {
   const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   if (pot) POT = pot;
-  P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
+  P = np; byId = Object.fromEntries(P.map(p => [p.id, p])); PKTO = ME && ME.id;
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); }
 }
