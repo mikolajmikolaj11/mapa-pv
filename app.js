@@ -515,6 +515,9 @@ async function fetchArea(b, cats) {   // b = null – cała baza (tryb małego z
 //  * handlowiec: po pierwszym ekranie reszta jego terenu dociąga się po cichu w tle (CALY), więc bez zasięgu dalej ma w telefonie wszystko.
 // Zakres widoczności pilnuje baza (RLS) – tu tylko mniej pytamy.
 const KLAT = 0.05, KLON = 0.08, KAF_MAX = 40000, TLO_MAX = 40000, TLO_BLOK = 4;
+// SWIEZE – kafelki pobrane od ostatniego odświeżenia danych; pozostałe pokazujemy dalej, a odświeżamy, gdy użytkownik na nie spojrzy.
+// SWDOM – to samo dla pojedynczego domu otwartego z listy, szukania albo trasy
+let SWIEZE = new Set(), SWDOM = new Set();
 let KAF = new Set(), CALY = false;   // KAF – klucze wczytanych kafelków; CALY – w telefonie jest cały teren konta
 const kafK = (i, j) => i + ':' + j, kafDomu = p => kafK(Math.floor(p.lat / KLAT), Math.floor(p.lon / KLON));
 const kafZakres = b => [Math.floor(b.getSouth() / KLAT), Math.floor(b.getNorth() / KLAT), Math.floor(b.getWest() / KLON), Math.floor(b.getEast() / KLON)];
@@ -559,7 +562,7 @@ async function kafWczytaj(b, cicho) {   // po powrocie kafelki z obszaru b są w
   const l = kafBraki(b, { has: k => KAF.has(k) || kafLoty.has(k) });
   if (l.length) {
     const t0 = Date.now(), kl = kafKlucze(l);
-    const f = kafPobierz(l).then(rows => { if (gen !== GEN) return; dolacz(rows, t0); kl.forEach(k => KAF.add(k)); applyQueue(); }).finally(() => kl.forEach(k => { if (kafLoty.get(k) === f) kafLoty.delete(k); }));
+    const f = kafPobierz(l).then(rows => { if (gen !== GEN) return; dolacz(rows, t0); kl.forEach(k => { KAF.add(k); SWIEZE.add(k); }); applyQueue(); }).finally(() => kl.forEach(k => { if (kafLoty.get(k) === f) kafLoty.delete(k); }));
     kl.forEach(k => kafLoty.set(k, f)); czekam.add(f);
   }
   if (!czekam.size) return false;
@@ -568,10 +571,31 @@ async function kafWczytaj(b, cicho) {   // po powrocie kafelki z obszaru b są w
   if (!cicho) { render(); ensureCechy(); }
   return true;
 }
+// Kafelki, które telefon ma sprzed ostatniego odświeżenia danych: pobieramy je jeszcze raz (zmiany zrobione przez innych).
+async function kafOdswiez(b) {
+  if (LOADING) return; const l = kafBraki(b, { has: k => !KAF.has(k) || SWIEZE.has(k) || kafLoty.has(k) }); if (!l.length) return;
+  const gen = GEN, t0 = Date.now(), sw = SWIEZE, kl = kafKlucze(l), w = new Set(kl); kl.forEach(k => sw.add(k));
+  try {
+    const rows = await kafPobierz(l); if (gen !== GEN) return;
+    const ma = new Set(rows.map(r => r.id)), brak = P.filter(p => !stale(p) && w.has(kafDomu(p)) && !ma.has(p.id) && !zywy(p.id, t0)).map(p => p.id);
+    dolacz(rows, t0);
+    if (brak.length) await domyPoId(brak, t0, gen);   // w tym miejscu już ich nie ma wśród domów bez statusu: ktoś nadał status albo dom usunięto
+    if (gen === GEN) { applyQueue(); render(); }
+  } catch (e) { kl.forEach(k => sw.delete(k)); }   // bez sieci zostaje to, co było; następna próba przy kolejnym ruchu mapy
+}
+async function domyPoId(ids, t0, gen) {
+  const r = await poId(ids, '*'); if (gen !== GEN) return;
+  dolacz(r, t0); const ma = new Set(r.map(x => x.id)), nie = new Set(ids.filter(i => !ma.has(i) && !zywy(i, t0) && !(cur && cur.id === i)));
+  if (nie.size) { P = P.filter(p => !nie.has(p.id)); nie.forEach(i => delete byId[i]); }
+}
+async function domOdswiez(p) {   // karta otwarta na domu sprzed ostatniego odświeżenia: jeden odczyt po numerze, karta na niego nie czeka
+  if (viewMode() || !ME || LOADING || !navigator.onLine || stale(p) || byId[p.id] !== p || SWDOM.has(p.id) || SWIEZE.has(kafDomu(p))) return;
+  const sw = SWDOM; sw.add(p.id); try { await domyPoId([p.id], Date.now(), GEN); } catch (e) { sw.delete(p.id); }
+}
 // Widok mapy: gdy „Do odwiedzenia” (albo „Najlepsze domy”) jest włączone i mapa dość blisko, dociągamy kafelki ekranu.
 async function zespWidok(ponow) {
-  if (viewMode() || !ME || !started || LOADING || CALY || !STAT.nowe.on || map.getZoom() < ZDOMY) return;
-  try { await kafWczytaj(map.getBounds()); kafSprzataj(); }
+  if (viewMode() || !ME || !started || LOADING || !STAT.nowe.on || map.getZoom() < ZDOMY) return;
+  try { await kafWczytaj(map.getBounds()); kafSprzataj(); kafOdswiez(map.getBounds()); }
   catch (e) {
     if (authErr(e) && !ponow) { const s = await ensureSession(true); if (s === 'brak') { sessionLost(); return; } if (s === 'ok') return zespWidok(true); }
     msg('Nie udało się pobrać domów w tym miejscu' + (isNet(e) ? ' – sprawdź internet.' : ': ' + (e.message || e)), 4000);
@@ -608,7 +632,7 @@ async function zespWczytaj(gen, opts) {
   const pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(stale).map(p => p.id)].filter(i => !m.has(i)));
   if (pytaj.size) for (const x of await poId([...pytaj], '*')) m.set(x.id, x);
   if (gen === GEN) { zespTer = z; if (odNowa) zespPelne = t0; }
-  return { kaf, caly, P: [...m.values()] };
+  return { kaf, caly, swieze, P: [...m.values()] };
 }
 async function zespPotem() {   // po pierwszym ekranie: domy „najlepsze”, licznik całego terenu, u handlowca reszta terenu w tle
   const gen = GEN, t0 = Date.now(), brak = widziPot() ? [...POT].filter(i => !byId[i]) : [];
@@ -686,7 +710,7 @@ async function loadAllGen(gen, opts) {
   const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   if (pot) POT = pot;
-  if (np.kaf) { KAF = np.kaf; CALY = np.caly; np = np.P; }
+  if (np.kaf) { KAF = np.kaf; CALY = np.caly; SWIEZE = np.swieze; SWDOM = new Set(); np = np.P; }
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); } else zespPotem();
@@ -1535,6 +1559,7 @@ function open(p) {
   $('saved').textContent = savedLine(p);
   // dyktowanie trwa, a dom zmienił ktoś inny: tekst w polu powstał na dawnym stanie i na nim się zapisze (= okno konfliktu)
   if (!(MIC.pole === $('note') && KARTA && KARTA.id === p.id && !tenCzas(dojdz(p.id, KARTA.z), p.zmieniono))) KARTA = widok(p);   // stan pokazany na karcie – do sprawdzenia przy zapisie, czy ktoś go w tym czasie nie zmienił
+  domOdswiez(p);
   if (p._lite) ensureFull(p).then(() => {
     if (cur !== p) return;
     const inne = KARTA && ['status', 'notatka', 'pv', 'ukryta_admin'].some(f => !rowne(f, KARTA.v[f], p[f]));
