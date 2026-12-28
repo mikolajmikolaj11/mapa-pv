@@ -509,7 +509,8 @@ async function fetchArea(b, cats) {   // b = null – cała baza (tryb małego z
 // ---------- Zespół: wczytywanie po kawałku terenu (skala, 27.12.2026) ----------
 // Do 27.12 menedżer i handlowiec pobierali przy każdym starcie i powrocie cały teren w pełnych wierszach. Teraz:
 //  * PRACA – domy ze statusem i dodane ręcznie: zawsze z całego terenu, w pełnych wierszach (listy klientów, grafik, powroty, „Moja sprzedaż”);
-//  * reszta („Do odwiedzenia”) – kafelkami ok. 5,5 × 5,5 km, tylko gdy są potrzebne: widok od ZDOMY przy włączonej grupie, okolica dla listy
+//  * PRZEKAZANE MNIE – też zawsze: reguła dostępu pokazuje je nawet poza terenem konta, gdzie o kafelki nie pytamy;
+//  * reszta („Do odwiedzenia”) – w pełnych wierszach (karta i formularz otwierają się bez czekania na sieć), kafelkami ok. 5,5 × 5,5 km, tylko gdy są potrzebne: widok od ZDOMY przy włączonej grupie, okolica dla listy
 //    najbliższych, trasy i szukania. Wczytane kafelki zostają do końca sesji;
 //  * handlowiec: po pierwszym ekranie reszta jego terenu dociąga się po cichu w tle (CALY), więc bez zasięgu dalej ma w telefonie wszystko.
 // Zakres widoczności pilnuje baza (RLS) – tu tylko mniej pytamy.
@@ -537,7 +538,8 @@ function kafBraki(b, stare) {
 }
 const kafKlucze = l => { const k = []; for (const x of l) for (let i = x.s; i <= x.n; i++) for (let j = x.w; j <= x.e; j++) k.push(kafK(i, j)); return k; };
 const kafPobierz = l => Promise.all(l.map(x => fetchWhere(q => q.is('status', null)
-  .gte('lat', x.s * KLAT).lte('lat', (x.n + 1) * KLAT).gte('lon', x.w * KLON).lte('lon', (x.e + 1) * KLON), LITE, true))).then(a => a.flat().map(asLite));
+  .gte('lat', x.s * KLAT).lte('lat', (x.n + 1) * KLAT).gte('lon', x.w * KLON).lte('lon', (x.e + 1) * KLON), '*', true))).then(a => a.flat());
+const stale = p => p.status || p.zrodlo === 'reczne' || (!!ME && p.przypisany === ME.id);   // pobierane przy każdym wczytaniu, niezależnie od kafelków
 const zywy = (id, t0) => OQ.some(x => x.id === id && moj(x)) || (RECENT.has(id) && RECENT.get(id).t >= t0 - 10000);   // dom ze zmianą z tego telefonu: nie nadpisujemy
 function dolacz(rows, t0) {   // nowe domy dopisujemy, znane odświeżamy w tym samym obiekcie (otwarta karta i trasa go trzymają)
   for (const r of rows) {
@@ -579,7 +581,7 @@ function kafSprzataj() {   // menedżer z wielkim terenem: po obejrzeniu wielu o
   if (P.length <= KAF_MAX) return; const [s, n, w, e] = kafZakres(map.getBounds().pad(1)), zost = new Set();
   for (const k of KAF) { const [i, j] = k.split(':').map(Number); if (i >= s && i <= n && j >= w && j <= e) zost.add(k); }
   KAF = zost; const t = Date.now();
-  P = P.filter(p => p.status || p === cur || p.zrodlo === 'reczne' || POT.has(p.id) || zost.has(kafDomu(p)) || zywy(p.id, t) || !(delete byId[p.id]));
+  P = P.filter(p => stale(p) || p === cur || POT.has(p.id) || zost.has(kafDomu(p)) || zywy(p.id, t) || !(delete byId[p.id]));
 }
 async function poId(ids, cols) {   // domy po numerach, po 100 (adres zapytania ma ograniczoną długość)
   const cz = []; for (let i = 0; i < ids.length; i += 100) cz.push(ids.slice(i, i + 100)); const out = []; let k = 0;
@@ -590,26 +592,27 @@ let zespTer = null, zespPelne = 0;
 async function zespWczytaj(gen, opts) {
   const t0 = Date.now(), z = terZnak(), odNowa = !P.length || zespTer !== z || t0 - zespPelne > 6 * 36e5 || !!(opts && opts.pelne);
   const widok = STAT.nowe.on && map.getZoom() >= ZDOMY ? kafBraki(map.getBounds(), new Set()) : [];
-  const [praca, reczne, area] = await Promise.all([
+  const [praca, reczne, dlaMnie, area] = await Promise.all([
     fetchWhere(q => q.not('status', 'is', null), '*', true),
     fetchWhere(q => q.is('status', null).eq('zrodlo', 'reczne').gte('id', 'r').lt('id', 's'), '*', true),   // dodane w aplikacji mają numer od „r” – klucz główny zamiast przeglądania terenu
+    fetchWhere(q => q.is('status', null).eq('przypisany', ME.id), '*', true),
     kafPobierz(widok)]);
   if (gen !== GEN) return [];
   const kaf = new Set(odNowa ? [] : KAF), swieze = new Set(kafKlucze(widok)), m = new Map(); let caly = !odNowa && CALY;
-  if (!odNowa) for (const p of P) if (!p.status && p.zrodlo !== 'reczne' && !swieze.has(kafDomu(p))) m.set(p.id, p);
+  if (!odNowa) for (const p of P) if (!stale(p) && !swieze.has(kafDomu(p))) m.set(p.id, p);
   for (const x of area) m.set(x.id, x);
   swieze.forEach(k => kaf.add(k));
-  for (const x of reczne) m.set(x.id, x); for (const x of praca) m.set(x.id, x);
+  for (const x of reczne) m.set(x.id, x); for (const x of dlaMnie) m.set(x.id, x); for (const x of praca) m.set(x.id, x);
   // Domy, które miały status (albo zmianę z telefonu), a w nowych danych ich nie ma: status zdjęto, dom usunięto albo zmiana jeszcze czeka.
   // Pytamy o nie po numerze, żeby żaden nie zniknął ani nie został ze starym statusem.
-  const pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(p => p.status || p.zrodlo === 'reczne').map(p => p.id)].filter(i => !m.has(i)));
+  const pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(stale).map(p => p.id)].filter(i => !m.has(i)));
   if (pytaj.size) for (const x of await poId([...pytaj], '*')) m.set(x.id, x);
   if (gen === GEN) { zespTer = z; if (odNowa) zespPelne = t0; }
   return { kaf, caly, P: [...m.values()] };
 }
 async function zespPotem() {   // po pierwszym ekranie: domy „najlepsze”, licznik całego terenu, u handlowca reszta terenu w tle
   const gen = GEN, t0 = Date.now(), brak = widziPot() ? [...POT].filter(i => !byId[i]) : [];
-  if (brak.length) try { const r = await poId(brak, LITE); if (gen === GEN) { dolacz(r.map(asLite), t0); applyQueue(); render(); ensureCechy(); } } catch (e) {}
+  if (brak.length) try { const r = await poId(brak, '*'); if (gen === GEN) { dolacz(r, t0); applyQueue(); render(); ensureCechy(); } } catch (e) {}
   zespLicz(); tlo();
 }
 // Licznik „Domy” całego terenu liczy baza (najwyżej co 10 min), dopóki telefon nie ma całego terenu.
