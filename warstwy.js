@@ -1,6 +1,6 @@
 // Dwie warstwy mapy włączane w menu (28.12.2026, życzenie użytkownika): „Radar wyłączeń prądu” i „Dużo paneli na ulicy”.
 // Plik pobiera się dopiero po włączeniu którejś z nich (app.js: warstwyPlik), więc start aplikacji od niego nie zależy. Nic nie zapisuje w bazie.
-//  * Radar: dane PGE Dystrybucja (planowane wyłączenia i trwające awarie) czyta telefon, najwyżej raz na 10 minut i tylko przy włączonej warstwie.
+//  * Radar: dane PGE Dystrybucja (planowane wyłączenia i trwające awarie) czyta telefon, najwyżej raz na 30 minut (przycisk: raz na minutę) i tylko przy włączonej warstwie.
 //    Do PGE idzie wyłącznie zakres dat, taki sam dla każdego: bez położenia, adresów i danych domów. Energa, Tauron i Enea: brak danych (mówi o tym opis).
 //  * Ulice: przebieg z OpenStreetMap (folder ulice/, kwadraty 8 km), a kolor liczy telefon z domów, które i tak ma wczytane. W plikach nie ma niczego o domach
 //    (repozytorium jest publiczne). Ulica, której okolicy telefon nie ma w całości, jest szara („brak danych”), nigdy zielona.
@@ -80,7 +80,7 @@ window.PVW = A => {
   const uliceZa = ms => { if (!naraz.ul) return; clearTimeout(ulH); ulH = setTimeout(ulice, ms); };
 
   // ---------- Radar wyłączeń ----------
-  const PGE = 'https://power-outage.gkpge.pl/api/power-outage', PK = 'pv_radar', CO = 10 * 60e3, DNI = 14, DZ = 864e5;
+  const PGE = 'https://power-outage.gkpge.pl/api/power-outage', PK = 'pv_radar', CO = 30 * 60e3, DNI = 14, DZ = 864e5;
   const swieze = () => RAD.t > 0 && Date.now() - RAD.t < DZ;   // PGE nie odpowiada od doby (albo zamknęło dostęp): mapa pokazuje „Brak danych”, nie dawne wyłączenia
   const KOL = { teraz: '#db2777', jutro: '#7c3aed', tydzien: '#2563eb', dalej: '#0891b2', bylo: '#475569' };
   const OPIS = { teraz: 'teraz', jutro: 'do jutra', tydzien: 'do 7 dni', dalej: 'później', bylo: 'było (3 dni)' };
@@ -106,7 +106,7 @@ window.PVW = A => {
     const dn = d === 0 ? 'dziś' : d === 1 ? 'jutro' : d === -1 ? 'wczoraj' : new Date(z[0]).toLocaleDateString('pl-PL', { weekday: 'short', day: 'numeric', month: 'numeric' });
     return dn + ' ' + godz(z[0]) + '–' + (dz(z[0]) === dz(z[1]) ? '' : new Date(z[1]).toLocaleDateString('pl-PL', { day: 'numeric', month: 'numeric' }) + ' ') + godz(z[1]);
   }
-  async function radPobierz(sila) {   // najwyżej raz na 10 min (przycisk „Odśwież”: raz na minutę); po błędzie następna próba też dopiero po minucie
+  async function radPobierz(sila) {   // najwyżej raz na 30 min (przycisk „Odśwież”: raz na minutę); po błędzie następna próba też dopiero po minucie
     const n = Date.now(); if (radLeci || !naraz.rad || n - RAD.t < (sila ? 6e4 : CO) || n - (radPobierz.pr || 0) < 6e4) return;
     radPobierz.pr = n;
     const u = PGE + '?startAtTo=' + ymd(n + DNI * DZ) + '%2023:59:59&stopAtFrom=' + ymd(n) + '%2000:00:00&types%5B%5D=1&types%5B%5D=2';
@@ -190,7 +190,7 @@ window.PVW = A => {
     const h = [];
     if (naraz.ul) h.push('<div class="wl"><b>Domy z panelami przy ulicy</b><div class="ws">' + (ulStan === 'daleko' ? 'Przybliż mapę, żeby zobaczyć ulice' : ulStan === 'blad' ? 'Nie udało się pobrać ulic. Porusz mapą, żeby spróbować znowu'
       : ulStan === 'brak' ? A.czemuBrak() : '<span class="wg">' + PROGI.slice().reverse().map(([n, k]) => `<i style="background:${k}">${n === 6 ? '6+' : n === 4 ? '4–5' : n}</i>`).join('') + '</span> na 300 m') + (ulStan === 'czesc' ? '<br>Szare: brak danych' : '') + '</div></div>');
-    if (naraz.rad) { const st = RAD.t && Date.now() - RAD.t > 3 * CO;
+    if (naraz.rad) { const st = RAD.t && Date.now() - RAD.t > 2 * CO;
       h.push('<div class="wl"><b>Wyłączenia prądu</b><div class="ws">' + ['teraz', 'jutro', 'tydzien', 'dalej'].map(k => `<span class="wk"><i style="background:${KOL[k]}"></i>${OPIS[k]}</span>`).join('') +
         `</div><div class="ws${radBlad || st ? ' wz' : ''}">${radLeci ? 'Sprawdzam w PGE…' : (radBlad ? esc(radBlad) + '. ' : '') + (swieze() ? 'PGE, stan z ' + (dz(RAD.t) === dz(Date.now()) ? '' : new Date(RAD.t).toLocaleDateString('pl-PL') + ' ') + godz(RAD.t) : 'Brak danych')}</div>` +
         '<div class="wp"><button type="button" data-wl>Lista wyłączeń</button><button type="button" data-wo aria-label="Odśwież wyłączenia"><svg class="ic"><use href="#i-refresh"/></svg></button></div></div>'); }
