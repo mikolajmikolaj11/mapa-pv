@@ -426,6 +426,10 @@ async function loadTeam() {
 // już coś się dzieje; od ZDOMY (ok. 10 × 21 km) wszystkie włączone grupy. Ten sam próg działa przy pobieraniu i przy rysowaniu.
 const MINZ = 5, ZDOMY = 6, ZPRACA = ['lead', 'spotkanie', 'umowa', 'ponownie'];
 const katZ = z => z >= ZDOMY ? () => true : z >= MINZ ? k => ZPRACA.includes(k) : () => false;
+// Dom przekazany temu kontu („idź tam”), jeszcze bez statusu: widać go od razu po starcie, także przy wyłączonym „Do odwiedzenia” (użytkownik 28.12),
+// od tego samego przybliżenia co „Odwiedzić ponownie”. Administratora nie dotyczy.
+const przekMi = p => !viewMode() && !!ME && !p.status && p.przypisany === ME.id;
+const wlaczony = p => { const s = STAT[cat(p)]; return !!s && (s.on || przekMi(p)); };   // grupa włączona w Filtrach albo dom przekazany mnie
 const widacKat = () => viewMode() && GLOBAL ? () => true : katZ(map.getZoom());   // mały zbiór administratora (GLOBAL): jak dotąd przy każdym przybliżeniu
 let CNT_STALE = false;   // ostatnie pobranie liczników z bazy nie udało się (pokazujemy zapamiętane)
 let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
@@ -843,9 +847,9 @@ $('stats').addEventListener('click', e => {
 });
 // Rysujemy tylko domy z okolicy ekranu (z zapasem na przesuwanie palcem) – reszta listy P jest w telefonie, ale nie obciąża mapy.
 function rysuj() {
-  layer.clearLayers(); const b = map.getBounds().pad(0.5), widac = widacKat();
+  layer.clearLayers(); const b = map.getBounds().pad(0.5), widac = widacKat(), blisko = map.getZoom() >= MINZ;
   for (const p of P) {
-    const c = cat(p); if (p !== cur && (!STAT[c] || !STAT[c].on || !widac(c) || !cechyOk(p))) continue;   // dom z otwartej karty widać zawsze
+    const c = cat(p); if (p !== cur && (!wlaczony(p) || !(widac(c) || (blisko && przekMi(p))) || !cechyOk(p))) continue;   // dom z otwartej karty widać zawsze
     if (!b.contains([p.lat, p.lon])) continue;
     const s = STAT[c] || STAT.nowe, ring = c === 'reczne';   // ręcznie dodane: biały środek, fioletowa obwódka
     const ps = WYG.pin;
@@ -961,7 +965,7 @@ function cechyOk(p) {   // true – dom przechodzi filtr cech
 }
 const bezDanych = p => { const d = CD.get(p.id); return CASK.has(p.id) && cechyAkt().some(f => !(d && d[f.i])); };
 // Domy bez danych wśród włączonych statusów: ukryte, a przy „Pokazuj też domy bez danych” – te, które widać na mapie.
-const bezIle = () => cechyAkt().length ? P.filter(p => STAT[cat(p)] && STAT[cat(p)].on && bezDanych(p) && cechyOk(p) === CF.bez).length : 0;
+const bezIle = () => cechyAkt().length ? P.filter(p => wlaczony(p) && bezDanych(p) && cechyOk(p) === CF.bez).length : 0;
 const bezOpis = () => { const n = bezIle(); return n ? `<small>${CF.bez ? `+ bez danych: ${n}` : `bez danych: ${n} ukryte`}</small>` : ''; };   // wskaźnik na mapie
 // Paczki po 1000 id: baza oddaje najwyżej 1000 wierszy na zapytanie (większa paczka zostałaby po cichu ucięta i domy
 // wyglądałyby na „bez danych” – pomiar 13.12: 2000 id → 1000 wierszy). Do 4 paczek naraz; treść w POST.
@@ -1004,7 +1008,7 @@ function renderCechy() {
   const g = $('cechygrp'); g.hidden = !cechyWidoczne(); if (g.hidden) return;
   const act = cechyAkt(); g.classList.toggle('on', !!act.length);
   $('cechysum').textContent = act.length ? `działa: ${act.length}` : 'wyłączone';
-  const vis = P.filter(p => STAT[cat(p)] && STAT[cat(p)].on);
+  const vis = P.filter(wlaczony);
   const ukr = act.length ? vis.filter(p => !cechyOk(p)).length : 0, bez = bezIle();
   const sw = (f, j) => `<label class="tog"><input type="checkbox" class="sw" data-cf="${f.k}" data-cs="${j}" ${CF[f.k][j] ? 'checked' : ''}>${f.o[j]}</label>`;
   $('cechy').innerHTML = cechyGr().map(f => `<div class="cf-h">${f.t}</div><div class="cf-2">${f.o.map((_, j) => sw(f, j)).join('')}</div>` +
@@ -2312,7 +2316,7 @@ let listaSzuka = null;
 async function listaOkolica() {
   if (viewMode() || CALY || !(LISTK ? LISTK === 'nowe' : STAT.nowe.on)) { listaSzuka = null; return; }
   const k = LISTK, znak = listaSzuka = {}, c = me || { lat: map.getCenter().lat, lon: map.getCenter().lng }; let blad = null;
-  try { await okolica(c, 40, p => (k ? cat(p) === k : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)); } catch (e) { blad = e; }
+  try { await okolica(c, 40, p => (k ? cat(p) === k : wlaczony(p)) && cechyOk(p)); } catch (e) { blad = e; }
   if (listaSzuka !== znak) return; listaSzuka = blad ? 'blad' : null; render();
 }
 function fillList() {
@@ -2320,7 +2324,7 @@ function fillList() {
   const naj = widziPot() && localStorage.getItem('pv_najpierw') !== '0';   // „Najpierw najlepsze”: domy wskazane przez właściciela na górze listy
   $('listtit').textContent = !LISTK ? 'Najbliższe domy' : STAT[LISTK].label;
   $('listnaj').hidden = !widziPot() || !!LISTK; $('listnajsw').checked = naj;
-  const ws = P.filter(p => (LISTK ? cat(p) === LISTK : STAT[cat(p)] && STAT[cat(p)].on) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
+  const ws = P.filter(p => (LISTK ? cat(p) === LISTK : wlaczony(p)) && cechyOk(p)).map(p => [dist(ref, p), p]).sort((a, b) => a[0] - b[0]);
   const vis = (naj ? ws.filter(x => cat(x[1]) === 'polecane').slice(0, 40).concat(ws.filter(x => cat(x[1]) !== 'polecane')) : ws).slice(0, 40);
   $('listsub').textContent = (LISTK ? 'Razem ' + tysiace(lastCnt(LISTK)) + '. ' : '') + (me ? 'Od Twojej pozycji' : 'Od środka mapy (włącz lokalizację, by liczyć od siebie)') + (LISTK ? ', najbliższe na górze' : ', według filtrów') +
     (listaSzuka === 'blad' ? '. Brak internetu: lista tylko z obejrzanych okolic' : listaSzuka ? '. Szukam w okolicy…' : '');
