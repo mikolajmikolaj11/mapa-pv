@@ -81,6 +81,7 @@ window.PVW = A => {
 
   // ---------- Radar wyłączeń ----------
   const PGE = 'https://power-outage.gkpge.pl/api/power-outage', PK = 'pv_radar', CO = 10 * 60e3, DNI = 14, DZ = 864e5;
+  const swieze = () => RAD.t > 0 && Date.now() - RAD.t < DZ;   // PGE nie odpowiada od doby (albo zamknęło dostęp): mapa pokazuje „Brak danych”, nie dawne wyłączenia
   const KOL = { teraz: '#db2777', jutro: '#7c3aed', tydzien: '#2563eb', dalej: '#0891b2', bylo: '#475569' };
   const OPIS = { teraz: 'teraz', jutro: 'do jutra', tydzien: 'do 7 dni', dalej: 'później', bylo: 'było (3 dni)' };
   let RAD = { t: 0, l: [] }, radBlad = '', radLeci = null, radH = null, wybr = null; const radP = L.layerGroup(), radD = L.layerGroup(), radE = L.layerGroup();
@@ -141,7 +142,7 @@ window.PVW = A => {
   function radar() {
     if (!naraz.rad) return; radP.clearLayers(); radD.clearLayers(); radE.clearLayers(); map.getPane('radarpole').style.opacity = map.getZoom() < 6 ? .85 : map.getZoom() < 9 ? .55 : .38;
     const z = map.getZoom(), b = map.getBounds().pad(.3), KO = ['bylo', 'dalej', 'tydzien', 'jutro', 'teraz'], zaj = [];
-    const l = RAD.l.filter(o => o.p.length).map(o => ({ o, k: kiedy(o) })).filter(x => x.k !== 'bylo' || koniec(x.o) > Date.now() - 3 * DZ).sort((a, c) => KO.indexOf(a.k) - KO.indexOf(c.k));
+    const l = (swieze() ? RAD.l : []).filter(o => o.p.length).map(o => ({ o, k: kiedy(o) })).filter(x => x.k !== 'bylo' || koniec(x.o) > Date.now() - 3 * DZ).sort((a, c) => KO.indexOf(a.k) - KO.indexOf(c.k));
     const r = Math.max(9, 90 / (map.options.crs.options.resolutions[z] || 1));   // plama ok. 90 m wokół punktu, z daleka stała wielkość
     for (const { o, k } of l) {
       const w = o.p.filter(c => b.contains(c)); if (!w.length) continue;
@@ -154,7 +155,7 @@ window.PVW = A => {
       L.marker(c, { pane: 'radarznaki', icon: L.divIcon({ className: 'radpin', iconSize: [0, 0], html: `<button type="button" style="--k:${KOL[k]}"><svg viewBox="0 0 24 24"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg>${esc(k === 'teraz' ? (o.a ? 'awaria, do ' : 'teraz, do ') + godz(o.z.find(z => z[1] > Date.now())[1]) : (k === 'bylo' ? 'było ' : '') + termin(o))}</button>` }), keyboard: false, zIndexOffset: 500 })
         .on('click', e => { L.DomEvent.stop(e); pokaz(o); }).addTo(radE);
     }
-    radar.ost = l.length; legenda(); if (wybr) { const o = RAD.l.find(x => x.i === wybr); if (o) karta(o); else zamknij(); }
+    radar.ost = l.length; legenda(); if (wybr) { const o = RAD.l.find(x => x.i === wybr); if (o && swieze()) karta(o); else zamknij(); }
   }
   // ---------- Okienko wyłączenia i lista ----------
   const okno = document.createElement('div'); okno.id = 'radkarta'; okno.hidden = true; document.body.append(okno);
@@ -170,10 +171,10 @@ window.PVW = A => {
   function pokaz(o) { wybr = o.i; A.zamknijKarty(); karta(o); }
   function doMapy(o) { const b = L.latLngBounds(o.p); map.fitBounds(b, { maxZoom: 10, paddingTopLeft: [30, A.gora() + 30], paddingBottomRight: [30, okno.offsetHeight + 40] }); }
   function lista() {
-    wybr = null; const c = map.getCenter(), l = RAD.l.filter(o => o.p.length).map(o => ({ o, k: kiedy(o), km: map.options.crs.distance ? L.CRS.Earth.distance(c, L.latLng(srodek(o))) / 1000 : 0 }))
+    wybr = null; const c = map.getCenter(), l = (swieze() ? RAD.l : []).filter(o => o.p.length).map(o => ({ o, k: kiedy(o), km: map.options.crs.distance ? L.CRS.Earth.distance(c, L.latLng(srodek(o))) / 1000 : 0 }))
       .filter(x => x.k !== 'bylo').sort((a, b) => a.km - b.km).slice(0, 40);
     okno.innerHTML = '<button type="button" class="rx" aria-label="Zamknij">✕</button><b class="rc">Najbliższe wyłączenia</b><div class="rm">Od środka mapy, następne 14 dni</div><div class="rl">' +
-      (l.map(x => `<button type="button" data-ro="${esc(x.o.i)}" style="--k:${KOL[x.k]}"><span><b>${esc(termin(x.o))}</b><small>${esc(miejsca(x.o) || x.o.r)}</small></span><em>${x.km < 10 ? x.km.toFixed(1).replace('.', ',') : Math.round(x.km)} km</em></button>`).join('') || '<div class="rm">Brak wyłączeń w danych PGE.</div>') + '</div>';
+      (l.map(x => `<button type="button" data-ro="${esc(x.o.i)}" style="--k:${KOL[x.k]}"><span><b>${esc(termin(x.o))}</b><small>${esc(miejsca(x.o) || x.o.r)}</small></span><em>${x.km < 10 ? x.km.toFixed(1).replace('.', ',') : Math.round(x.km)} km</em></button>`).join('') || `<div class="rm">${swieze() ? 'Brak wyłączeń w danych PGE.' : 'Brak danych z PGE. Spróbuj później.'}</div>`) + '</div>';
     okno.hidden = false; okno.lista = true; legenda();
   }
   okno.addEventListener('click', e => {
@@ -191,7 +192,7 @@ window.PVW = A => {
       : ulStan === 'brak' ? A.czemuBrak() : '<span class="wg">' + PROGI.slice().reverse().map(([n, k]) => `<i style="background:${k}">${n === 6 ? '6+' : n === 4 ? '4–5' : n}</i>`).join('') + '</span> na 300 m') + (ulStan === 'czesc' ? '<br>Szare: brak danych' : '') + '</div></div>');
     if (naraz.rad) { const st = RAD.t && Date.now() - RAD.t > 3 * CO;
       h.push('<div class="wl"><b>Wyłączenia prądu</b><div class="ws">' + ['teraz', 'jutro', 'tydzien', 'dalej'].map(k => `<span class="wk"><i style="background:${KOL[k]}"></i>${OPIS[k]}</span>`).join('') +
-        `</div><div class="ws${radBlad || st ? ' wz' : ''}">${radLeci ? 'Sprawdzam w PGE…' : (radBlad ? esc(radBlad) + '. ' : '') + (RAD.t ? 'PGE, stan z ' + (dz(RAD.t) === dz(Date.now()) ? '' : new Date(RAD.t).toLocaleDateString('pl-PL') + ' ') + godz(RAD.t) : 'Brak danych')}</div>` +
+        `</div><div class="ws${radBlad || st ? ' wz' : ''}">${radLeci ? 'Sprawdzam w PGE…' : (radBlad ? esc(radBlad) + '. ' : '') + (swieze() ? 'PGE, stan z ' + (dz(RAD.t) === dz(Date.now()) ? '' : new Date(RAD.t).toLocaleDateString('pl-PL') + ' ') + godz(RAD.t) : 'Brak danych')}</div>` +
         '<div class="wp"><button type="button" data-wl>Lista wyłączeń</button><button type="button" data-wo aria-label="Odśwież wyłączenia"><svg class="ic"><use href="#i-refresh"/></svg></button></div></div>'); }
     const zw = zwiniete();
     leg.innerHTML = `<button type="button" class="wzw" data-wz aria-expanded="${!zw}">${zw ? (naraz.ul ? 'Ulice' : '') + (naraz.ul && naraz.rad ? ' i ' : '') + (naraz.rad ? (naraz.ul ? 'wyłączenia' : 'Wyłączenia') + (radBlad ? ' (!)' : '') : '') + ' ▴' : '▾'}</button>` + (zw ? '' : h.join('')); leg.classList.toggle('zw', zw); leg.hidden = !h.length || !okno.hidden;
