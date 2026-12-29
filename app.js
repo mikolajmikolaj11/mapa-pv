@@ -160,8 +160,8 @@ for (const [id, key, lyr, def] of CMAP) {
 // Cały kod w warstwy.js, pobieranym dopiero po włączeniu którejś warstwy; domyślnie obie wyłączone. Tu tylko przełączniki i odczyt wczytanych domów.
 const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null;
 const warstwyPlik = () => warP || (warP = new Promise((ok, nie) => { const s = document.createElement('script'); s.src = 'warstwy.js?v=' + WERSJA_APP; s.onload = ok; s.onerror = () => { s.remove(); warP = null; nie(new Error('plik')); }; document.head.append(s); })
-  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), wMoim: ll => wMoim(ll), liczy: p => warLiczy(p), swoj: id => byId[id], kto: () => ME && ME.id, laduje: () => LOADING && !viewMode(),
-    pobierz: (s, n, w, e) => fetchWhere(q => q.is('ukryta_admin', false).gte('lat', s).lte('lat', n).gte('lon', w).lte('lon', e), LITE), gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
+  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), wMoim: ll => wMoim(ll), niepewny: () => bezMen(), mojDom: p => p.przypisany === ME.id, widzi: async ll => { const { data, error } = await sb.rpc('pv_widzi', { p_lat: ll.lat, p_lon: ll.lng }); if (error) throw error; return data === true; }, liczy: p => warLiczy(p), swoj: id => byId[id], kto: () => ME && ME.id, laduje: () => LOADING && !viewMode(),
+    pobierz: (s, n, w, e) => fetchWhere(q => q.is('ukryta_admin', false).gte('lat', s).lte('lat', n).gte('lon', w).lte('lon', e), LITE + ',przypisany'), gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
 async function warstwa(id, k) {
   const on = $(id).checked; if (!on && !WAR) return;
   try { await warstwyPlik(); } catch (e) { msg('Nie udało się włączyć warstwy – sprawdź internet i spróbuj ponownie.', 4000); $(id).checked = false; cmapSum(); return; }
@@ -176,8 +176,10 @@ for (const [id, key, k] of WARST) {
 const warLiczy = p => { const a = isAdmin() && ADM[p.id]; return p.pv !== 'nie' && !p.ukryta_admin && p.status !== 'usun' && !(a && (a.pv === 'nie' || a.status === 'ukryj')); };
 let warD = null; function warDomy() { return warD || (warD = P.filter(warLiczy)); }
 const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
-// Czy konto widzi domy w tym miejscu: administrator wszędzie, zespół na własnym terenie (handlowiec: część wspólna z terenem menedżera)
-function wMoim(ll) { if (!ME) return false; if (viewMode()) return true; const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || w(ME.manager_id)); }
+// Czy konto widzi domy w tym miejscu: administrator wszędzie, zespół na własnym terenie (handlowiec: część wspólna z terenem menedżera).
+// Baza nie daje handlowcowi terenu menedżera (reguła tereny_select): wtedy wystarcza własny, a wystające kawałki warstwa sprawdza pytaniem do bazy (niepewny, widzi)
+const bezMen = () => !!ME && ME.rola === 'handlowiec' && !TER.some(t => t.user_id === ME.manager_id);
+function wMoim(ll) { if (!ME) return false; if (viewMode()) return true; const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || !!ME.manager_id && (bezMen() || w(ME.manager_id))); }
 // Czy wśród pinezek w telefonie są wszystkie domy z tego miejsca. Administrator ma tylko grupy włączone w „Pokaż na mapie”, więc nigdy: warstwa dociąga domy sama (warstwy.js)
 let PKTO = null;   // konto, dla którego P wczytało się do końca
 function maDomy(ll) {
