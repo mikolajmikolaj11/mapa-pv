@@ -527,7 +527,8 @@ let KAF = new Set(), CALY = false;   // KAF – klucze wczytanych kafelków; CAL
 const kafK = (i, j) => i + ':' + j, kafDomu = p => kafK(Math.floor(p.lat / KLAT), Math.floor(p.lon / KLON));
 const kafZakres = b => [Math.floor(b.getSouth() / KLAT), Math.floor(b.getNorth() / KLAT), Math.floor(b.getWest() / KLON), Math.floor(b.getEast() / KLON)];
 const mojTeren = () => ME ? TER.filter(t => t.user_id === ME.id) : [];
-const terZnak = () => ME ? TER.filter(t => t.user_id === ME.id || t.user_id === ME.manager_id).map(t => t.id + '/' + JSON.stringify(t.poly).length).sort().join() : '';
+// Handlowiec nie dostaje z bazy terenu menedżera (reguła tereny_select), dlatego w znaku jest numer menedżera, a zmianę jego terenu wykrywa zespLicz
+const terZnak = () => ME ? ((USERS[ME.id] || ME).manager_id || '') + '|' + mojTeren().map(t => t.id + '/' + JSON.stringify(t.poly).length).sort().join() : '';
 let terRamkiZ = null, terRamkiL = [];
 function terRamki() {   // prostokąty wokół poszczególnych części mojego terenu
   const z = terZnak(); if (z === terRamkiZ) return terRamkiL; terRamkiZ = z;
@@ -645,15 +646,18 @@ async function zespPotem() {   // po pierwszym ekranie: domy „najlepsze”, li
   zespLicz(); tlo();
 }
 // Licznik „Domy” całego terenu liczy baza (najwyżej co 10 min), dopóki telefon nie ma całego terenu.
-const zcKl = () => 'pv_cntz_' + ME.id; let ZCNT = null, zcntT = 0, zcntU = null;
+const zcKl = () => 'pv_cntz_' + ME.id; let ZCNT = null, zcntT = 0, zcntU = null, zcntW = null;   // zcntW - ile wszystkich domów widział handlowiec przy ostatnim liczeniu
 async function zespLicz() {
-  if (!ME || CALY) return; const u = ME.id, z = u + terZnak();
-  if (zcntU !== z) { zcntU = z; ZCNT = null; zcntT = 0; try { const c = JSON.parse(localStorage.getItem(zcKl()) || 'null'); if (c && c.z === z) { ZCNT = c.n; zcntT = c.t; renderStats(); } } catch (e) {} }
+  if (!ME || (CALY && ME.rola !== 'handlowiec')) return; const u = ME.id, z = u + terZnak();
+  if (zcntU !== z) { zcntU = z; ZCNT = null; zcntT = 0; zcntW = null; try { const c = JSON.parse(localStorage.getItem(zcKl()) || 'null'); if (c && c.z === z) { ZCNT = c.n; zcntT = c.t; renderStats(); } } catch (e) {} }
   if (Date.now() - zcntT < 600000 || !mojTeren().length) return; zcntT = Date.now();
   try {
     const { data, error } = await sb.rpc('pv_liczniki'); if (error) throw error; if (!ME || ME.id !== u) return;
     ZCNT = cntRazem(Object.fromEntries(data.map(r => [r.kat, Number(r.n)]))).nowe || 0;
     try { localStorage.setItem(zcKl(), JSON.stringify({ z, n: ZCNT, t: zcntT })); } catch (e) {} render();
+    // Inna liczba wszystkich domów handlowca = zmienił się teren menedżera albo doszły lub ubyły domy: pobieramy listę od nowa zamiast czekać 6 h
+    const w = data.reduce((s, r) => s + Number(r.n), 0), inna = ME.rola === 'handlowiec' && zcntW !== null && zcntW !== w; zcntW = w;
+    if (inna) { zespPelne = 0; reload(true); }   // zero zostaje po nieudanym pobraniu, więc następne odświeżenie i tak będzie pełne
   } catch (e) { zcntT = Date.now() - 540000; }   // następna próba za minutę
 }
 // Okolica punktu: wczytuje coraz większe koło, aż jest w nim ile domów spełniających warunek (albo 32 km). Zwraca promień.
