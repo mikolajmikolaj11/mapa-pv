@@ -175,6 +175,23 @@
   .szinfo{margin:8px 2px 0;font-size:13px;line-height:1.35;color:var(--mut)}
   .szmark{width:26px;height:26px;border-radius:50%;border:4px solid #dc2626;background:rgba(220,38,38,.15);box-shadow:0 0 0 6px rgba(220,38,38,.2)}
   #list{top:30%}
+  /* mapa dyrektora: pasek wyników, liczby na powiatach, karta powiatu */
+  .dyrp{flex:1 1 100%;max-width:560px;background:#fff;border-radius:11px;box-shadow:var(--sh);padding:5px}
+  .dyrp button{border:0;background:none;color:var(--mut);font-weight:600;font-size:14px;border-radius:9px;min-height:44px;cursor:pointer}
+  .dm{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}.dm button{text-align:left;padding:6px 10px;line-height:1.15}
+  .dm b{display:block;font:800 24px/1.05 "Red Hat Display","Red Hat Text",system-ui,sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+  .dm .on{background:var(--p);color:#d5dcea}.dm .on b{color:#fff}
+  .do{display:flex;align-items:center;gap:2px;margin-top:3px;font-size:14px}.do span{flex:1;min-width:0;padding-left:10px;color:var(--mut)}.do button{padding:0 12px}.do .on{background:var(--mist);color:var(--ink)}
+  .dl{display:flex;flex-wrap:wrap;gap:4px 12px;padding:6px 10px 5px;border-top:1px solid var(--line);margin-top:3px;font-size:13px;color:var(--ink)}.dl span{display:flex;align-items:center;gap:6px}
+  .dl i{width:13px;height:13px;border-radius:50%;border:1px solid rgba(18,38,45,.35)}
+  .pownap span{position:absolute;transform:translate(-50%,-50%);text-align:center;white-space:nowrap;font-size:12.5px;font-weight:600;line-height:1.1;color:#12262d;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff}
+  .pownap b{display:block;font:800 17px/1 "Red Hat Display","Red Hat Text",system-ui,sans-serif;font-variant-numeric:tabular-nums}.pownap.w b{font-size:21px}.pownap.nn b{margin-top:28px}
+  .pownap.j span{color:#fff;text-shadow:0 0 3px #0b5a69,0 0 3px #0b5a69,0 0 3px #0b5a69}
+  #powk{display:none;max-height:85%;overflow:auto}#powk.open{display:block}#powbody{padding:0 18px calc(18px + var(--bot));font-size:15px}
+  #powbody p{margin:0 0 12px;color:var(--mut)}#powbody #powuw{color:#9a3412}#powbody dl{display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 14px;border-block:1px solid var(--line)}
+  #powbody dl div{padding:9px 0}#powbody dt{font-size:13px;color:var(--mut)}#powbody dd{margin:0;font:800 22px/1.2 "Red Hat Display","Red Hat Text",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  #powbody label{font-weight:650}#powbody select{width:100%;min-height:48px;margin:5px 0 12px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+  #powbody button{width:100%;min-height:50px;margin-top:4px;border:0;border-radius:10px;background:var(--mist);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}#powbody .pri{background:var(--p);color:#fff}#powbody [hidden]{display:none}
   #list.open,#team.open{display:flex}
   .sheet header{padding:6px 64px 12px 18px;position:relative}
   .sheet header b{font-size:19px;font-weight:750;display:block;margin-top:6px}
@@ -970,6 +987,12 @@
   <header><b id="listtit">Najbliższe domy</b><small id="listsub"></small><button class="x" id="listclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
   <label class="tog" id="listnaj" hidden><input type="checkbox" class="sw" id="listnajsw"><span>Najpierw najlepsze domy</span></label>
   <ul id="ul"></ul>
+</div>
+
+<div id="powk" class="sheet">
+  <div class="grab"></div>
+  <header><b id="powtyt"></b><small id="powsub"></small><button class="x" id="powclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
+  <div id="powbody"></div>
 </div>
 
 <div id="szuk" class="sheet">

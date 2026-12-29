@@ -179,10 +179,10 @@ const granLines = L.layerGroup(), granLbls = L.layerGroup(), powLines = L.layerG
 let granOk = false, powOk = false;
 const powIn = z => z >= WYG.powZ[0] && z <= WYG.powZ[1];
 function granUpd() {
-  if (!granOk) return; const z = map.getZoom(); miastaUpd();
+  if (!granOk) return; const z = map.getZoom(), dyr = powWidac(); miastaUpd();   // dyr – mapa dyrektora: jej liczby i nazwy powiatów zamiast nazw miast i kresek
   const sh = (l, on) => on ? (map.hasLayer(l) || l.addTo(map)) : (map.hasLayer(l) && map.removeLayer(l));
-  sh(granLines, z <= GRAN_MAXZ); sh(granLbls, z <= GRAN_LBLZ);
-  if (powOk) sh(powLines, powIn(z)); else if (powIn(z)) loadPow();
+  sh(granLines, z <= GRAN_MAXZ); sh(granLbls, z <= GRAN_LBLZ && (!dyr || z === POWZ_WOJ));
+  if (powOk) sh(powLines, powIn(z) && !dyr); else if (powIn(z) && !dyr) loadPow();
 }
 // Linia granic z zapamiętanym rzutowaniem: przeliczenie stopni na układ PUWG 1992 (proj4) robione RAZ, przy każdej
 // zmianie przybliżenia już tylko mnożenie. Bez tego 55 tys. punktów granic powiatów blokowało telefon ok. 2 s na zoom.
@@ -241,10 +241,10 @@ map.createPane('miasta'); map.getPane('miasta').style.zIndex = 345; map.getPane(
 const miastaLyr = [L.layerGroup(), L.layerGroup()];   // [0] wojewódzkie, [1] pozostałe
 let MIASTA = null; const miastaUkr = {};
 function miastaUpd() {
-  const z = map.getZoom(), w = z >= MIASTA_Z[0] && z <= MIASTA_Z[1];
+  const z = map.getZoom(), dyr = powWidac(), w = z >= MIASTA_Z[0] && z <= MIASTA_Z[1] && (!dyr || z === POWZ_WOJ + 1);
   if (!MIASTA) { if (w) loadMiasta(); return; }
   const sh = (l, on) => on ? (map.hasLayer(l) || l.addTo(map)) : (map.hasLayer(l) && map.removeLayer(l));
-  sh(miastaLyr[0], w); sh(miastaLyr[1], w && z >= MIASTA_Z0);
+  sh(miastaLyr[0], w); sh(miastaLyr[1], w && z >= MIASTA_Z0 && !dyr);
   if (!w) return;
   if (!miastaUkr[z]) {   // które napisy schować przy tym przybliżeniu (zachodzą na większe albo wcześniejsze)
     const zaj = [], ukr = new Set();
@@ -430,7 +430,8 @@ const katZ = z => z >= ZDOMY ? () => true : z >= MINZ ? k => ZPRACA.includes(k) 
 // od tego samego przybliżenia co „Odwiedzić ponownie”. Administratora nie dotyczy.
 const przekMi = p => !viewMode() && !!ME && !p.status && p.przypisany === ME.id;
 const wlaczony = p => { const s = STAT[cat(p)]; return !!s && (s.on || przekMi(p)); };   // grupa włączona w Filtrach albo dom przekazany mnie
-const widacKat = () => viewMode() && GLOBAL ? () => true : katZ(map.getZoom());   // mały zbiór administratora (GLOBAL): jak dotąd przy każdym przybliżeniu
+const samPot = () => viewMode() && GLOBAL && onCats().size === 1 && STAT.potencjal.on;   // jedyny wyjątek od „z daleka zero pinezek”: administrator z samym „Potencjałem” (użytkownik 28.12)
+const widacKat = () => samPot() ? () => true : katZ(map.getZoom());
 let CNT_STALE = false;   // ostatnie pobranie liczników z bazy nie udało się (pokazujemy zapamiętane)
 let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
 const viewMode = () => isAdmin();
@@ -827,7 +828,8 @@ function renderStats() {
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<span><b>${esc(cechyOpis())}</b>${bezOpis()}</span>`}</button>`;
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
-  if (!GLOBAL && map.getZoom() < zPotrzebny()) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
+  if (!samPot() && map.getZoom() < zPotrzebny()) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
+  h = powPasek() + h;
   $('stats').innerHTML = '<div class="glow"><div class="licz">' + chip('nowe', 'Domy', C('nowe')) +
     ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('') + '</div>' + CELH + '</div>' + (h ? `<div class="kom">${h}</div>` : '');
   $('cnt_pot').textContent = tysiace(C('potencjal'));
@@ -1051,7 +1053,7 @@ try { $('terLayer').checked = localStorage.getItem('pv_ter') !== '0'; } catch (e
 $('terLayer').onchange = e => { try { localStorage.setItem('pv_ter', e.target.checked ? '1' : '0'); } catch (_) {} renderTer(); cmapSum(); };
 cmapSum();
 function renderTer() {
-  terLayer.clearLayers(); if (!$('terLayer').checked) return;
+  powUpd(); terLayer.clearLayers(); if (!$('terLayer').checked) return;
   for (const t of TER) {
     const mgr = USERS[t.user_id] && USERS[t.user_id].rola === 'manager', col = tcolor(t);
     const pg = L.polygon(rings(t.poly), { renderer: TR, pane: 'tereny', interactive: false, color: col, weight: mgr ? 4 : 3, dashArray: mgr ? '10 7' : null,
@@ -1101,6 +1103,7 @@ map.on('click', e => {
   if (pickStart) { msg('Stuknij pinezkę domu, od którego zaczynasz trasę.'); return; }
   if (tool) { close(); return; }
   if (addMode) { addPin(e.latlng.lat, e.latlng.lng); return; }
+  if (powKlik(e.latlng)) return;
   $('panel').classList.remove('open'); close();
 });
 
@@ -1146,10 +1149,10 @@ let tool = null;   // { mode: 'pick' | 'draw', userId, level, found, busy, pts }
 function startTool(mode, userId) {
   closeSheets(); setAdd(false);
   tool = { mode, userId, level: 'gmina', found: null, busy: false, pts: [] };
-  document.body.classList.add('tooling'); renderTool();
+  document.body.classList.add('tooling'); powUpd(); renderTool();
 }
 function endTool(back) {
-  const m = tool && tool.mode; tool = null; toolLayer.clearLayers(); document.body.classList.remove('tooling');
+  const m = tool && tool.mode; tool = null; toolLayer.clearLayers(); document.body.classList.remove('tooling'); powUpd();
   if (back) (m === 'trasa' || m === 'zespol') ? openTrack() : openTeam();
 }
 // podgląd terenu czytelny na zdjęciu lotniczym: biała linia z ciemną obwódką
@@ -2730,8 +2733,167 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open'));
+  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
 }
+
+// ---------- Mapa dyrektora (28–29.12.2026, makieta v1 zaakceptowana 23.12): z daleka powiaty w kolorach i liczby zamiast pinezek ----------
+// Tylko konto administratora (dziś = dyrektor) i tylko tam, gdzie mapa i tak nie pokazuje pinezek (przybliżenia poniżej MINZ).
+// Liczby daje jedno zapytanie pv_powiaty(początek okresu) (sql/36; inne konta dostają z niej pustą odpowiedź). Obrysy: powiaty_pola.json
+// (narzedzia/powiaty_sql.py), pobierane raz. Baza bez tej funkcji albo brak sieci = mapa działa jak dotąd, bez kolorów.
+const POLA_V = '2026122901', POWZ_WOJ = 1, POW_STARE = 5 * 60000, POW_MALO = { tydzien: 15, miesiac: 60 };
+const POWM = { lead: 'Leady', spotkanie: 'Spotkania', umowa: 'Umowy' };
+const POWK = [['Wolny teren', '#ffffff'], ['Bez wizyt', '#f0a63a'], ['Mało wizyt', '#8cc4cd'], ['Dużo wizyt', '#0b5a69']];
+map.createPane('pola'); map.getPane('pola').style.zIndex = 330; map.getPane('pola').style.pointerEvents = 'none';
+const polaLyr = L.layerGroup(), polaNap = L.layerGroup();
+let POWIATY = null, POWOKR = 'miesiac', POWMET = 'umowa', powKod = null;
+const POWD = {};   // okres → { t: kiedy pobrane, w: { teryt: wiersz z bazy } }
+let powNiema = false;   // baza nie ma jeszcze funkcji pv_powiaty
+try { const u = JSON.parse(localStorage.getItem('pv_pow') || 'null'); if (u && POW_MALO[u.o]) POWOKR = u.o; if (u && POWM[u.m]) POWMET = u.m; } catch (e) {}
+const powTu = () => isAdmin() && !powNiema && map.getZoom() < MINZ && !editing();
+const powWidac = () => powTu() && !!POWIATY && !!POWD[POWOKR];
+const PolePow = L.Polygon.extend({ _projectLatlngs: GPoly.prototype._projectLatlngs });
+async function polaWczytaj() {
+  if (POWIATY) return true; if (polaWczytaj.lot) return polaWczytaj.lot;
+  return polaWczytaj.lot = (async () => {
+    try {
+      const d = await (await fetch('powiaty_pola.json?v=' + POLA_V)).json(), prj = map.options.crs.projection, out = []; let n = 0;
+      const RP = L.svg({ pane: 'pola', padding: 0.3 });
+      for (const [t, nazwa, sr, ob] of d.pow) {
+        const g = ob.map(f => { const o = []; let a = 0, b = 0; for (let i = 0; i < f.length; i += 2) { a += f[i]; b += f[i + 1]; o.push([a / 1e4, b / 1e4]); } return o; });
+        const pg = new PolePow(g, { renderer: RP, pane: 'pola', interactive: false, smoothFactor: 1.2, pp: g.map(r => r.map(q => prj.project(L.latLng(q)))) });
+        out.push({ t, n: nazwa, sr, g, b: L.latLngBounds(g.flat()), pg }); n += g.reduce((s, r) => s + r.length, 0);
+        if (n > 4000) { n = 0; await new Promise(r => setTimeout(r, 0)); }   // ekran reaguje na palec także w trakcie przeliczania
+      }
+      out.forEach(p => polaLyr.addLayer(p.pg)); POWIATY = out; return true;
+    } catch (e) { return false; } finally { polaWczytaj.lot = null; }
+  })();
+}
+async function powDane(o = POWOKR) {   // liczby okresu; świeże (do 5 min) nie idą do bazy drugi raz
+  const s = POWD[o]; if (s && Date.now() - s.t < POW_STARE && s.d === periodRange(o)[0].getTime()) return true;
+  if (powDane.lot && powDane.lot.o === o) return powDane.lot.p;
+  const p = (async () => {
+    try {
+      const od = periodRange(o)[0], { data, error } = await sb.rpc('pv_powiaty', { p_od: od.toISOString() });
+      if (error) { if (error.code === 'PGRST202' || error.code === '42883') powNiema = true; return false; }
+      if (!Array.isArray(data) || !data.length) return false;
+      POWD[o] = { t: Date.now(), d: od.getTime(), w: Object.fromEntries(data.map(r => [r.teryt, r])) }; return true;
+    } catch (e) { return false; } finally { if (powDane.lot && powDane.lot.p === p) powDane.lot = null; }
+  })();
+  powDane.lot = { o, p }; return p;
+}
+const powW = t => (POWD[POWOKR] && POWD[POWOKR].w[t]) || { domy: null, wizyty: 0, osoby: 0, lead: 0, spotkanie: 0, umowa: 0 };
+const powMen = t => TER.filter(x => x.teryt === t && USERS[x.user_id] && USERS[x.user_id].rola === 'manager');   // menedżerowie z całym powiatem
+const powCzesc = t => TER.filter(x => x.teryt && x.teryt.length > 4 && x.teryt.startsWith(t) && USERS[x.user_id] && USERS[x.user_id].rola === 'manager');   // tylko gminy z powiatu
+function powKlasa(t) { const n = powW(t).wizyty; return n ? (n < POW_MALO[POWOKR] ? 2 : 3) : powMen(t).length || powCzesc(t).length ? 1 : 0; }
+const powSuma = k => Object.values(POWD[POWOKR].w).reduce((s, r) => s + r[k], 0);
+const powOdcien = u => '#' + [[255, 11], [255, 90], [255, 105]].map(([a, b]) => Math.round(a + (b - a) * (u ? 0.18 + 0.82 * u : 0)).toString(16).padStart(2, '0')).join('');   // biały → morski
+function powRysuj() {
+  const w = powWidac(), sh = (l, on) => on ? (map.hasLayer(l) || l.addTo(map)) : (map.hasLayer(l) && map.removeLayer(l));
+  granUpd(); sh(polaLyr, w); sh(polaNap, w); sh(terLayer, !w);   // kolory zastępują obrysy terenów, z bliska wracają
+  polaNap.clearLayers(); if (!w) return;
+  const z = map.getZoom(), woj = {}, v = map.getBounds().pad(0.05);
+  const nap = (ll, h, k) => L.marker(ll, { pane: 'miasta', interactive: false, keyboard: false, icon: L.divIcon({ className: 'pownap ' + k, html: `<span>${h}</span>`, iconSize: [0, 0] }) }).addTo(polaNap);
+  if (z <= POWZ_WOJ) {
+    for (const p of POWIATY) { const x = woj[p.t.slice(0, 2)] = woj[p.t.slice(0, 2)] || { n: 0, b: L.latLngBounds(p.b.getSouthWest(), p.b.getNorthEast()) }; x.n += powW(p.t)[POWMET]; x.b.extend(p.b); }
+    const mx = Math.max(1, ...Object.values(woj).map(x => x.n));
+    for (const p of POWIATY) { const n = woj[p.t.slice(0, 2)].n, c = powOdcien(n / mx); p.pg.setStyle({ stroke: true, weight: 1, color: c, opacity: 1, fillColor: c, fillOpacity: 0.92 }); }
+    for (const x of Object.values(woj)) nap(x.b.getCenter(), `<b>${tysiace(x.n)}</b>`, 'w' + (x.n / mx > 0.45 ? ' j' : '') + (z === POWZ_WOJ ? ' nn' : ''));
+    return;
+  }
+  for (const p of POWIATY) {
+    const k = powKlasa(p.t); p.pg.setStyle({ stroke: true, weight: 1.2, color: k ? '#ffffff' : '#7d959b', opacity: 0.9, fillColor: POWK[k][1], fillOpacity: k === 3 ? 0.82 : 0.78 });
+    if (!v.contains(p.sr)) continue;
+    const miasto = +p.t.slice(2) >= 61; if (miasto && z < 4) continue;   // miasto na prawach powiatu jest za małe na napis
+    const l = k ? `<b>${tysiace(powW(p.t)[POWMET])}</b>` : ''; if (l || z >= 3) nap(p.sr, l + (z >= 3 ? esc(p.n) : ''), k === 3 ? 'j' : '');   // wolny teren bez zera
+  }
+}
+async function powUpd() {   // po ruchu mapy, zmianie okresu, terenów i po powrocie do aplikacji
+  if (!powTu()) { if (map.hasLayer(polaLyr) || !map.hasLayer(terLayer)) { powRysuj(); if (started) renderStats(); } return; }
+  if (powWidac()) powRysuj();   // najpierw to, co telefon już ma
+  const o = POWOKR, stare = POWD[o] && POWD[o].t, [a, b] = await Promise.all([powDane(o), polaWczytaj()]);
+  if (o !== POWOKR) return;
+  if (!powWidac()) { if (map.hasLayer(polaLyr)) powRysuj(); renderStats(); return; }
+  if (!map.hasLayer(polaLyr) || POWD[o].t !== stare) powRysuj();
+  renderStats(); if (powKod) powKarta(powKod);
+}
+function powPasek() {   // pasek wyników pod nagłówkiem, tylko z daleka
+  if (!powWidac()) return '';
+  const okr = { tydzien: 'Tydzień', miesiac: 'Miesiąc' };
+  return '<div class="dyrp"><div class="dm">' + Object.entries(POWM).map(([k, n]) => `<button data-pm="${k}" class="${k === POWMET ? 'on' : ''}" aria-pressed="${k === POWMET}"><b>${tysiace(powSuma(k))}</b>${n}</button>`).join('') +
+    '</div><div class="do"><span>Cała struktura</span>' + Object.entries(okr).map(([k, n]) => `<button data-po="${k}" class="${k === POWOKR ? 'on' : ''}" aria-pressed="${k === POWOKR}">${n}</button>`).join('') + '</div>' +
+    (map.getZoom() > POWZ_WOJ ? '<div class="dl">' + POWK.map(([n, c]) => `<span><i style="background:${c}"></i>${n}</span>`).join('') + '</div>' : '') + '</div>';
+}
+$('stats').addEventListener('click', e => {
+  const m = e.target.closest('[data-pm]'), o = e.target.closest('[data-po]'); if (!m && !o) return;
+  if (m) POWMET = m.dataset.pm; else POWOKR = o.dataset.po;
+  try { localStorage.setItem('pv_pow', JSON.stringify({ o: POWOKR, m: POWMET })); } catch (_) {}
+  if (o && !POWD[POWOKR]) { powDane().then(ok => { if (!ok) msg('Nie udało się pobrać wyników. Sprawdź internet.', 4000); }); }
+  powUpd(); if (powWidac()) renderStats();
+});
+const powWsr = (p, la, lo) => {   // punkt w powiecie; wycięte miasto na prawach powiatu to osobny powiat
+  if (!p.b.contains([la, lo])) return false; let c = false;
+  for (const r of p.g) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > la) !== (r[j][0] > la) && lo < (r[j][1] - r[i][1]) * (la - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) c = !c;
+  return c;
+};
+function powKlik(ll) {   // true = dotknięcie obsłużone
+  if (!powWidac()) return false; const p = POWIATY.find(x => powWsr(x, ll.lat, ll.lng)); if (!p) return false;
+  if (map.getZoom() <= POWZ_WOJ) {   // z daleka dotknięcie województwa przybliża do niego
+    const b = POWIATY.filter(x => x.t.slice(0, 2) === p.t.slice(0, 2)).reduce((s, x) => s.extend(x.b), L.latLngBounds(p.b.getSouthWest(), p.b.getNorthEast()));
+    map.setView(b.getCenter(), Math.min(MINZ - 1, Math.max(POWZ_WOJ + 1, map.getBoundsZoom(b)))); return true;
+  }
+  closeSheets(); powKarta(p.t); return true;
+}
+const powNazwa = p => +p.t.slice(2) >= 61 ? p.n : 'Powiat ' + p.n;
+function powKarta(t) {
+  const p = POWIATY && POWIATY.find(x => x.t === t); if (!p) return;
+  const nowa = powKod !== t, wyb = !nowa && $('powmen') ? $('powmen').value : null; powKod = t;
+  const w = powW(t), men = powMen(t), cz = powCzesc(t), imie = l => [...new Set(l.map(x => fullName(USERS[x.user_id])))].join(', ');
+  const kto = men.length ? 'Menedżer: ' + imie(men) + '.' : cz.length ? 'Część powiatu ma: ' + imie(cz) + '.' : 'Cały powiat nie ma menedżera.';
+  const ile = w.wizyty ? ` Pracuje tu ${w.osoby} ${w.osoby === 1 ? 'osoba' : w.osoby % 10 >= 2 && w.osoby % 10 <= 4 && (w.osoby % 100 < 12 || w.osoby % 100 > 14) ? 'osoby' : 'osób'}.` : ' W tym okresie nikt tu nie był.';
+  $('powtyt').textContent = powNazwa(p); $('powsub').textContent = PERIODS[POWOKR] + (w.domy == null ? '' : '. Domów z PV: ' + tysiace(w.domy));
+  const ter = men.length === 1 ? men[0].user_id : '';
+  $('powbody').innerHTML = `<p>${esc(kto + ile)}</p><dl>${[['Wizyty', w.wizyty], ...Object.entries(POWM).map(([k, n]) => [n, w[k]])].map(([n, v]) => `<div><dt>${n}</dt><dd>${tysiace(v)}</dd></div>`).join('')}</dl>` +
+    `<label for="powmen">Menedżer powiatu</label><select id="powmen"><option value="">Nikt</option>${Object.values(USERS).filter(u => u.rola === 'manager').sort((a, b) => fullName(a).localeCompare(fullName(b), 'pl')).map(u => `<option value="${u.id}">${esc(fullName(u))}</option>`).join('')}</select>` +
+    '<p id="powuw" hidden></p><button id="powzap" class="pri" hidden>Zapisz przydział</button><button id="powdom">Pokaż domy z bliska</button>';
+  $('powmen').value = wyb ?? ter;
+  const zmiana = () => {
+    const n = $('powmen').value, zdjeci = men.filter(x => x.user_id !== n), jest = men.some(x => x.user_id === n);
+    $('powzap').hidden = !zdjeci.length && (jest || !n); const u = $('powuw'); u.hidden = !zdjeci.length;
+    u.textContent = zdjeci.length ? imie(zdjeci) + ' straci dostęp do tego powiatu, razem ze swoimi handlowcami. Zapisane statusy i klienci zostają w bazie.' : '';
+  };
+  $('powmen').onchange = zmiana; zmiana();
+  $('powzap').onclick = () => powPrzydziel(p, $('powmen').value);
+  $('powdom').onclick = () => { powZamknij(); map.setView(p.sr, ZDOMY); };
+  $('powk').classList.add('open'); if (nowa) $('powk').scrollTop = 0;
+}
+function powZamknij() { powKod = null; $('powk').classList.remove('open'); }
+$('powclose').onclick = powZamknij;
+// Przydział z karty powiatu: ta sama droga co w „Zespół i tereny” (granica z GUGiK, tabela tereny). Najpierw nowy teren, potem zdjęcie starego,
+// żeby przerwa w połowie nie zostawiła powiatu bez nikogo.
+async function powPrzydziel(p, uid) {
+  const b = $('powzap'), zdjac = powMen(p.t).filter(x => x.user_id !== uid), ma = powMen(p.t).some(x => x.user_id === uid);
+  b.disabled = true; b.textContent = 'Zapisuję…'; let blad = '', dodano = false;
+  try {
+    if (uid && !ma) {
+      const g = await fetchBoundary(p.sr[0], p.sr[1], 'powiat');
+      if (g.teryt !== p.t) throw new Error('GUGiK oddał granicę innego powiatu (' + g.name + ')');
+      const { error } = await sb.from('tereny').insert({ user_id: uid, nazwa: g.name, poly: g.poly, teryt: g.teryt }); if (error) throw error; dodano = true;
+    }
+    for (const x of zdjac) { const { error } = await sb.from('tereny').delete().eq('id', x.id); if (error) throw error; }
+  } catch (e) { blad = e.message || String(e); }
+  try { await loadTeam(); } catch (e) {}
+  if (blad) msg(dodano ? 'Nowy menedżer ma powiat, ale poprzedniemu nie udało się go odebrać: ' + blad : 'Nie zapisano przydziału: ' + blad, 7000);
+  else msg(uid ? powNazwa(p) + ': ' + fullName(USERS[uid]) : powNazwa(p) + ' nie ma teraz menedżera');
+  if (powKod === p.t) { powKod = null; powKarta(p.t); if (blad) { $('powmen').value = uid; $('powmen').onchange(); } }   // po błędzie wybór zostaje, można ponowić
+}
+// Start dyrektora: od razu cała Polska i pasek wyników (użytkownik 23.12). Gdy liczb nie ma w 3 s, mapa zostaje tam, gdzie była.
+async function powStart() {
+  if (!isAdmin() || !navigator.onLine) return; const z0 = map.getZoom(), c0 = map.getCenter();
+  const ok = await Promise.race([Promise.all([powDane(), polaWczytaj()]).then(r => r.every(Boolean)), new Promise(r => setTimeout(() => r(false), 3000))]);
+  if (!ok || cur || map.getZoom() !== z0 || map.distance(map.getCenter(), c0) > 1) return;
+  map.fitBounds([[49.0, 14.1], [54.9, 24.2]], { paddingTopLeft: gorny(8), animate: false });
+}
+map.on('moveend', () => { if (started) powUpd(); });
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
 // Od 23.12 (ux): jedna lista „Klienci” (wszyscy, leady, spotkania, umowy, BZK) i jedno okno „Wyniki” (Moja sprzedaż, Dzień, Zespół).
@@ -4413,7 +4575,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy()]); }
+  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
@@ -4426,7 +4588,7 @@ async function start(fresh) {
     else if (fresh || !localStorage.getItem('pv_view')) fitTer(mine);
   } else if (!localStorage.getItem('pv_view') && P.length) {
     map.fitBounds(L.latLngBounds(P.map(p => [p.lat, p.lon])), { padding: [30, 30], paddingTopLeft: gorny(30), animate: false });
-    if (viewMode() && !GLOBAL && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
+    if (viewMode() && !samPot() && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
   GOTOWE = true;
