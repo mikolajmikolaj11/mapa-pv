@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026122701';
+const WERSJA_APP = '2026122802';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -154,6 +154,37 @@ for (const [id, key, lyr, def] of CMAP) {
     on = v != null ? v === '1' : old != null && (id === 'addrLayer' || id === 'ulLayer') ? old !== '0' : !!def; } catch (e) {}
   $(id).checked = on; if (on) lyr.addTo(map);
   $(id).onchange = e => { e.target.checked ? lyr.addTo(map) : map.removeLayer(lyr); try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} cmapSum(); };
+}
+// ---------- Radar wyłączeń prądu i natężenie paneli na ulicach (28.12.2026) ----------
+// Cały kod w warstwy.js, pobieranym dopiero po włączeniu którejś warstwy; domyślnie obie wyłączone. Tu tylko przełączniki i odczyt wczytanych domów.
+const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null;
+const warstwyPlik = () => warP || (warP = new Promise((ok, nie) => { const s = document.createElement('script'); s.src = 'warstwy.js?v=' + WERSJA_APP; s.onload = ok; s.onerror = () => { s.remove(); warP = null; nie(new Error('plik')); }; document.head.append(s); })
+  .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), wMoim: ll => wMoim(ll), niepewny: () => bezMen(), mojDom: p => p.przypisany === ME.id, widzi: async ll => { const { data, error } = await sb.rpc('pv_widzi', { p_lat: ll.lat, p_lon: ll.lng }); if (error) throw error; return data === true; }, liczy: p => warLiczy(p), swoj: id => byId[id], kto: () => ME && ME.id, laduje: () => LOADING && !viewMode(),
+    pobierz: (s, n, w, e) => fetchWhere(q => q.is('ukryta_admin', false).gte('lat', s).lte('lat', n).gte('lon', w).lte('lon', e), LITE + ',przypisany'), gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
+async function warstwa(id, k) {
+  const on = $(id).checked; if (!on && !WAR) return;
+  try { await warstwyPlik(); } catch (e) { msg('Nie udało się włączyć warstwy – sprawdź internet i spróbuj ponownie.', 4000); $(id).checked = false; cmapSum(); return; }
+  WAR.ustaw(k, $(id).checked);
+}
+function warstwyStart() { for (const [id, , k] of WARST) if ($(id).checked) warstwa(id, k); }
+for (const [id, key, k] of WARST) {
+  try { $(id).checked = localStorage.getItem(key) === '1'; } catch (e) {}
+  $(id).onchange = e => { try { localStorage.setItem(key, e.target.checked ? '1' : '0'); } catch (_) {} warstwa(id, k); if (e.target.checked) $('panel').classList.remove('open'); };
+}
+// Domy z panelami, które telefon ma wczytane, niezależnie od włączonych grup i filtrów (bez „Nie ma PV” i usuniętych). Pamiętane do następnego rysowania pinezek.
+const warLiczy = p => { const a = isAdmin() && ADM[p.id]; return p.pv !== 'nie' && !p.ukryta_admin && p.status !== 'usun' && !(a && (a.pv === 'nie' || a.status === 'ukryj')); };
+let warD = null; function warDomy() { return warD || (warD = P.filter(warLiczy)); }
+const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
+// Czy konto widzi domy w tym miejscu: administrator wszędzie, zespół na własnym terenie (handlowiec: część wspólna z terenem menedżera).
+// Baza nie daje handlowcowi terenu menedżera (reguła tereny_select): wtedy wystarcza własny, a wystające kawałki warstwa sprawdza pytaniem do bazy (niepewny, widzi)
+const bezMen = () => !!ME && ME.rola === 'handlowiec' && !TER.some(t => t.user_id === ME.manager_id);
+function wMoim(ll) { if (!ME) return false; if (viewMode()) return true; const w = u => TER.some(t => t.user_id === u && wTerenie(ll, t)); return w(ME.id) && (ME.rola !== 'handlowiec' || !!ME.manager_id && (bezMen() || w(ME.manager_id))); }
+// Czy wśród pinezek w telefonie są wszystkie domy z tego miejsca. Administrator ma tylko grupy włączone w „Pokaż na mapie”, więc nigdy: warstwa dociąga domy sama (warstwy.js)
+let PKTO = null;   // konto, dla którego P wczytało się do końca
+function maDomy(ll) {
+  if (!ME || LOADING || viewMode() || PKTO !== ME.id) return false;
+  if (typeof KAF !== 'undefined' && !CALY && !KAF.has(kafK(Math.floor(ll.lat / KLAT), Math.floor(ll.lng / KLON)))) return false;   // wczytywanie kafelkami (gałąź „skala”)
+  return wMoim(ll);
 }
 map.on('moveend', () => { try { const c = map.getCenter(); localStorage.setItem('pv_view', JSON.stringify({ c: [c.lat, c.lng], z: map.getZoom() })); } catch (e) {} });
 
@@ -721,6 +752,7 @@ async function loadAllGen(gen, opts) {
   if (pot) POT = pot;
   if (np.kaf) { KAF = np.kaf; CALY = np.caly; SWIEZE = np.swieze; SWDOM = new Set(); np = np.P; }
   P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
+  PKTO = ME && ME.id;
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); } else zespPotem();
 }
@@ -883,7 +915,7 @@ function render() {
     `<label class="tog"><input type="checkbox" class="sw" data-k="${k}" ${v.on ? 'checked' : ''}><span class="dot" style="background:${v.color}"></span><span class="lb">${v.label}${k === 'ponownie' ? '<small>razem z „Nikogo nie ma”</small>' : ''}</span><span class="cnt">${C(k) ?? '…'}</span></label>`).join('');
   $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; zebrSprawdz();
   const ds = dzisSpotkania(false).length; $('cnt_grafik').textContent = ds ? 'dziś ' + ds : '';
-  celPokaz(); renderCechy(); $('menubtn').classList.toggle('filt', cf);
+  celPokaz(); renderCechy(); $('menubtn').classList.toggle('filt', cf); warD = null; if (WAR) WAR.dane();
   if ($('list').classList.contains('open')) fillList();
   if ($('deals').classList.contains('open')) fillDeals();
   if ($('grafik').classList.contains('open')) fillGrafik();
@@ -1544,7 +1576,7 @@ function renderTiles() {
   $('tiles').innerHTML = list.map((k, i) => { const s = k === 'nikogo' ? NIKOGO : STAT[k];
     return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
-function open(p) {
+function open(p) { if (WAR) WAR.karta();
   if (cur && cur !== p) { micOdlacz(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
@@ -4502,7 +4534,7 @@ map.on('click', () => { if (szMark && !$('szuk').classList.contains('open')) { s
 // ---------- Wizualizacja montażu (27.12.2026) ----------
 // Osobny moduł w folderze wizualizacja/. Jego most.js wczytujemy dopiero po dotknięciu przycisku, więc start aplikacji od niego nie zależy;
 // gdy pliki się nie pobiorą, jest tylko komunikat. Po podmianie folderu modułu wpisz tu numer z jego most.js.
-const WIZ_WERSJA = '202612271124';
+const WIZ_WERSJA = '202612281200';
 const wizCzas = (co, ms) => Promise.race([co, new Promise((ok, no) => setTimeout(() => no(new Error('za długo')), ms))]);
 // jedno pobieranie naraz: spóźniony plik wczytany drugi raz podmieniłby otwarty już moduł na nowy, pusty; po błędzie następne dotknięcie próbuje od nowa
 const wizMost = () => wizMost.p = wizMost.p || new Promise((ok, no) => {
@@ -4595,7 +4627,7 @@ async function start(fresh) {
     if (viewMode() && !samPot() && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
-  GOTOWE = true;
+  GOTOWE = true; warstwyStart();
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;

@@ -11,7 +11,7 @@
      historia       // false, gdy Bazant sam obsługuje przycisk Wstecz
    }) */
 (()=>{'use strict';
-const WERSJA='202612271124',baza=new URL('.',document.currentScript.src).href;let okno=null,suwak='',hist=false;
+const WERSJA='202612281200',baza=new URL('.',document.currentScript.src).href;let okno=null,suwak='',hist=false;
 const mozna=()=>{try{return okno.contentWindow.WIZ?.moznaZamknac?.()??true}catch(e){return true}};
 const usun=()=>{const d=W.dane;okno.remove();okno=null;W.dane=null;document.body.style.overflow=suwak;removeEventListener('popstate',wstecz);try{d.naZamkniecie?.()}catch(e){console.error(e)}};
 const wstecz=()=>{if(!okno)return;if(mozna()){hist=false;usun()}else history.pushState({wizualizacja:1},'')};
