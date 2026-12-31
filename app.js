@@ -981,7 +981,7 @@ function niezapisane(s) {
 }
 async function porzuc(s) {   // true = użytkownik świadomie wychodzi bez zapisania
   if (!(await pytaj('Wyjść bez zapisania?', niezapisane(s), 'Tak, wyjdź'))) return false;
-  if (s.id === 'moje') mojeForm = null; else if ($('accform')) $('accform').reset();
+  if (s.id === 'moje') { mojeForm = null; celSzkic(); } else if ($('accform')) $('accform').reset();
   return true;
 }
 const zamknijPytajac = (s, zamknij) => { if (!niezapisane(s)) { zamknij(); return; } porzuc(s).then(t => { if (t) zamknij(); }); };
@@ -1594,16 +1594,50 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
   openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
   openForm.stan = formStan();
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
+  szfWpisz(p);
   const first = formPola(k).find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
 const formStan = () => JSON.stringify([[...document.querySelectorAll('#formview input, #formview textarea')].map(e => e.value), (document.querySelector('#f_prod_r button.on') || { dataset: {} }).dataset.pr]);   // czy ktoś coś wpisał (dla „wstecz”)
-function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
+// Szkic formularza (31.12.2026): wpisane dane klienta są od razu w tym telefonie, osobno dla każdego konta i domu. Gdy aplikacja zniknie w trakcie („wstecz”, telefon
+// ją ubije), formularz otwiera się po starcie z tym, co było wpisane. Do bazy nic nie idzie bez „Zapisz”. Szkic kasują: zapis, wyjście z formularza i wylogowanie.
+const szfKl = () => 'pv_szkic_form_' + (ME && ME.id);
+const szfCzytaj = () => { try { const m = JSON.parse(localStorage.getItem(szfKl()) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } };
+const szfPisz = m => { try { if (Object.keys(m).length) localStorage.setItem(szfKl(), JSON.stringify(m)); else localStorage.removeItem(szfKl()); } catch (e) {} };
+const szfUsun = id => { const m = szfCzytaj(); if (m[id]) { delete m[id]; szfPisz(m); } };
+function szfZapisz() {
+  if (!cur || !ME || !$('sheet').classList.contains('form')) return;
+  if (formStan() === openForm.stan) { szfUsun(cur.id); return; }
+  const m = szfCzytaj(), b = document.querySelector('#f_prod_r button.on');
+  m[cur.id] = { k: $('formview').dataset.k, t: Date.now(), wid: openForm.wid, pr: b ? b.dataset.pr : '', label: title(cur),
+    v: Object.fromEntries([...document.querySelectorAll('#formview input, #formview textarea')].map(e => [e.id, e.value])) };
+  szfPisz(m);
+}
+function szfWpisz(p) {   // otwierany formularz ma szkic: wpisujemy go; zapis pójdzie na stanie domu, na którym powstał (gdy ktoś go zmienił = okno konfliktu)
+  const s = szfCzytaj()[p.id]; if (!s || !s.v || !s.wid) return;
+  const b = s.pr && document.querySelector(`#f_prod_r [data-pr="${s.pr}"]`); if (b) b.click();
+  for (const i in s.v) { const e = document.getElementById(i); if (e && e.closest('#formview')) e.value = s.v[i]; }
+  openForm.wid = stanPo(p, s.wid); szfZapisz(); msg('Przywrócono niezapisane dane.', 3000);
+}
+const zajete = () => !!cur || !!tool || !!pickStart || addMode || !!document.querySelector('.sheet.open, #panel.open') || ['konf', 'pyt', 'skan', 'mz'].some(i => !$(i).hidden);
+async function szfPrzywroc() {   // po starcie: ostatni niezapisany formularz, a gdy go nie ma – niezapisane cele
+  if (!ME) return;
+  const [id, s] = Object.entries(szfCzytaj()).filter(([, x]) => x && x.v && x.wid && STAT[x.k]).sort((a, b) => b[1].t - a[1].t)[0] || [];
+  if (!id) { celPrzywroc(); return; }
+  let p = byId[id];
+  if (!p) try { const g = await sb.from('pins').select('*').eq('id', id).maybeSingle(); if (!g.error) p = byId[id] || g.data; } catch (e) {}
+  if (p) await ensureFull(p);
+  if (!p || zajete()) { msg('Niezapisane dane klienta czekają przy domu: ' + s.label, 6000); return; }   // użytkownik już coś robi: szkic wpisze się, gdy otworzy ten formularz
+  p = byId[id] || p; if (!byId[id]) { P.push(p); byId[id] = p; }
+  open(p); openForm(s.k, s.wid); doDomu(p, Math.max(map.getZoom(), Z_DOM));
+}
+$('formview').addEventListener('input', szfZapisz);
+function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); if (cur && $('sheet').classList.contains('form')) szfUsun(cur.id); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
   const pr = e.target.closest('[data-pr]');
   if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
     document.querySelector('.pmoc').hidden = false; $('f_prod_opis').hidden = r !== 'inne'; $('f_prod_j').textContent = PRF[r][1];
-    $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); return; }
-  const du = e.target.closest('[data-du]'); if (du) { $('f_data_umowy').value = dniTemu(+du.dataset.du); return; }
+    $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); szfZapisz(); return; }
+  const du = e.target.closest('[data-du]'); if (du) { $('f_data_umowy').value = dniTemu(+du.dataset.du); szfZapisz(); return; }
   const a = e.target.closest('[data-a]'); if (!a) return;
   if (a.dataset.a === 'cancel') closeForm();
   if (a.dataset.a === 'clear') { const k = $('formview').dataset.k; closeForm(); setStatus(k, true); }
@@ -3457,8 +3491,22 @@ function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc 
 }
 $('mojebody').addEventListener('click', e => { const d = e.target.closest('[data-viz]'); if (d) { vizDz = d.dataset.viz; const s = $('mojebody').scrollTop; fillMoje(); $('mojebody').scrollTop = s; } });
 function celForm(rok) {   // otwarcie formularza; v = wpisane wartości (tekst), rok = pokazany rok
-  const v = {}; for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
-  mojeForm = { rok, v };
+  const v = {}, s = celSzkicCzytaj(); for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
+  mojeForm = { rok: s ? s.rok : rok, v: { ...v, ...(s && s.v) } };
+}
+// Szkic celów (31.12.2026): jak szkic formularza – w tym telefonie, dla tego konta, tylko zmienione okresy; bez „Zapisz cele” nic nie jest zapisane
+const celSzkicKl = () => 'pv_szkic_cel_' + (ME && ME.id);
+function celSzkicCzytaj() {
+  try { const s = JSON.parse(localStorage.getItem(celSzkicKl()) || 'null'), d = new Date(), t = okrM(d.getFullYear(), d.getMonth()); if (!s || !s.v) return null;
+    s.v = Object.fromEntries(Object.entries(s.v).filter(([o]) => !/^\d{4}-\d\d$/.test(o) || o >= t)); return Object.keys(s.v).length && s.rok >= d.getFullYear() ? s : null; } catch (e) { return null; }
+}
+function celSzkic() {   // po każdej zmianie formularza; bez formularza (zapis, wyjście) – kasuje
+  try { const z = celZmiany(), v = Object.fromEntries(Object.keys(z).map(o => [o, mojeForm.v[o]]));
+    if (Object.keys(v).length) localStorage.setItem(celSzkicKl(), JSON.stringify({ rok: mojeForm.rok, v })); else localStorage.removeItem(celSzkicKl()); } catch (e) {}
+}
+function celPrzywroc() {
+  const s = celSzkicCzytaj(); if (!s || zajete()) return;
+  openMoje(); celForm(s.rok); fillMoje(); msg('Przywrócono niezapisane cele.', 3000);
 }
 const celOkresy = rok => { const d = new Date(), od = rok === d.getFullYear() ? d.getMonth() : 0; return Array.from({ length: 12 - od }, (_, i) => okrM(rok, od + i)); };   // minionych miesięcy nie ustawiamy
 const celZmiany = () => { const w = {}; for (const [o, t] of Object.entries(mojeForm ? mojeForm.v : {})) if ((Number(t) || 0) !== celNa(o)) w[o] = Number(t) || null; return w; };
@@ -3479,7 +3527,7 @@ function mFormHtml() {
     '<h3 class="celh">Cel: odwiedzone domy</h3>' + pole('dzien', 'Ile domów dziennie', 500) +
     `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
 }
-$('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); $('celsuma').textContent = celSumaTxt(); });
+$('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); celSzkic(); $('celsuma').textContent = celSumaTxt(); });
 function celOtworz() { $('panel').classList.remove('open'); mojeMies = null; openMoje(); }
 $('celmenu').onclick = celOtworz;
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
@@ -4342,6 +4390,7 @@ function micPokaz() {
   const p = MIC.pole, t = p && micTekst(MIC, MIC.fin, MIC.tmp); if (!p || p.value === t) return;
   const a = p.selectionStart, b = p.selectionEnd; p.value = t;
   if (MIC.reczne && document.activeElement === p) p.setSelectionRange(a, b);   // kursor zostaje tam, gdzie użytkownik pisze
+  if (p.id !== 'note') szfZapisz();
 }
 document.addEventListener('input', e => { if (MIC.pole && e.target === MIC.pole) Object.assign(MIC, { baza: MIC.pole.value, gotowe: '', pom: micSlowa(micLacz(MIC.fin, MIC.tmp)).length, reczne: true }); });
 function micWynik(e) {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
@@ -4406,19 +4455,19 @@ $('mojebody').addEventListener('click', e => {
   if (pr) { const p = byId[pr.dataset.pin]; if (p) { $('moje').classList.remove('open'); zListy(p, 14); } return; }
   const fb = e.target.closest('[data-f]'); if (!fb) return;
   const a = fb.dataset.f;
-  if (a === 'anuluj') { mojeForm = null; fillMoje(); return; }
+  if (a === 'anuluj') { mojeForm = null; celSzkic(); fillMoje(); return; }
   if (a === 'rozloz') {   // rok minus to, co już podpisane i wpisane, po równo na puste miesiące
     const { ms, s, byly, rok } = celSuma(), puste = ms.filter(o => !Number(mojeForm.v[o])), zost = rok - s - byly;
     if (!rok) { msg('Najpierw wpisz cel na cały rok.'); return; }
     if (!puste.length) { msg('Wszystkie miesiące mają już cel.'); return; }
     if (zost <= 0) { msg('Miesiące już dają cel na ten rok.'); return; }
-    puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); fillMoje(); return;
+    puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); celSzkic(); fillMoje(); return;
   }
   if (a === 'cel') {
     for (const i of $('mojebody').querySelectorAll('[data-okres]')) if (i.validity.badInput) { msg('Cel to liczba, np. 9.'); i.focus(); return; }
     const v = celZmiany(), zle = Object.entries(v).find(([o, n]) => n !== null && !(Number.isInteger(n) && n > 0 && n <= celMax(o)));
     if (zle) { msg(zle[0] === 'dzien' ? 'Cel dzienny: od 0 do 500 domów.' : `Cel na ${zle[0].length > 4 ? 'miesiąc' : 'rok'}: liczba umów od 0 do ${celMax(zle[0])}.`); return; }
-    mojeForm = null;
+    mojeForm = null; celSzkic();
     if (Object.keys(v).length) {
       for (const o in v) if (v[o]) MOJE.cele[o] = v[o]; else delete MOJE.cele[o];
       MQ.push({ op: 'cele', v }); mojeSaveLocal(); msg('Zapisano cele.'); celPokaz(); fillMoje(); mojeWyslij();
@@ -4710,7 +4759,7 @@ const wyloguj = async scope => {
   }
   const n = OQ.filter(moj).length;
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
-  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); localStorage.removeItem(szfKl()); localStorage.removeItem(celSzkicKl()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
@@ -4740,7 +4789,7 @@ async function start(fresh) {
   try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
-  szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
+  const nota = szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
   loadGranice();
   if (ME) { mojeLoadLocal(); vizWczytaj(); celPokaz(); mojeWyslij(); vizSwiez(); dokSync(); }   // cele do pokazania na mapie; niewysłane wpisy – wyślij
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
@@ -4754,6 +4803,7 @@ async function start(fresh) {
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
   GOTOWE = true; warstwyStart(); terGran();
+  nota.then(szfPrzywroc);
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
