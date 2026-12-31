@@ -2291,13 +2291,16 @@ async function setStatus(s0, clear) {
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
 // trafiłoby w inny status (np. formularz BZK), a na tym samym kafelku skasowałoby status. Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
+// Ekran potrafi się zaciąć: kto dotyka drugi raz, zanim zobaczył wynik (l.w.ek – chwila pokazania), powtarza to samo, a nie zmienia zdanie.
+const naEkranie = () => { const w = {}; requestAnimationFrame(() => setTimeout(() => { w.ek = performance.now(); }, 0)); return w; };
+const zaWczesnie = (l, t, ts) => Math.min(t - l.t, ts - l.ts) < 700 || (t - l.t < 5000 && ts < (l.w.ek ?? Infinity) + 300);
 let kafTap = null;
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.st'); if (!b) return;
   if (e.isTrusted) {
     // ts – chwila dotknięcia: na wolnym telefonie drugie dotknięcie bywa obsłużone dużo później, niż nastąpiło
-    const l = kafTap, t = Date.now(), ts = e.timeStamp, id = cur && cur.id; kafTap = { t, ts, x: e.clientX, y: e.clientY, k: b.dataset.s, id };
-    if (l && Math.min(t - l.t, ts - l.ts) < 700 && (l.k === b.dataset.s ? l.id === id : Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24)) { kafTap = { ...l, t, ts }; return; }
+    const l = kafTap, t = Date.now(), ts = e.timeStamp, id = cur && cur.id; kafTap = { t, ts, x: e.clientX, y: e.clientY, k: b.dataset.s, id, w: naEkranie() };
+    if (l && zaWczesnie(l, t, ts) && (l.k === b.dataset.s ? l.id === id : Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24)) { kafTap = { ...l, t, ts }; return; }
   }
   setStatus(b.dataset.s);
 });
