@@ -1646,11 +1646,21 @@ function szfWpisz(p) {   // otwierany formularz ma szkic: wracają tylko pola, k
   const f1 = document.querySelector('#formview .fspor'); if (f1) f1.scrollIntoView({ block: 'center' }); else msg('Przywrócono niezapisane dane.', 3000);
 }
 const formBrudny = () => !!cur && $('sheet').classList.contains('form') && formStan() !== openForm.stan;
-async function wyjdzZFormularza() {   // dotknięcie mapy albo innego domu przy wypełnionym formularzu: pytanie jak przy „wstecz”; true = można zamknąć
+async function wyjdzZFormularza() {   // dotknięcie czegoś, co zamknęłoby wypełniony formularz: pytanie jak przy „wstecz”; true = formularza już nie ma
   const id = cur && cur.id; if (!formBrudny()) return true;
-  return await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź') && (!cur || cur.id === id);
+  if (!(await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź')) || (cur && cur.id !== id)) return false;
+  if (cur) closeForm(); return true;
 }
-const stukDom = async p => { if (await wyjdzZFormularza()) { open(p); zDaleka(p); } };
+const stukDom = async p => { if (await wyjdzZFormularza()) { open(teraz(p)); zDaleka(teraz(p)); } };
+// Pasek trasy, liczniki, listy domów, szukanie, „+” i pozycje menu też zamykają kartę: przy wypełnionym formularzu najpierw pytanie, po „Tak, wyjdź” to samo dotknięcie jeszcze raz
+document.addEventListener('click', async e => {
+  const t = e.target, b = t.closest && t.closest('#stats [data-licz], #celmapa, #dzischip, #powchip, #tbar, #szbtn, #listbtn, #addbtn, #celmenu, #panel .act');
+  if (!b || !formBrudny()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const gdzie = t.closest('#tbar .tb1') ? '#tbar .tb1' : b.id ? '#' + b.id : `#stats [data-licz="${b.dataset.licz}"]`;   // liczniki rysują się od nowa także w czasie pytania
+  if (!(await wyjdzZFormularza())) return;
+  const cel = document.querySelector(gdzie); if (cel) cel.click();
+}, true);
 const zajete = () => !!cur || !!tool || !!pickStart || addMode || !!document.querySelector('.sheet.open, #panel.open') || ['konf', 'pyt', 'skan', 'mz'].some(i => !$(i).hidden);
 async function szfPrzywroc() {   // po starcie: ostatni niezapisany formularz, a gdy go nie ma – niezapisane cele
   if (!ME) return;
@@ -1901,6 +1911,12 @@ function enqueue(p, zm, baza, prev) {   // zm – zmienione pola, baza – wersj
     }
   } else OQ.push({ op: 'update', v: 2, id: p.id, uid: ME ? ME.id : undefined, row: { ...zm, zmieniono: z }, baza, moje: [z], prev, label: title(p), t: Date.now() });
   oqSave(); clearTimeout(enqueue.h); enqueue.h = setTimeout(renderStats, OQ_SWIEZY + 300);
+}
+// Po starcie pamięć własnych zapisów jest pusta, a w telefonie mogą czekać niewysłane zmiany. Bez tego przywrócony formularz nie wiedział, że nowsza notatka
+// na tym domu to nasz własny zapis, i zastępował ją bez pokazania (WERDYKT_3 pkt 1, 31.12.2026).
+function poZKolejki() {
+  for (const it of OQ) if (moj(it) && !it.konflikt && it.v && it.baza !== undefined)
+    for (const m of [it.baza, ...(it.moje || [])]) if (!tenCzas(m, it.row.zmieniono)) PO.set(poKl(it.id, m), it.row.zmieniono);
 }
 function applyQueue() {   // po wczytaniu z bazy pokaż zmiany, które jeszcze czekają w telefonie
   for (const it of OQ) {
@@ -3325,7 +3341,7 @@ async function mojeFetch() {
     if (!c.error) MOJE.cele = Object.fromEntries((c.data || []).filter(x => x.umowy).map(x => [x.okres, x.umowy]));
     MOJE.ok = true;
     if (!hi.error) { MOJE.hist = {}; for (const r of hi.data || []) if (!MOJE.hist[r.pin_id]) MOJE.hist[r.pin_id] = r.czas; }
-    mojeSaveLocal(); celPokaz(); return 'ok';
+    mojeSaveLocal(); celPokaz(); celNowsze(); return 'ok';
   } catch (e) {
     return 'siec';
   }
@@ -3525,7 +3541,7 @@ function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc 
 $('mojebody').addEventListener('click', e => { const d = e.target.closest('[data-viz]'); if (d) { vizDz = d.dataset.viz; const s = $('mojebody').scrollTop; fillMoje(); $('mojebody').scrollTop = s; } });
 function celForm(rok) {   // otwarcie formularza; v = wpisane wartości (tekst), rok = pokazany rok
   const v = {}, s = celSzkicCzytaj(); for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
-  mojeForm = { rok: s ? s.rok : rok, v: { ...v, ...(s && s.v) } };
+  mojeForm = { rok: s ? s.rok : rok, v: { ...v, ...(s && s.v) }, z: { ...MOJE.cele, ...(s && s.z) } };   // z = cele, na które patrzył użytkownik
 }
 // Szkic celów (31.12.2026): jak szkic formularza – w tym telefonie, dla tego konta, tylko zmienione okresy; bez „Zapisz cele” nic nie jest zapisane
 const celSzkicKl = () => 'pv_szkic_cel_' + (ME && ME.id);
@@ -3534,8 +3550,18 @@ function celSzkicCzytaj() {
     s.v = Object.fromEntries(Object.entries(s.v).filter(([o]) => !/^\d{4}-\d\d$/.test(o) || o >= t)); return Object.keys(s.v).length && s.rok >= d.getFullYear() ? s : null; } catch (e) { return null; }
 }
 function celSzkic() {   // po każdej zmianie formularza; bez formularza (zapis, wyjście) – kasuje
-  try { const z = celZmiany(), v = Object.fromEntries(Object.keys(z).map(o => [o, mojeForm.v[o]]));
-    if (Object.keys(v).length) localStorage.setItem(celSzkicKl(), JSON.stringify({ rok: mojeForm.rok, v })); else localStorage.removeItem(celSzkicKl()); } catch (e) {}
+  try { const z = celZmiany(), wez = m => Object.fromEntries(Object.keys(z).map(o => [o, m[o] || 0])), v = Object.fromEntries(Object.keys(z).map(o => [o, mojeForm.v[o]]));
+    if (Object.keys(v).length) localStorage.setItem(celSzkicKl(), JSON.stringify({ rok: mojeForm.rok, v, z: wez(mojeForm.z) })); else localStorage.removeItem(celSzkicKl()); } catch (e) {}
+}
+function celNowsze() {   // cel zmieniony w międzyczasie na drugim urządzeniu: nietknięte pole bierze nową liczbę, przy zmienionym widać ją pod polem
+  if (!mojeForm) return; const f = mojeForm;
+  for (const o of new Set([...Object.keys(f.z), ...Object.keys(MOJE.cele)])) {
+    const n = celNa(o), e = document.getElementById('cel_' + o), b = Number(f.z[o]) || 0, w = Number(f.v[o]) || 0; if (n === b) continue;
+    if (w === b) { f.v[o] = n ? String(n) : ''; f.z[o] = n; if (e) e.value = f.v[o]; continue; }
+    let d = e && e.parentNode.querySelector('.fspor'); if (e && !d) { d = document.createElement('div'); d.className = 'fspor'; e.parentNode.append(d); }
+    if (d) d.textContent = w === n ? '' : 'Teraz ustawione: ' + (n || 'brak');
+  }
+  const s = document.getElementById('celsuma'); if (s) s.textContent = celSumaTxt();
 }
 function celPrzywroc() {
   const s = celSzkicCzytaj(); if (!s || zajete()) return;
@@ -3559,6 +3585,7 @@ function mFormHtml() {
     `<div class="vs" id="celsuma">${celSumaTxt()}</div><button type="button" class="mlink" data-f="rozloz">Rozłóż rok na puste miesiące</button>` +
     '<h3 class="celh">Cel: odwiedzone domy</h3>' + pole('dzien', 'Ile domów dziennie', 500) +
     `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
+  celNowsze();
 }
 $('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); celSzkic(); $('celsuma').textContent = celSumaTxt(); });
 function celOtworz() { $('panel').classList.remove('open'); mojeMies = null; openMoje(); }
@@ -4376,7 +4403,7 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
   QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
 async function qsWybierz(k) {
   const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
-  if (FORM[k]) { if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
+  if (FORM[k]) { if (!(await wyjdzZFormularza())) return; if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
   if (k === 'nikogo') { nikogo(p, wid); return; }
   if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
   ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis – jak na karcie
@@ -4823,7 +4850,7 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
+  try { await loadMe(); poZKolejki(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
   const nota = szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
