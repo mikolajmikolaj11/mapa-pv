@@ -1592,9 +1592,11 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
     (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
   openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
+  openForm.stan = formStan();
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
   const first = formPola(k).find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
+const formStan = () => JSON.stringify([[...document.querySelectorAll('#formview input, #formview textarea')].map(e => e.value), (document.querySelector('#f_prod_r button.on') || { dataset: {} }).dataset.pr]);   // czy ktoś coś wpisał (dla „wstecz”)
 function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
   const pr = e.target.closest('[data-pr]');
@@ -4624,9 +4626,9 @@ $('wizbtn').onclick = async () => {
     await wizCzas(ensureFull(cur), 3000).catch(() => {});   // administrator: kod pocztowy jest dopiero w pełnym wierszu
     const p = cur; if (!p || p.id !== id) return;   // w tym czasie zamknięto kartę albo otwarto inny dom
     micOdlacz(); notaDyk();
-    window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
+    window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, historia: !WST.on, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
       token: async () => { const { data } = await sb.auth.getSession(); return data && data.session && data.session.access_token; } });
-    wizAdresPilnuj(wizAdres(p));
+    wizAdresPilnuj(wizAdres(p)); wstWpisy(false);
   } catch (e) { msg('Nie udało się otworzyć wizualizacji. Sprawdź internet i spróbuj ponownie.', 4000); }
   finally { b.disabled = false; }
 };
@@ -4636,6 +4638,64 @@ async function wizWyczysc() {
     if (window.WizualizacjaMontazu) return await wizCzas(window.WizualizacjaMontazu.wyczysc(), 1000);
     localStorage.removeItem('wiz_klient'); indexedDB.deleteDatabase('wizualizacja');
   } catch (e) {}
+}
+
+// ---------- „Wstecz” w telefonie (31.12.2026) ----------
+// Zamyka to, co jest na wierzchu: pytanie, skaner, formularz, okno, menu, kartę domu. Dopiero z samej mapy wychodzi z aplikacji, po drugim naciśnięciu.
+// Każda otwarta warstwa ma swój wpis w historii przeglądarki, a pod nimi jest jeden zapasowy. Wpisy dokładamy przy otwieraniu (zaraz po dotknięciu), bo Chrome pomija
+// wpisy dodane bez dotknięcia. Zamknięcie krzyżykiem zostawia wpis na zapas: następne „wstecz” i tak zamyka to, co widać. Zapisywanie bez zmian: okna zamykają ich własne przyciski.
+// iPhone nie ma tego przycisku, a przesunięcie palcem od krawędzi mapy uruchamiałoby cofanie, więc tam nic się nie zmienia.
+const WST = { on: !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), n: (history.state && history.state.pvw) || 0, menu: false, leci: false };
+const wstOkna = () => [...document.querySelectorAll('.sheet.open')].filter(s => s.id !== 'sheet');
+function wstWarstwy() {   // od spodu do wierzchu: co zrobi „wstecz”
+  const l = [], kl = id => () => $(id).click(), rk = document.getElementById('radkarta'), W = window.WizualizacjaMontazu;
+  if ($('login').style.display !== 'none') return l;
+  if (pickStart) l.push(kl('thint'));
+  if (tool) l.push(async () => { const t = tool; t.name = ($('toolname') || {}).value;
+    if (t.mode !== 'trasa' && t.mode !== 'zespol' && ((t.pts || []).length || t.found || t.name) && !(await pytaj('Wyjść bez zapisania?', 'Teren nie jest jeszcze przydzielony.', 'Tak, wyjdź'))) return;
+    if (tool === t) endTool(true); });
+  if (addMode) l.push(() => setAdd(false));
+  if (rk && !rk.hidden) l.push(() => rk.querySelector('.rx').click());
+  if ($('sheet').classList.contains('open')) {
+    l.push(close);
+    if ($('sheet').classList.contains('form')) l.push(async () => {
+      const p = cur; if (formStan() !== openForm.stan && !(await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź'))) return;
+      if (cur && p && cur.id === p.id) closeForm(); });
+  }
+  for (const s of wstOkna()) {
+    const w = s.querySelector('[data-wroc]'), wroc = !!w && (s.id === 'team' || s.id === 'track' || WST.menu);   // otwarte z menu wraca do menu, otwarte z mapy – na mapę
+    if (wroc) l.push(() => {}); if (s.id === 'track') l.push(() => {});   // miejsce na menu (śledzenie: jeszcze na „Zespół”), do którego wróci
+    l.push(() => (wroc ? w : s.querySelector('.x')).click());
+    if (s.id === 'deals' && !$('dealsback').hidden) l.push(kl('dealsback'));
+    if (s.id === 'moje' && mojeForm) l.push(async () => { if (niezapisane(s) && !(await porzuc(s))) return; mojeForm = null; fillMoje(); });
+  }
+  if ($('panel').classList.contains('open')) l.push(kl('panelclose'));
+  if (QS.otw) l.push(qsZamknij);
+  if (!$('konf').hidden) l.push(() => { const b = document.querySelector('#konf [data-kf=pozniej]'); if (!b.disabled) b.click(); });   // „Zdecyduję później”: zmiana czeka w telefonie
+  if (!$('pyt').hidden) l.push(() => document.querySelector('#pyt [data-p=nie]').click());
+  if (!$('skan').hidden) l.push(() => { if (!(SKAN.strony.length || SKAN.img) || confirm('Zamknąć skaner bez zapisu?')) skanZamknij(); });
+  if (!$('mz').hidden) l.push(kl('mzx'));
+  if (W && W.otwarta()) l.push(() => W.zamknij());
+  return l;
+}
+function wstWpisy(gest) {   // gest – zaraz po dotknięciu; bez niego i bez otwartych okien nic nie dokładamy, żeby drugie „wstecz” naprawdę wyszło
+  const men = $('panel').classList.contains('open'); WST.menu = men || (WST.menu && wstOkna().length > 0);
+  if (!WST.on || $('login').style.display !== 'none') return;
+  const ile = wstWarstwy().length; if (!ile && !gest) return;
+  while (WST.n < ile + 1) history.pushState({ pvw: ++WST.n }, '');
+}
+if (WST.on) {
+  const mo = new MutationObserver(() => wstWpisy(false));
+  document.querySelectorAll('.sheet, #panel, #qs, #konf, #pyt, #skan, #mz').forEach(e => mo.observe(e, { attributes: true, attributeFilter: ['class', 'hidden'] }));
+  document.addEventListener('click', () => setTimeout(wstWpisy, 0, true), true);
+  window.addEventListener('popstate', e => {
+    const s = (e.state && e.state.pvw) || 0, cofniecie = s < WST.n; WST.n = s;
+    if (WST.leci) { WST.leci = false; return; } if (!cofniecie) return;
+    const l = wstWarstwy();
+    if (!l.length) { if (s) { WST.leci = true; history.go(-s); } msg('„Wstecz” jeszcze raz, żeby wyjść', 2500); return; }
+    const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();   // jak przy dotknięciu ✕: wyjście z pola zapisuje notatkę
+    l[l.length - 1](); setTimeout(wstWpisy, 0, false);   // okno zostało otwarte (pytanie, „Anuluj”) – wpis wraca
+  });
 }
 
 // ---------- Logowanie i start ----------
