@@ -1150,7 +1150,7 @@ function renderTer() {
       fillColor: col, fillOpacity: mgr ? 0.04 : 0.1 }).addTo(terLayer);
     // etykieta: teren handlowca w środku, teren menedżera przy górnej krawędzi (żeby się nie nakładały)
     const b = pg.getBounds(), at = mgr ? [b.getNorth(), (b.getWest() + b.getEast()) / 2] : b.getCenter();
-    L.tooltip({ permanent: true, direction: mgr ? 'top' : 'center', className: 'tlabel', interactive: false })
+    L.tooltip({ pane: 'tereny', permanent: true, direction: mgr ? 'top' : 'center', className: 'tlabel', interactive: false })   // pod pinezkami: z daleka nazwa terenu zasłaniałaby je wszystkie
       .setLatLng(at).setContent(esc(uname(t.user_id) + (t.nazwa ? ': ' + t.nazwa : ''))).addTo(terLayer);
   }
 }
