@@ -105,6 +105,14 @@ const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (ST
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
 const TILES = ['nikogo', 'nie', 'ponownie', 'spotkanie', 'lead', 'umowa', 'potencjal', 'bzk'];   // od najczęstszych pod drzwiami (ux 23.12)
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
+// Podświetlony kafelek (31.12): po „Nikogo nie ma” właśnie on, choć w bazie to „Odwiedzić ponownie”. Poznajemy po dopisku w notatce: dzisiejszym albo ostatnim.
+let nikPon = null;   // na tej karcie wybrano potem „Odwiedzić ponownie” (id domu)
+function kafOn(p) {
+  if (p.status !== 'ponownie' || nikPon === p.id) return p.status;
+  const d = new Date(), z = n => String(n).padStart(2, '0'), dzis = z(d.getDate()) + '.' + z(d.getMonth() + 1), l = String(p.notatka || '').trim().split(/\r?\n/);
+  return l.some((t, i) => { const m = t.match(/^Nikogo nie było (\d\d\.\d\d) \d\d:\d\d/); return m && (i === l.length - 1 || m[1] === dzis); }) ? 'nikogo' : p.status;
+}
+const kafRys = p => { const k = kafOn(p); document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === k)); };
 // Włączone grupy pamiętane osobno dla konta (23.12) – na jednym telefonie bywa handlowiec i administrator. Konto bez własnych
 // ustawień zaczyna od dawnych, wspólnych. Przed zalogowaniem konto nie jest znane, więc ustawia je loadMe.
 const STAT_ON = Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on]));
@@ -919,7 +927,7 @@ $('stats').addEventListener('click', e => {
   const lb = e.target.closest('[data-licz]');
   if (lb) { const k = lb.dataset.licz; if (DEALS.includes(k)) { WHO = ''; openDeals(k); } else openList(k); }
   if (e.target.closest('#powchip')) { grafPow = true; openGrafik(); }
-  if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
+  if (e.target.closest('#cfchip')) { setAdd(false); $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 // Rysujemy tylko domy z okolicy ekranu (z zapasem na przesuwanie palcem) – reszta listy P jest w telefonie, ale nie obciąża mapy.
 // Z daleka (poniżej MINZ) małe punkty: rysują się szybko i nie zlewają w plamę, a praca z klientami leży na wierzchu.
@@ -941,7 +949,7 @@ function rysuj() {
       bubblingMouseEvents: false });
     m._pvP = p;
     m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; }
-      const q = blisko ? p : najblizszy(map.mouseEventToLayerPoint(e.originalEvent), p); if (pickStart) { tWskaz(q); return; } open(q); zDaleka(q); }); m.addTo(layer);
+      const q = blisko ? p : najblizszy(map.mouseEventToLayerPoint(e.originalEvent), p); if (pickStart) { tWskaz(q); return; } stukDom(q); }); m.addTo(layer);
   }
 }
 function najblizszy(pt, p) {   // z daleka punkty leżą gęsto: wybieramy ten pod palcem, nie ten narysowany na wierzchu
@@ -956,7 +964,7 @@ function render() {
   }
   if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
   const C = viewMode() ? (CNT && !cf ? k => CNT[k] || 0 : k => cnt[k] || 0) : k => k !== 'nowe' || CALY || cf ? cnt[k] || 0 : ZCNT;   // zespół: „Domy” z bazy, dopóki telefon nie ma całego terenu; null = jeszcze nie wiadomo
-  lastCnt = C;
+  lastCnt = k => DEALS.includes(k) && (!viewMode() || cf) ? dealLicz(k) : C(k);   // Leady, Spotkania, Umowy: tyle, ile pokaże lista po dotknięciu (31.12); w menu „Pokaż na mapie” zostaje liczba pinezek
   renderStats();
   const mine = Object.keys(STAT).filter(forMe);
   $('filtsum').textContent = mine.filter(k => STAT[k].on).length + ' z ' + mine.length;
@@ -987,7 +995,7 @@ function niezapisane(s) {
 }
 async function porzuc(s) {   // true = użytkownik świadomie wychodzi bez zapisania
   if (!(await pytaj('Wyjść bez zapisania?', niezapisane(s), 'Tak, wyjdź'))) return false;
-  if (s.id === 'moje') mojeForm = null; else if ($('accform')) $('accform').reset();
+  if (s.id === 'moje') { mojeForm = null; celSzkic(); } else if ($('accform')) $('accform').reset();
   return true;
 }
 const zamknijPytajac = (s, zamknij) => { if (!niezapisane(s)) { zamknij(); return; } porzuc(s).then(t => { if (t) zamknij(); }); };
@@ -999,7 +1007,7 @@ document.addEventListener('click', async e => {
   s.querySelector('.x').click();
   if (b.dataset.wroc === 'zespol') $('teambtn').click(); else $('panel').classList.add('open');
 });
-$('menubtn').onclick = () => $('panel').classList.toggle('open');
+$('menubtn').onclick = () => { setAdd(false); $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -1163,7 +1171,7 @@ $('myterbtn').onclick = () => {
 };
 
 // ---------- Dodawanie pominiętego domu ----------
-let addMode = false;
+let addMode = false;   // wyłącza go też menu, każde okno i karta domu (31.12): dotknięcie mapy po ich zamknięciu nie może dodać domu, którego nikt nie chciał
 function setAdd(on) { addMode = on; $('addbtn').classList.toggle('on', on); $('addhint').style.display = on ? 'block' : 'none'; }
 $('addbtn').onclick = () => { if (tool) return; close(); $('panel').classList.remove('open'); setAdd(!addMode); };
 async function reverseAddr(lat, lon) {
@@ -1194,7 +1202,7 @@ map.on('click', e => {
   if (tool) { close(); return; }
   if (addMode) { addPin(e.latlng.lat, e.latlng.lng); return; }
   if (powKlik(e.latlng)) return;
-  $('panel').classList.remove('open'); close();
+  $('panel').classList.remove('open'); wyjdzZFormularza().then(t => { if (t) close(); });
 });
 
 // ---------- Przydział terenu: granica gminy/powiatu z GUGiK albo rysowanie ----------
@@ -1329,7 +1337,7 @@ $('tool').addEventListener('click', async e => {
 // ---------- Panel „Zespół i tereny” ----------
 function openTeam() {
   if (!ME || (ME.rola !== 'admin' && ME.rola !== 'manager')) return;
-  fillTeam(); $('team').classList.add('open'); close(); $('panel').classList.remove('open'); $('list').classList.remove('open');
+  setAdd(false); fillTeam(); $('team').classList.add('open'); close(); $('panel').classList.remove('open'); $('list').classList.remove('open');
 }
 function closeTeam() { $('team').classList.remove('open'); }
 $('teambtn').onclick = async () => { try { await loadTeam(); } catch (e) { msg('Nie udało się pobrać zespołu: ' + (e.message || e), 5000); } openTeam(); };
@@ -1598,16 +1606,95 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
     (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
   openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
+  openForm.stan = formStan(); openForm.kto = ME && ME.id;
+  // stan domu, od którego szkic liczy zmiany: zapisana notatka i zapisana data umowy, a nie tekst z pola na karcie i podpowiedziane „dziś”
+  openForm.pocz = { ...szfPola(), f_notatka: ({ ...p, ...wid.v }).notatka || '', f_data_umowy: w.data_umowy || '' }; openForm.sporne = {};
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
+  szfWpisz(p);
   const first = formPola(k).find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
 }
-function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
+const formStan = () => JSON.stringify([[...document.querySelectorAll('#formview input, #formview textarea')].map(e => e.value), (document.querySelector('#f_prod_r button.on') || { dataset: {} }).dataset.pr]);   // czy ktoś coś wpisał (dla „wstecz”)
+// Szkic formularza (31.12.2026): wpisane dane klienta są od razu w tym telefonie, osobno dla każdego konta i domu. Gdy aplikacja zniknie w trakcie („wstecz”, telefon
+// ją ubije), formularz otwiera się po starcie z tym, co było wpisane. Do bazy nic nie idzie bez „Zapisz”. Szkic kasują: zapis, wyjście z formularza i wylogowanie.
+const szfKl = () => 'pv_szkic_form_' + (ME && ME.id);
+const szfCzytaj = () => { try { const m = JSON.parse(localStorage.getItem(szfKl()) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } };
+const szfPisz = m => { try { if (Object.keys(m).length) localStorage.setItem(szfKl(), JSON.stringify(m)); else localStorage.removeItem(szfKl()); } catch (e) {} };
+const szfUsun = id => { const m = szfCzytaj(); if (m[id]) { delete m[id]; szfPisz(m); } };
+const szfProd = () => ['f_prod_opis', 'f_prod_moc'].map(i => document.getElementById(i));
+function szfPola() {   // pola formularza, które widzi użytkownik; produkt (rodzaj, opis, moc) to jedna całość
+  const o = {}; for (const e of document.querySelectorAll('#formview input:not([type=hidden]), #formview textarea')) if (!e.id.startsWith('f_prod_')) o[e.id] = e.value;
+  if (document.getElementById('f_prod_r')) o.produkt = JSON.stringify([(document.querySelector('#f_prod_r button.on') || { dataset: {} }).dataset.pr || '', ...szfProd().map(e => e.value)]);
+  return o;
+}
+function szfZapisz() {   // w szkicu są tylko pola zmienione przez użytkownika (v) i to, co było w nich wcześniej (z); zapis tylko na konto, które formularz otworzyło
+  if (!cur || !ME || openForm.kto !== ME.id || !$('sheet').classList.contains('form')) return;
+  const t = szfPola(), zm = Object.keys(t).filter(i => t[i] !== openForm.pocz[i] || i in openForm.sporne);
+  if (formStan() === openForm.stan || !zm.length) { szfUsun(cur.id); return; }
+  const m = szfCzytaj(), wez = o => Object.fromEntries(zm.map(i => [i, o[i] || '']));
+  m[cur.id] = { k: $('formview').dataset.k, t: Date.now(), wid: openForm.wid, label: title(cur), v: wez(t), z: wez({ ...openForm.pocz, ...openForm.sporne }) };
+  szfPisz(m);
+}
+const szfTekst = (i, v) => { if (i !== 'produkt') return i === 'f_termin' && v ? fmtWhen(v) : i === 'f_data_umowy' && v ? fmtDzien(v) : v;
+  try { const [r, o, m] = JSON.parse(v); return r ? [PRF[r][0], r === 'inne' ? o : '', m ? m + ' ' + PRF[r][1] : ''].filter(Boolean).join(' ') : ''; } catch (e) { return ''; } };
+function szfUstaw(i, v) {
+  if (i !== 'produkt') { const e = document.getElementById(i); if (e && e.closest('#formview')) e.value = v; return; }
+  if (!document.getElementById('f_prod_r')) return;
+  try { const [r, ...w] = JSON.parse(v), b = r && document.querySelector(`#f_prod_r [data-pr="${r}"]`); if (b) b.click(); szfProd().forEach((e, n) => { e.value = w[n] || ''; }); } catch (e) {}
+}
+function szfWpisz(p) {   // otwierany formularz ma szkic: wracają tylko pola, które użytkownik zmienił; zapis pójdzie na stanie domu, na którym szkic powstał (gdy zmienił go ktoś inny = okno konfliktu)
+  const s = szfCzytaj()[p.id]; if (!s || !s.v || !s.z || !s.wid) return;
+  const teraz = szfPola(); if (!Object.keys(s.v).some(i => i in teraz)) return;
+  openForm.wid = stanPo(p, s.wid); const spor = [];
+  for (const i in s.v) if (i in teraz) {
+    // to samo pole ma już inną, nowszą treść: wpisane przez użytkownika wraca, a nowsza jest widoczna pod polem
+    const n = i === 'f_data_umowy' ? openForm.pocz[i] : teraz[i]; if (n !== s.z[i] && n !== s.v[i]) { openForm.sporne[i] = s.z[i]; spor.push([i, n]); }
+    szfUstaw(i, s.v[i]);
+  }
+  szfZapisz();
+  for (const [i, n] of spor) {
+    const f = document.querySelector(`#formview [data-f="${i.replace('f_', '')}"]`); if (!f) continue;
+    const d = document.createElement('div'); d.className = 'fspor'; d.innerHTML = `Przywrócono Twój wpis. Teraz przy domu jest: <b></b> <button type="button">Wstaw to</button>`; d.querySelector('b').textContent = szfTekst(i, n) || 'puste';
+    d.querySelector('button').onclick = () => { szfUstaw(i, n); delete openForm.sporne[i]; d.remove(); szfZapisz(); }; f.append(d);
+  }
+  // nowszą treść pokazujemy na środku ekranu i bez dymka na dole, bo dymek by ją zasłonił
+  const f1 = document.querySelector('#formview .fspor'); if (f1) f1.scrollIntoView({ block: 'center' }); else msg('Przywrócono niezapisane dane.', 3000);
+}
+const formBrudny = () => !!cur && $('sheet').classList.contains('form') && formStan() !== openForm.stan;
+async function wyjdzZFormularza() {   // dotknięcie czegoś, co zamknęłoby wypełniony formularz: pytanie jak przy „wstecz”; true = formularza już nie ma
+  const id = cur && cur.id; if (!formBrudny()) return true;
+  if (!(await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź')) || (cur && cur.id !== id)) return false;
+  if (cur) closeForm(); return true;
+}
+const stukDom = async p => { if (await wyjdzZFormularza()) { open(teraz(p)); zDaleka(teraz(p)); } };
+// Pasek trasy, liczniki, listy domów, szukanie, „+” i pozycje menu też zamykają kartę: przy wypełnionym formularzu najpierw pytanie, po „Tak, wyjdź” to samo dotknięcie jeszcze raz
+document.addEventListener('click', async e => {
+  const t = e.target, b = t.closest && t.closest('#stats [data-licz], #celmapa, #dzischip, #powchip, #tbar, #szbtn, #listbtn, #addbtn, #celmenu, #panel .act');
+  if (!b || !formBrudny()) return;
+  e.preventDefault(); e.stopImmediatePropagation();
+  const gdzie = t.closest('#tbar .tb1') ? '#tbar .tb1' : b.id ? '#' + b.id : `#stats [data-licz="${b.dataset.licz}"]`;   // liczniki rysują się od nowa także w czasie pytania
+  if (!(await wyjdzZFormularza())) return;
+  const cel = document.querySelector(gdzie); if (cel) cel.click();
+}, true);
+const zajete = () => !!cur || !!tool || !!pickStart || addMode || !!document.querySelector('.sheet.open, #panel.open') || ['konf', 'pyt', 'skan', 'mz'].some(i => !$(i).hidden);
+async function szfPrzywroc() {   // po starcie: ostatni niezapisany formularz, a gdy go nie ma – niezapisane cele
+  if (!ME) return;
+  const [id, s] = Object.entries(szfCzytaj()).filter(([, x]) => x && x.v && x.wid && STAT[x.k]).sort((a, b) => b[1].t - a[1].t)[0] || [];
+  if (!id) { celPrzywroc(); return; }
+  let p = byId[id];
+  if (!p) try { const g = await sb.from('pins').select('*').eq('id', id).maybeSingle(); if (!g.error) p = byId[id] || g.data; } catch (e) {}
+  if (p) await ensureFull(p);
+  if (!p || zajete()) { msg('Niezapisane dane klienta czekają przy domu: ' + s.label, 6000); return; }   // użytkownik już coś robi: szkic wpisze się, gdy otworzy ten formularz
+  p = byId[id] || p; if (!byId[id]) { P.push(p); byId[id] = p; }
+  open(p); openForm(s.k, s.wid); doDomu(p, Math.max(map.getZoom(), Z_DOM));
+}
+$('formview').addEventListener('input', szfZapisz);
+function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); if (cur && ME && openForm.kto === ME.id && $('sheet').classList.contains('form')) szfUsun(cur.id); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
   const pr = e.target.closest('[data-pr]');
   if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
     document.querySelector('.pmoc').hidden = false; $('f_prod_opis').hidden = r !== 'inne'; $('f_prod_j').textContent = PRF[r][1];
-    $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); return; }
-  const du = e.target.closest('[data-du]'); if (du) { $('f_data_umowy').value = dniTemu(+du.dataset.du); return; }
+    $('f_prod_moc').placeholder = r === 'inne' ? 'Moc (jeśli ma sens)' : 'Moc'; (r === 'inne' ? $('f_prod_opis') : $('f_prod_moc')).focus(); szfZapisz(); return; }
+  const du = e.target.closest('[data-du]'); if (du) { $('f_data_umowy').value = dniTemu(+du.dataset.du); szfZapisz(); return; }
   const a = e.target.closest('[data-a]'); if (!a) return;
   if (a.dataset.a === 'cancel') closeForm();
   if (a.dataset.a === 'clear') { const k = $('formview').dataset.k; closeForm(); setStatus(k, true); }
@@ -1631,6 +1718,7 @@ function renderTiles() {
     return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
 function open(p) { if (WAR) WAR.karta();
+  setAdd(false);
   if (cur && cur !== p) { micOdlacz(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
@@ -1645,7 +1733,7 @@ function open(p) { if (WAR) WAR.karta();
   $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;   // C8: widok z ulicy przed wizytą
-  document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
+  kafRys(p);
   const sg = $('stgrp'), um = p.status === 'umowa';   // przy umowie kafelki statusów są zwinięte
   if (!um) sg.open = true; else if (cur !== open.lastHist || !sg.classList.contains('um')) sg.open = false;
   sg.classList.toggle('um', um);
@@ -1670,7 +1758,7 @@ function open(p) { if (WAR) WAR.karta();
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
 $('wiecej').addEventListener('toggle', () => { if ($('wiecej').open) $('wiecej').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); document.body.classList.remove('karta'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
+function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); document.body.classList.remove('karta'); closeForm(); cur = null; KARTA = null; open.lastHist = null; nikPon = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -1837,6 +1925,12 @@ function enqueue(p, zm, baza, prev) {   // zm – zmienione pola, baza – wersj
     }
   } else OQ.push({ op: 'update', v: 2, id: p.id, uid: ME ? ME.id : undefined, row: { ...zm, zmieniono: z }, baza, moje: [z], prev, label: title(p), t: Date.now() });
   oqSave(); clearTimeout(enqueue.h); enqueue.h = setTimeout(renderStats, OQ_SWIEZY + 300);
+}
+// Po starcie pamięć własnych zapisów jest pusta, a w telefonie mogą czekać niewysłane zmiany. Bez tego przywrócony formularz nie wiedział, że nowsza notatka
+// na tym domu to nasz własny zapis, i zastępował ją bez pokazania (WERDYKT_3 pkt 1, 31.12.2026).
+function poZKolejki() {
+  for (const it of OQ) if (moj(it) && !it.konflikt && it.v && it.baza !== undefined)
+    for (const m of [it.baza, ...(it.moje || [])]) if (!tenCzas(m, it.row.zmieniono)) PO.set(poKl(it.id, m), it.row.zmieniono);
 }
 function applyQueue() {   // po wczytaniu z bazy pokaż zmiany, które jeszcze czekają w telefonie
   for (const it of OQ) {
@@ -2215,6 +2309,7 @@ const widPola = (p, wid, pole) => 'notatka' in pole ? stanKarty(p) : wid;
 async function nikogo(p, wid = stanKarty(p)) {   // wid – stan, na który patrzył użytkownik w chwili dotknięcia
   await dykKoniec(p);
   if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
+  nikPon = null;
   const pole = notaPole(p); wid = widPola(p, wid, pole);
   const v = { ...stanPo(teraz(p), wid).v, ...pole }, n = qsNotatka(v);
   if (!(await save(p, { status: 'ponownie', notatka: n }, wid))) return false;
@@ -2287,6 +2382,8 @@ async function setStatus(s0, clear) {
     if (cur._lite && !(await ensureFull(cur))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
     if (ta()) openForm(s0, wid); return;
   }
+  // świeci „Nikogo nie ma”: dotknięcie „Odwiedzić ponownie” to wybór, nie cofnięcie. Status w bazie już taki jest, więc niczego nie zapisujemy i nie kasujemy
+  if (s0 === 'ponownie' && !clear && wid.v.status === s0 && kafOn(p) === 'nikogo') { nikPon = p.id; kafRys(p); return; }
   await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
@@ -2606,7 +2703,7 @@ function tDraw() {
     L.polyline(ll, { renderer: RR, pane: 'trasy', interactive: false, color: '#172033', weight: 3 }).addTo(tLayer);
   }
   S.forEach((s, i) => L.marker([s.lat, s.lon], { icon: tIcon(i, s), zIndexOffset: i === TRASA.nx ? 3000 : 1500 - i, keyboard: false })
-    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }).addTo(tLayer));
+    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } stukDom(p); }).addTo(tLayer));
   const nx = TRASA.nx >= 0 ? S[TRASA.nx] : null;
   $('tbar').innerHTML = `<span class="tb1">${ic('route')}${tDoneN()}/${S.length}</span>` +
     (nx ? `<span class="tb2">Dalej: <b>${TRASA.nx + 1}. ${esc(title(tp(nx.id) || nx))}</b></span>${ic('next')}` : '<span class="tb2"><b>Trasa ukończona</b></span>');
@@ -2828,7 +2925,7 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
+  setAdd(false); close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
 }
 
 // ---------- Mapa dyrektora (28–29.12.2026, makieta v1 zaakceptowana 23.12): z daleka powiaty w kolorach i liczby, od 31.12 z pinezkami małych grup na wierzchu ----------
@@ -3022,7 +3119,7 @@ async function zebrSprawdz() {
     const jest = new Set(P.map(p => p.id)); for (const id in ZEBR.m) if (!jest.has(id)) delete ZEBR.m[id];
     try { localStorage.setItem(zebrKey(), JSON.stringify(ZEBR.m)); } catch (e) {}
   } catch (e) { ok = false; zebrKiedy = Date.now(); } finally { zebrTrwa = false; }
-  if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; if ($('deals').classList.contains('open')) fillDeals(); }
+  if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; renderStats(); if ($('deals').classList.contains('open')) fillDeals(); }
 }
 // Data klienta na liście (23.12, życzenie użytkownika): umowa – wpisana data umowy, reszta – dzień nadania obecnego statusu z historii.
 // „zmieniono” się do tego nie nadaje: przesuwa je każda poprawka notatki albo danych. Zastępuje datę tylko, gdy historii nie ma (brak sieci).
@@ -3061,6 +3158,7 @@ const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Bo
 // handlowiec: tylko swoi; menedżer i administrator: według pola „Osoba”; BZK/BIK zawsze tylko własne
 const dealLista = k => !ME ? [] : P.filter(p => k === 'bzk' ? p.status === 'bzk' && autor(p) === ME.id
   : (k === 'wszyscy' ? maKlienta(p) : p.status === k) && (szefRola() ? byWho(p) : mojKlient(p)));
+const dealLicz = k => !ME ? 0 : P.filter(p => p.status === k && (szefRola() || mojKlient(p))).length;   // licznik na górze = lista otwierana bez wybranej osoby
 function wynTabs(k) {
   const t = [['moje', 'Moja sprzedaż'], ['dzien', 'Dzień'], ...(szefRola() ? [['zespol', 'Zespół']] : [])];
   document.querySelectorAll('.wyntabs').forEach(b => { b.style.gridTemplateColumns = `repeat(${t.length},1fr)`;
@@ -3136,7 +3234,7 @@ function fillDeals() {
   list.sort(dealTab === 'spotkanie'
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : klNajnowsze);
-  // handlowiec: licznik na mapie obejmuje też klientów kolegów – lista mówi, skąd różnica
+  // handlowiec: na mapie są też pinezki klientów kolegów – lista mówi, dlaczego ich tu nie ma
   const obcy = szefRola() || dealTab === 'bzk' ? [] : P.filter(p => (dealTab === 'wszyscy' ? maKlienta(p) : p.status === dealTab) && !mojKlient(p));
   const nspr = obcy.filter(p => zebrStan(p) === undefined).length, inni = obcy.length - nspr;
   const tylko = szefRola() || dealTab === 'bzk' ? '' : 'Tylko Twoi klienci.' + (inni ? ` Klienci innych osób na tym terenie: ${inni}.` : '') +
@@ -3153,7 +3251,7 @@ function fillDeals() {
       `<div class="d4"><small>${zebral(p) ? 'Zebrał(a): ' + esc(uname(zebral(p))) : ''}${p.przypisany && p.przypisany !== zebral(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
       (p.klient_telefon ? `<a class="go call" href="tel:${esc(digits(p.klient_telefon))}">${ic('phone')}Zadzwoń</a>` : '') +
       `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></li>`;
-  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : obcy.length ? 'Nie masz tu swoich klientów.' + (inni ? ' Domy pokazane w liczniku należą do innych osób.' : '') : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
+  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : obcy.length ? 'Nie masz tu swoich klientów.' + (inni ? ' Domy z tym statusem na mapie należą do innych osób.' : '') : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
 }
 $('klientbtn').onclick = () => openDeals('wszyscy');
 $('dealsback').onclick = () => openDeals('zespol');
@@ -3257,7 +3355,7 @@ async function mojeFetch() {
     if (!c.error) MOJE.cele = Object.fromEntries((c.data || []).filter(x => x.umowy).map(x => [x.okres, x.umowy]));
     MOJE.ok = true;
     if (!hi.error) { MOJE.hist = {}; for (const r of hi.data || []) if (!MOJE.hist[r.pin_id]) MOJE.hist[r.pin_id] = r.czas; }
-    mojeSaveLocal(); celPokaz(); return 'ok';
+    mojeSaveLocal(); celPokaz(); celNowsze(); return 'ok';
   } catch (e) {
     return 'siec';
   }
@@ -3456,8 +3554,32 @@ function vizHtml(y, m) {   // karta w „Wynikach”: dziś, tydzień, miesiąc 
 }
 $('mojebody').addEventListener('click', e => { const d = e.target.closest('[data-viz]'); if (d) { vizDz = d.dataset.viz; const s = $('mojebody').scrollTop; fillMoje(); $('mojebody').scrollTop = s; } });
 function celForm(rok) {   // otwarcie formularza; v = wpisane wartości (tekst), rok = pokazany rok
-  const v = {}; for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
-  mojeForm = { rok, v };
+  const v = {}, s = celSzkicCzytaj(); for (const o in MOJE.cele) v[o] = String(MOJE.cele[o]);
+  mojeForm = { rok: s ? s.rok : rok, v: { ...v, ...(s && s.v) }, z: { ...MOJE.cele, ...(s && s.z) } };   // z = cele, na które patrzył użytkownik
+}
+// Szkic celów (31.12.2026): jak szkic formularza – w tym telefonie, dla tego konta, tylko zmienione okresy; bez „Zapisz cele” nic nie jest zapisane
+const celSzkicKl = () => 'pv_szkic_cel_' + (ME && ME.id);
+function celSzkicCzytaj() {
+  try { const s = JSON.parse(localStorage.getItem(celSzkicKl()) || 'null'), d = new Date(), t = okrM(d.getFullYear(), d.getMonth()); if (!s || !s.v) return null;
+    s.v = Object.fromEntries(Object.entries(s.v).filter(([o]) => !/^\d{4}-\d\d$/.test(o) || o >= t)); return Object.keys(s.v).length && s.rok >= d.getFullYear() ? s : null; } catch (e) { return null; }
+}
+function celSzkic() {   // po każdej zmianie formularza; bez formularza (zapis, wyjście) – kasuje
+  try { const z = celZmiany(), wez = m => Object.fromEntries(Object.keys(z).map(o => [o, m[o] || 0])), v = Object.fromEntries(Object.keys(z).map(o => [o, mojeForm.v[o]]));
+    if (Object.keys(v).length) localStorage.setItem(celSzkicKl(), JSON.stringify({ rok: mojeForm.rok, v, z: wez(mojeForm.z) })); else localStorage.removeItem(celSzkicKl()); } catch (e) {}
+}
+function celNowsze() {   // cel zmieniony w międzyczasie na drugim urządzeniu: nietknięte pole bierze nową liczbę, przy zmienionym widać ją pod polem
+  if (!mojeForm) return; const f = mojeForm;
+  for (const o of new Set([...Object.keys(f.z), ...Object.keys(MOJE.cele)])) {
+    const n = celNa(o), e = document.getElementById('cel_' + o), b = Number(f.z[o]) || 0, w = Number(f.v[o]) || 0; if (n === b) continue;
+    if (w === b) { f.v[o] = n ? String(n) : ''; f.z[o] = n; if (e) e.value = f.v[o]; continue; }
+    let d = e && e.parentNode.querySelector('.fspor'); if (e && !d) { d = document.createElement('div'); d.className = 'fspor'; e.parentNode.append(d); }
+    if (d) d.textContent = w === n ? '' : 'Teraz ustawione: ' + (n || 'brak');
+  }
+  const s = document.getElementById('celsuma'); if (s) s.textContent = celSumaTxt();
+}
+function celPrzywroc() {
+  const s = celSzkicCzytaj(); if (!s || zajete()) return;
+  openMoje(); celForm(s.rok); fillMoje(); msg('Przywrócono niezapisane cele.', 3000);
 }
 const celOkresy = rok => { const d = new Date(), od = rok === d.getFullYear() ? d.getMonth() : 0; return Array.from({ length: 12 - od }, (_, i) => okrM(rok, od + i)); };   // minionych miesięcy nie ustawiamy
 const celZmiany = () => { const w = {}; for (const [o, t] of Object.entries(mojeForm ? mojeForm.v : {})) if ((Number(t) || 0) !== celNa(o)) w[o] = Number(t) || null; return w; };
@@ -3477,8 +3599,9 @@ function mFormHtml() {
     `<div class="vs" id="celsuma">${celSumaTxt()}</div><button type="button" class="mlink" data-f="rozloz">Rozłóż rok na puste miesiące</button>` +
     '<h3 class="celh">Cel: odwiedzone domy</h3>' + pole('dzien', 'Ile domów dziennie', 500) +
     `<div class="r"><button type="button" data-f="anuluj">Anuluj</button><button type="button" class="p" data-f="cel">Zapisz cele</button></div></div>`;
+  celNowsze();
 }
-$('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); $('celsuma').textContent = celSumaTxt(); });
+$('mojebody').addEventListener('input', e => { const o = e.target.dataset.okres; if (!o || !mojeForm) return; mojeForm.v[o] = e.target.value.trim(); celSzkic(); $('celsuma').textContent = celSumaTxt(); });
 function celOtworz() { $('panel').classList.remove('open'); mojeMies = null; openMoje(); }
 $('celmenu').onclick = celOtworz;
 async function mojeWyslij() { const ok = await mojeSync(); if (ok) await mojeFetch(); if ($('moje').classList.contains('open') && !mojeForm) fillMoje(ok ? '' : 'Bez internetu – wpis wyśle się sam, gdy wróci zasięg.'); }
@@ -4294,7 +4417,7 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
   QS.sel = b ? b.dataset.qs : null; document.querySelectorAll('#qs [data-qs]').forEach(z => z.classList.toggle('pod', z === b)); }
 async function qsWybierz(k) {
   const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
-  if (FORM[k]) { if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
+  if (FORM[k]) { if (!(await wyjdzZFormularza())) return; if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
   if (k === 'nikogo') { nikogo(p, wid); return; }
   if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
   ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis – jak na karcie
@@ -4341,6 +4464,7 @@ function micPokaz() {
   const p = MIC.pole, t = p && micTekst(MIC, MIC.fin, MIC.tmp); if (!p || p.value === t) return;
   const a = p.selectionStart, b = p.selectionEnd; p.value = t;
   if (MIC.reczne && document.activeElement === p) p.setSelectionRange(a, b);   // kursor zostaje tam, gdzie użytkownik pisze
+  if (p.id !== 'note') szfZapisz();
 }
 document.addEventListener('input', e => { if (MIC.pole && e.target === MIC.pole) Object.assign(MIC, { baza: MIC.pole.value, gotowe: '', pom: micSlowa(micLacz(MIC.fin, MIC.tmp)).length, reczne: true }); });
 function micWynik(e) {   // w sesji: wszystkie zatwierdzone fragmenty + bieżący roboczy (Android potrafi powtarzać narastająco – zostaje dłuższy)
@@ -4405,19 +4529,19 @@ $('mojebody').addEventListener('click', e => {
   if (pr) { const p = byId[pr.dataset.pin]; if (p) { $('moje').classList.remove('open'); zListy(p, 14); } return; }
   const fb = e.target.closest('[data-f]'); if (!fb) return;
   const a = fb.dataset.f;
-  if (a === 'anuluj') { mojeForm = null; fillMoje(); return; }
+  if (a === 'anuluj') { mojeForm = null; celSzkic(); fillMoje(); return; }
   if (a === 'rozloz') {   // rok minus to, co już podpisane i wpisane, po równo na puste miesiące
     const { ms, s, byly, rok } = celSuma(), puste = ms.filter(o => !Number(mojeForm.v[o])), zost = rok - s - byly;
     if (!rok) { msg('Najpierw wpisz cel na cały rok.'); return; }
     if (!puste.length) { msg('Wszystkie miesiące mają już cel.'); return; }
     if (zost <= 0) { msg('Miesiące już dają cel na ten rok.'); return; }
-    puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); fillMoje(); return;
+    puste.forEach((o, i) => { const x = Math.floor(zost / puste.length) + (i < zost % puste.length ? 1 : 0); mojeForm.v[o] = x ? String(x) : ''; }); celSzkic(); fillMoje(); return;
   }
   if (a === 'cel') {
     for (const i of $('mojebody').querySelectorAll('[data-okres]')) if (i.validity.badInput) { msg('Cel to liczba, np. 9.'); i.focus(); return; }
     const v = celZmiany(), zle = Object.entries(v).find(([o, n]) => n !== null && !(Number.isInteger(n) && n > 0 && n <= celMax(o)));
     if (zle) { msg(zle[0] === 'dzien' ? 'Cel dzienny: od 0 do 500 domów.' : `Cel na ${zle[0].length > 4 ? 'miesiąc' : 'rok'}: liczba umów od 0 do ${celMax(zle[0])}.`); return; }
-    mojeForm = null;
+    mojeForm = null; celSzkic();
     if (Object.keys(v).length) {
       for (const o in v) if (v[o]) MOJE.cele[o] = v[o]; else delete MOJE.cele[o];
       MQ.push({ op: 'cele', v }); mojeSaveLocal(); msg('Zapisano cele.'); celPokaz(); fillMoje(); mojeWyslij();
@@ -4625,9 +4749,9 @@ $('wizbtn').onclick = async () => {
     await wizCzas(ensureFull(cur), 3000).catch(() => {});   // administrator: kod pocztowy jest dopiero w pełnym wierszu
     const p = cur; if (!p || p.id !== id) return;   // w tym czasie zamknięto kartę albo otwarto inny dom
     micOdlacz(); notaDyk();
-    window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
+    window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, historia: !WST.on, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
       token: async () => { const { data } = await sb.auth.getSession(); return data && data.session && data.session.access_token; } });
-    wizAdresPilnuj(wizAdres(p));
+    wizAdresPilnuj(wizAdres(p)); wstWpisy();
   } catch (e) { msg('Nie udało się otworzyć wizualizacji. Sprawdź internet i spróbuj ponownie.', 4000); }
   finally { b.disabled = false; }
 };
@@ -4637,6 +4761,65 @@ async function wizWyczysc() {
     if (window.WizualizacjaMontazu) return await wizCzas(window.WizualizacjaMontazu.wyczysc(), 1000);
     localStorage.removeItem('wiz_klient'); indexedDB.deleteDatabase('wizualizacja');
   } catch (e) {}
+}
+
+// ---------- „Wstecz” w telefonie (31.12.2026) ----------
+// Zamyka to, co jest na wierzchu: pytanie, skaner, formularz, okno, menu, kartę domu. Dopiero z samej mapy wychodzi z aplikacji, po drugim naciśnięciu.
+// Każda otwarta warstwa ma swój wpis w historii przeglądarki, a do tego jest WST.zapas wpisów. Dokładamy je tylko po dotknięciu ekranu: wpis dodany po „wstecz” bez dotknięcia
+// sprawia, że Chrome pomija wszystkie wpisy strony i następne „wstecz” wychodzi z aplikacji (weto kontroli 31.12). Kto naciska samo „wstecz”, zużywa zapas; gdy się skończy,
+// przeglądarka wyjdzie i tego strona nie zatrzyma – wpisane dane są wtedy w szkicu. Zamknięcie krzyżykiem zostawia wpis na zapas: następne „wstecz” i tak zamyka to, co widać. Zapisywanie bez zmian: okna zamykają ich własne przyciski.
+// iPhone nie ma tego przycisku, a przesunięcie palcem od krawędzi mapy uruchamiałoby cofanie, więc tam nic się nie zmienia.
+const WST = { on: !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), n: (history.state && history.state.pvw) || 0, menu: false, leci: false, dotyk: false, zapas: 8 };
+const wstOkna = () => [...document.querySelectorAll('.sheet.open')].filter(s => s.id !== 'sheet');
+function wstWarstwy() {   // od spodu do wierzchu: co zrobi „wstecz”
+  const l = [], kl = id => () => $(id).click(), rk = document.getElementById('radkarta'), W = window.WizualizacjaMontazu;
+  if ($('login').style.display !== 'none') return l;
+  if (pickStart) l.push(kl('thint'));
+  if (tool) l.push(async () => { const t = tool; t.name = ($('toolname') || {}).value;
+    if (t.mode !== 'trasa' && t.mode !== 'zespol' && ((t.pts || []).length || t.found || t.name) && !(await pytaj('Wyjść bez zapisania?', 'Teren nie jest jeszcze przydzielony.', 'Tak, wyjdź'))) return;
+    if (tool === t) endTool(true); });
+  if (addMode) l.push(() => setAdd(false));
+  if (rk && !rk.hidden) l.push(() => rk.querySelector('.rx').click());
+  if ($('sheet').classList.contains('open')) {
+    l.push(close);
+    if ($('sheet').classList.contains('form')) l.push(async () => {
+      const p = cur; if (formStan() !== openForm.stan && !(await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź'))) return;
+      if (cur && p && cur.id === p.id) closeForm(); });
+  }
+  for (const s of wstOkna()) {
+    const w = s.querySelector('[data-wroc]'), wroc = !!w && (s.id === 'team' || s.id === 'track' || WST.menu);   // otwarte z menu wraca do menu, otwarte z mapy – na mapę
+    if (wroc) l.push(() => {}); if (s.id === 'track') l.push(() => {});   // miejsce na menu (śledzenie: jeszcze na „Zespół”), do którego wróci
+    l.push(() => (wroc ? w : s.querySelector('.x')).click());
+    if (s.id === 'deals' && !$('dealsback').hidden) l.push(kl('dealsback'));
+    if (s.id === 'moje' && mojeForm) l.push(async () => { if (niezapisane(s) && !(await porzuc(s))) return; mojeForm = null; fillMoje(); });
+  }
+  if ($('panel').classList.contains('open')) l.push(kl('panelclose'));
+  if (QS.otw) l.push(qsZamknij);
+  if (!$('konf').hidden) l.push(() => { const b = document.querySelector('#konf [data-kf=pozniej]'); if (!b.disabled) b.click(); });   // „Zdecyduję później”: zmiana czeka w telefonie
+  if (!$('pyt').hidden) l.push(() => document.querySelector('#pyt [data-p=nie]').click());
+  if (!$('skan').hidden) l.push(() => { if (!(SKAN.strony.length || SKAN.img) || confirm('Zamknąć skaner bez zapisu?')) skanZamknij(); });
+  if (!$('mz').hidden) l.push(kl('mzx'));
+  if (W && W.otwarta()) l.push(() => W.zamknij());
+  return l;
+}
+function wstWpisy() {
+  const men = $('panel').classList.contains('open'); WST.menu = men || (WST.menu && wstOkna().length > 0);
+  if (!WST.on || !WST.dotyk || $('login').style.display !== 'none') return;   // dotyk – ekran dotknięty od ostatniego „wstecz”
+  const ile = wstWarstwy().length + 1 + WST.zapas;
+  while (WST.n < ile) history.pushState({ pvw: ++WST.n }, '');
+}
+if (WST.on) {
+  const mo = new MutationObserver(wstWpisy);
+  document.querySelectorAll('.sheet, #panel, #qs, #konf, #pyt, #skan, #mz').forEach(e => mo.observe(e, { attributes: true, attributeFilter: ['class', 'hidden'] }));
+  document.addEventListener('click', e => { if (e.isTrusted) WST.dotyk = true; setTimeout(wstWpisy, 0); }, true);   // isTrusted: nie kliknięcia z kodu
+  window.addEventListener('popstate', e => {
+    const s = (e.state && e.state.pvw) || 0, cofniecie = s < WST.n; WST.n = s; WST.dotyk = false;
+    if (WST.leci) { WST.leci = false; return; } if (!cofniecie) return;
+    const l = wstWarstwy();
+    if (!l.length) { if (s) { WST.leci = true; history.go(-s); } msg('„Wstecz” jeszcze raz, żeby wyjść', 2500); return; }
+    const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();   // jak przy dotknięciu ✕: wyjście z pola zapisuje notatkę
+    l[l.length - 1](); setTimeout(wstWpisy, 0);
+  });
 }
 
 // ---------- Logowanie i start ----------
@@ -4652,18 +4835,29 @@ const wyloguj = async scope => {
   const n = OQ.filter(moj).length;
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
   GEN++; LOADED = null;   // zamykana strona nie zapisze już domów w pamięci telefonu (cacheSave)
-  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
+  try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); localStorage.removeItem(szfKl()); localStorage.removeItem(celSzkicKl()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
   if (!b.classList.contains('sure')) { b.classList.add('sure'); t.textContent = 'Na pewno? Wyloguje telefon, komputer i inne urządzenia'; setTimeout(() => { b.classList.remove('sure'); t.textContent = 'Wyloguj ze wszystkich urządzeń'; }, 5000); return; }
   wyloguj('global');
 };
+// Tylko odpowiedź serwera „złe dane” mówi o haśle (31.12): bez internetu nikt hasła nie sprawdził
+function bladLogowania(e) {
+  if (!navigator.onLine) return 'Brak internetu. Sprawdź zasięg i spróbuj ponownie.';
+  if (e.status === 400) return 'Nieprawidłowy e-mail lub hasło.';
+  if (e.status === 429) return 'Za dużo prób logowania. Odczekaj kilka minut i spróbuj ponownie.';
+  if (e.status >= 500) return 'Serwer teraz nie odpowiada. Spróbuj za chwilę.';
+  return e.status ? 'Nie udało się zalogować. Skontaktuj się z administratorem.' : 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.';
+}
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
-  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
+  let error, data; try { ({ error, data } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value })); } catch (x) { error = x; }
   $('loginbtn').disabled = false;
-  if (error) { $('loginerr').textContent = 'Nieprawidłowy e-mail lub hasło.'; return; }
+  if (error) { $('loginerr').textContent = bladLogowania(error); return; }
+  // Po wygaśnięciu sesji zalogował się ktoś inny: aplikacja startuje od nowa, żeby nic z ekranu poprzedniej osoby (formularz, notatka, cele) nie przeszło na to konto.
+  // Szkice poprzedniej osoby zostają pod jej kontem; KARTA = null, żeby zamykana strona nie wysłała jej notatki jako nowy użytkownik.
+  if (started && ME && data && data.user && data.user.id !== ME.id) { GEN++; LOADED = null; cur = null; KARTA = null; mojeForm = null; location.reload(); return; }
   $('login').style.display = 'none';
   if (started) { try { await loadMe(); await loadTeam(); } catch (e) {} await reload(true, { adm: true }); syncQueue(); }   // ponowne logowanie po wygaśnięciu sesji
   else start(true);
@@ -4671,10 +4865,10 @@ $('loginform').addEventListener('submit', async e => {
 let started = false;
 async function start(fresh) {
   if (started) return; started = true;
-  try { await loadMe(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
+  try { await loadMe(); poZKolejki(); tLoad(); cacheShow(); await Promise.all([loadTeam(), wykryjPowrot(), wykryjDateUmowy(), powStart()]); }
   catch (e) { msg('Nie udało się pobrać danych konta: ' + (e.message || e), 6000); }
   await reload(true);
-  szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
+  const nota = szkPrzywroc(); syncQueue().then(konfAuto);   // zmiany zapisane w telefonie przed zamknięciem aplikacji
   loadGranice();
   if (ME) { mojeLoadLocal(); vizWczytaj(); celPokaz(); mojeWyslij(); vizSwiez(); dokSync(); }   // cele do pokazania na mapie; niewysłane wpisy – wyślij
   if (!ME || !ME.rola) msg('Twoje konto nie ma jeszcze przypisanej roli. Skontaktuj się z administratorem.', 6000);
@@ -4687,6 +4881,7 @@ async function start(fresh) {
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
   GOTOWE = true; warstwyStart(); terGran();
+  nota.then(szfPrzywroc);
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
