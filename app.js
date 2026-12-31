@@ -938,7 +938,7 @@ function rysuj() {
       fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
       bubblingMouseEvents: false });
     m._pvP = p;
-    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }); m.addTo(layer);
+    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } stukDom(p); }); m.addTo(layer);
   }
 }
 function render() {
@@ -1188,7 +1188,7 @@ map.on('click', e => {
   if (tool) { close(); return; }
   if (addMode) { addPin(e.latlng.lat, e.latlng.lng); return; }
   if (powKlik(e.latlng)) return;
-  $('panel').classList.remove('open'); close();
+  $('panel').classList.remove('open'); wyjdzZFormularza().then(t => { if (t) close(); });
 });
 
 // ---------- Przydział terenu: granica gminy/powiatu z GUGiK albo rysowanie ----------
@@ -1592,7 +1592,9 @@ function openForm(k, wid) {   // wid – stan, na który patrzył użytkownik, g
     `<div class="fbtn"><button type="button" data-a="cancel">Anuluj</button><button type="submit" class="pri">Zapisz: ${st.label}</button></div>` +
     (w.status === k ? `<div class="foot"><button type="button" class="lnk red" data-a="clear">${ic('close')}Usuń status „${st.label}”</button></div>` : '');
   openForm.wid = wid;   // stan domu, na którym użytkownik wypełnia formularz
-  openForm.stan = formStan();
+  openForm.stan = formStan(); openForm.kto = ME && ME.id;
+  // stan domu, od którego szkic liczy zmiany: zapisana notatka i zapisana data umowy, a nie tekst z pola na karcie i podpowiedziane „dziś”
+  openForm.pocz = { ...szfPola(), f_notatka: ({ ...p, ...wid.v }).notatka || '', f_data_umowy: w.data_umowy || '' }; openForm.sporne = {};
   $('formview').dataset.k = k; $('sheet').classList.add('form'); $('sheet').scrollTop = 0;
   szfWpisz(p);
   const first = formPola(k).find(([f, , req, type]) => req && type !== 'produkt' && !String(w[f] || '').trim()); if (first) setTimeout(() => $('f_' + first[0]).focus(), 250);
@@ -1604,20 +1606,50 @@ const szfKl = () => 'pv_szkic_form_' + (ME && ME.id);
 const szfCzytaj = () => { try { const m = JSON.parse(localStorage.getItem(szfKl()) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } };
 const szfPisz = m => { try { if (Object.keys(m).length) localStorage.setItem(szfKl(), JSON.stringify(m)); else localStorage.removeItem(szfKl()); } catch (e) {} };
 const szfUsun = id => { const m = szfCzytaj(); if (m[id]) { delete m[id]; szfPisz(m); } };
-function szfZapisz() {
-  if (!cur || !ME || !$('sheet').classList.contains('form')) return;
-  if (formStan() === openForm.stan) { szfUsun(cur.id); return; }
-  const m = szfCzytaj(), b = document.querySelector('#f_prod_r button.on');
-  m[cur.id] = { k: $('formview').dataset.k, t: Date.now(), wid: openForm.wid, pr: b ? b.dataset.pr : '', label: title(cur),
-    v: Object.fromEntries([...document.querySelectorAll('#formview input, #formview textarea')].map(e => [e.id, e.value])) };
+const szfProd = () => ['f_prod_opis', 'f_prod_moc'].map(i => document.getElementById(i));
+function szfPola() {   // pola formularza, które widzi użytkownik; produkt (rodzaj, opis, moc) to jedna całość
+  const o = {}; for (const e of document.querySelectorAll('#formview input:not([type=hidden]), #formview textarea')) if (!e.id.startsWith('f_prod_')) o[e.id] = e.value;
+  if (document.getElementById('f_prod_r')) o.produkt = JSON.stringify([(document.querySelector('#f_prod_r button.on') || { dataset: {} }).dataset.pr || '', ...szfProd().map(e => e.value)]);
+  return o;
+}
+function szfZapisz() {   // w szkicu są tylko pola zmienione przez użytkownika (v) i to, co było w nich wcześniej (z); zapis tylko na konto, które formularz otworzyło
+  if (!cur || !ME || openForm.kto !== ME.id || !$('sheet').classList.contains('form')) return;
+  const t = szfPola(), zm = Object.keys(t).filter(i => t[i] !== openForm.pocz[i] || i in openForm.sporne);
+  if (formStan() === openForm.stan || !zm.length) { szfUsun(cur.id); return; }
+  const m = szfCzytaj(), wez = o => Object.fromEntries(zm.map(i => [i, o[i] || '']));
+  m[cur.id] = { k: $('formview').dataset.k, t: Date.now(), wid: openForm.wid, label: title(cur), v: wez(t), z: wez({ ...openForm.pocz, ...openForm.sporne }) };
   szfPisz(m);
 }
-function szfWpisz(p) {   // otwierany formularz ma szkic: wpisujemy go; zapis pójdzie na stanie domu, na którym powstał (gdy ktoś go zmienił = okno konfliktu)
-  const s = szfCzytaj()[p.id]; if (!s || !s.v || !s.wid) return;
-  const b = s.pr && document.querySelector(`#f_prod_r [data-pr="${s.pr}"]`); if (b) b.click();
-  for (const i in s.v) { const e = document.getElementById(i); if (e && e.closest('#formview')) e.value = s.v[i]; }
-  openForm.wid = stanPo(p, s.wid); szfZapisz(); msg('Przywrócono niezapisane dane.', 3000);
+const szfTekst = (i, v) => { if (i !== 'produkt') return i === 'f_termin' && v ? fmtWhen(v) : i === 'f_data_umowy' && v ? fmtDzien(v) : v;
+  try { const [r, o, m] = JSON.parse(v); return r ? [PRF[r][0], r === 'inne' ? o : '', m ? m + ' ' + PRF[r][1] : ''].filter(Boolean).join(' ') : ''; } catch (e) { return ''; } };
+function szfUstaw(i, v) {
+  if (i !== 'produkt') { const e = document.getElementById(i); if (e && e.closest('#formview')) e.value = v; return; }
+  if (!document.getElementById('f_prod_r')) return;
+  try { const [r, ...w] = JSON.parse(v), b = r && document.querySelector(`#f_prod_r [data-pr="${r}"]`); if (b) b.click(); szfProd().forEach((e, n) => { e.value = w[n] || ''; }); } catch (e) {}
 }
+function szfWpisz(p) {   // otwierany formularz ma szkic: wracają tylko pola, które użytkownik zmienił; zapis pójdzie na stanie domu, na którym szkic powstał (gdy zmienił go ktoś inny = okno konfliktu)
+  const s = szfCzytaj()[p.id]; if (!s || !s.v || !s.z || !s.wid) return;
+  const teraz = szfPola(); if (!Object.keys(s.v).some(i => i in teraz)) return;
+  openForm.wid = stanPo(p, s.wid); const spor = [];
+  for (const i in s.v) if (i in teraz) {
+    // to samo pole ma już inną, nowszą treść: wpisane przez użytkownika wraca, a nowsza jest widoczna pod polem
+    const n = i === 'f_data_umowy' ? openForm.pocz[i] : teraz[i]; if (n !== s.z[i] && n !== s.v[i]) { openForm.sporne[i] = s.z[i]; spor.push([i, n]); }
+    szfUstaw(i, s.v[i]);
+  }
+  szfZapisz();
+  for (const [i, n] of spor) {
+    const f = document.querySelector(`#formview [data-f="${i.replace('f_', '')}"]`); if (!f) continue;
+    const d = document.createElement('div'); d.className = 'fspor'; d.innerHTML = `Teraz przy domu: <b></b> <button type="button">Wstaw to</button>`; d.querySelector('b').textContent = szfTekst(i, n) || 'puste';
+    d.querySelector('button').onclick = () => { szfUstaw(i, n); delete openForm.sporne[i]; d.remove(); szfZapisz(); }; f.append(d);
+  }
+  msg(spor.length ? 'Przywrócono niezapisane dane. Jedno z pól zmieniło się w międzyczasie, sprawdź je.' : 'Przywrócono niezapisane dane.', spor.length ? 6000 : 3000);
+}
+const formBrudny = () => !!cur && $('sheet').classList.contains('form') && formStan() !== openForm.stan;
+async function wyjdzZFormularza() {   // dotknięcie mapy albo innego domu przy wypełnionym formularzu: pytanie jak przy „wstecz”; true = można zamknąć
+  const id = cur && cur.id; if (!formBrudny()) return true;
+  return await pytaj('Wyjść bez zapisania?', 'Wpisane dane nie są zapisane.', 'Tak, wyjdź') && (!cur || cur.id === id);
+}
+const stukDom = async p => { if (await wyjdzZFormularza()) { open(p); zDaleka(p); } };
 const zajete = () => !!cur || !!tool || !!pickStart || addMode || !!document.querySelector('.sheet.open, #panel.open') || ['konf', 'pyt', 'skan', 'mz'].some(i => !$(i).hidden);
 async function szfPrzywroc() {   // po starcie: ostatni niezapisany formularz, a gdy go nie ma – niezapisane cele
   if (!ME) return;
@@ -1631,7 +1663,7 @@ async function szfPrzywroc() {   // po starcie: ostatni niezapisany formularz, a
   open(p); openForm(s.k, s.wid); doDomu(p, Math.max(map.getZoom(), Z_DOM));
 }
 $('formview').addEventListener('input', szfZapisz);
-function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); if (cur && $('sheet').classList.contains('form')) szfUsun(cur.id); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
+function closeForm() { if (MIC.pole && MIC.pole.id !== 'note') micStop(); if (cur && ME && openForm.kto === ME.id && $('sheet').classList.contains('form')) szfUsun(cur.id); $('sheet').classList.remove('form'); $('formview').innerHTML = ''; }
 $('formview').addEventListener('click', e => {
   const pr = e.target.closest('[data-pr]');
   if (pr) { document.querySelectorAll('#f_prod_r button').forEach(b => b.classList.toggle('on', b === pr)); const r = pr.dataset.pr;
@@ -2640,7 +2672,7 @@ function tDraw() {
     L.polyline(ll, { renderer: RR, pane: 'trasy', interactive: false, color: '#172033', weight: 3 }).addTo(tLayer);
   }
   S.forEach((s, i) => L.marker([s.lat, s.lon], { icon: tIcon(i, s), zIndexOffset: i === TRASA.nx ? 3000 : 1500 - i, keyboard: false })
-    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }).addTo(tLayer));
+    .on('click', e => { L.DomEvent.stop(e); const p = tp(s.id); if (!p) return; if (pickStart) { tWskaz(p); return; } stukDom(p); }).addTo(tLayer));
   const nx = TRASA.nx >= 0 ? S[TRASA.nx] : null;
   $('tbar').innerHTML = `<span class="tb1">${ic('route')}${tDoneN()}/${S.length}</span>` +
     (nx ? `<span class="tb2">Dalej: <b>${TRASA.nx + 1}. ${esc(title(tp(nx.id) || nx))}</b></span>${ic('next')}` : '<span class="tb2"><b>Trasa ukończona</b></span>');
@@ -4777,9 +4809,12 @@ function bladLogowania(e) {
 }
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
-  let error; try { ({ error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value })); } catch (x) { error = x; }
+  let error, data; try { ({ error, data } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value })); } catch (x) { error = x; }
   $('loginbtn').disabled = false;
   if (error) { $('loginerr').textContent = bladLogowania(error); return; }
+  // Po wygaśnięciu sesji zalogował się ktoś inny: aplikacja startuje od nowa, żeby nic z ekranu poprzedniej osoby (formularz, notatka, cele) nie przeszło na to konto.
+  // Szkice poprzedniej osoby zostają pod jej kontem; KARTA = null, żeby zamykana strona nie wysłała jej notatki jako nowy użytkownik.
+  if (started && ME && data && data.user && data.user.id !== ME.id) { cur = null; KARTA = null; mojeForm = null; location.reload(); return; }
   $('login').style.display = 'none';
   if (started) { try { await loadMe(); await loadTeam(); } catch (e) {} await reload(true, { adm: true }); syncQueue(); }   // ponowne logowanie po wygaśnięciu sesji
   else start(true);
