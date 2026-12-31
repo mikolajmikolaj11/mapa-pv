@@ -1895,7 +1895,8 @@ function ocen(it, w) {
   const zb = w.zmieniono ?? null;
   if (tenCzas(zb, it.row.zmieniono)) return { ok: 1 };   // nasz zapis doszedł, zginęła tylko odpowiedź
   if (!it.v) return ocenStary(it, w);
-  if (!Object.keys(roznice(it.row, w)).length) return { ok: 1 };   // w bazie jest dokładnie to, co chciał zapisać użytkownik
+  // w bazie jest dokładnie to, co chciał zapisać użytkownik; z – została tam nasza wcześniejsza wersja, a wersja tego wpisu nigdy nie powstała
+  if (!Object.keys(roznice(it.row, w)).length) return [it.baza, ...it.moje].some(m => tenCzas(m, zb)) ? { ok: 1, z: zb } : { ok: 1 };
   if (it.moje.some(m => tenCzas(m, zb)) || tenCzas(it.baza, zb)) { it.baza = zb; return null; }
   // wersja nieznana (stare dane w telefonie) albo nowa wersja bez udziału człowieka (dom wgrany od nowa z pliku powiatu):
   // porównujemy wartości – jeśli dom wygląda tak samo jak wtedy, gdy użytkownik go zmieniał, to nie ma o co pytać
@@ -1928,6 +1929,16 @@ async function wyslij(it) {   // { ok } | { konflikt, w } | { error }
     byla = it.baza;
   }
   const g = await pobierz(); return g.error ? { error: bladO(g) } : { konflikt: 1, w: g.data };   // dom zmienia się co chwilę – decyduje użytkownik
+}
+// Zmiana i powrót do wartości, która już jest w bazie: nic nie wysłaliśmy, więc dom w telefonie wraca do wersji z bazy. Inaczej następna zmiana
+// powoływałaby się na wersję, której baza nie zna, i pokazałoby się pytanie, chociaż nikt inny domu nie ruszał.
+function wersjaZBazy(it, z) {
+  const k = poKl(it.id, z), ost = it.row.zmieniono, dalej = PO.get(poKl(it.id, ost)), n = OQ.find(x => x !== it && x.id === it.id && tenCzas(x.baza, ost));
+  for (const m of [it.baza, ...it.moje]) if (m !== undefined && poKl(it.id, m) !== k) PO.set(poKl(it.id, m), z);
+  if (n) { n.baza = z; PO.set(k, dalej ?? n.moje[0]); } else PO.delete(k);
+  const p = byId[it.id], r = RECENT.get(it.id);
+  if (p && tenCzas(p.zmieniono, ost)) p.zmieniono = z;
+  if (r && tenCzas(r.f.zmieniono, ost)) r.f.zmieniono = z;
 }
 const oqUsun = it => { const i = OQ.indexOf(it); if (i >= 0) OQ.splice(i, 1); };
 const wDlaKonf = w => w && Object.fromEntries(['zmieniono', 'zmienil', 'autor_statusu', ...POLA].filter(f => f in w).map(f => [f, w[f] ?? null]));
@@ -1985,7 +1996,7 @@ async function syncQ() {
       const powod = it.op === 'insert' && /row-level/i.test(r.error.message || '') ? 'Możesz dodawać domy tylko na swoim terenie.' : errText(r.error);
       msg('Nie zapisano zmiany przy „' + it.label + '”. ' + powod, 7000);
       await odrzucony(it, powod);
-    } else { oqUsun(it); oqSave(); sent++; if (!odReki || it.inf) zalegle++; else if (cur && cur.id === it.id) loadHist(cur); }
+    } else { if ('z' in r) wersjaZBazy(it, r.z); oqUsun(it); oqSave(); sent++; if (!odReki || it.inf) zalegle++; else if (cur && cur.id === it.id) loadHist(cur); }
   }
   if (zalegle && !OQ.some(moj) && !failed) msg('Wysłano zmiany zapisane bez internetu (' + zalegle + ').');
   if (zalegle) reload(true);
