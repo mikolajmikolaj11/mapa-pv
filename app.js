@@ -702,10 +702,10 @@ async function zespWczytaj(gen, opts) {
   for (const x of dlaMnie) m.set(x.id, x); for (const x of praca) m.set(x.id, x);
   // Domy, które miały status (albo zmianę z telefonu), a w nowych danych ich nie ma: status zdjęto, dom usunięto albo zmiana jeszcze czeka.
   // Pytamy o nie po numerze, żeby żaden nie zniknął ani nie został ze starym statusem.
-  const pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(stale).map(p => p.id)].filter(i => !m.has(i)));
+  const t1 = Date.now(), pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(stale).map(p => p.id)].filter(i => !m.has(i)));
   if (pytaj.size) for (const x of await poId([...pytaj], '*')) m.set(x.id, x);
   if (gen === GEN) { zespTer = z; if (odNowa) zespPelne = t0; }
-  return { kaf, caly, swieze, P: [...m.values()] };
+  return { kaf, caly, swieze, t1, P: [...m.values()] };
 }
 async function zespPotem() {   // po pierwszym ekranie: domy „najlepsze”, licznik całego terenu, u handlowca reszta terenu w tle
   const gen = GEN, t0 = Date.now(), brak = widziPot() ? [...POT].filter(i => !byId[i]) : [];
@@ -787,8 +787,9 @@ async function loadAllGen(gen, opts) {
   const pot = await potJob;
   if (gen !== GEN) return;   // w międzyczasie ruszyło nowsze pobieranie
   if (pot) POT = pot;
-  if (np.kaf) { KAF = np.kaf; CALY = np.caly; SWIEZE = np.swieze; SWDOM = new Set(); np = np.P; }
-  P = np; byId = Object.fromEntries(P.map(p => [p.id, p]));
+  let poz = [];   // zespół: domy zapisane w telefonie już po ułożeniu listy pytań do bazy – nowe dane mogą ich nie mieć
+  if (np.kaf) { poz = [...RECENT].filter(([i, e]) => e.t >= np.t1 && byId[i]).map(([i]) => byId[i]); KAF = np.kaf; CALY = np.caly; SWIEZE = np.swieze; SWDOM = new Set(); np = np.P; }
+  P = np; byId = Object.fromEntries(P.map(p => [p.id, p])); poz.forEach(naListe);
   PKTO = ME && ME.id;
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); } else zespPotem();
@@ -2233,6 +2234,7 @@ async function save(p0, patch, wid) {
   RECENT.set(p.id, { ...r0, t: Date.now(), f: { ...(r0 && Date.now() - r0.t < 10000 ? r0.f : {}), ...zm, zmieniono: p.zmieniono, zmienil: p.zmienil, autor_statusu: p.autor_statusu } });
   const zalegle = OQ.some(x => x !== wLocie && moj(x) && !x.konflikt && (x.inf || !navigator.onLine));
   enqueue(p, zm, baza, prev);
+  if (!viewMode()) naListe(p);   // dom z trasy po ponownym otwarciu aplikacji: jego okolica nie jest jeszcze wczytana, a licznik, „Klienci” i mapa czytają z listy
   if (p0 !== p) Object.assign(p0, zm, { zmieniono: p.zmieniono, zmienil: p.zmienil });
   if ('notatka' in patch) szkUsun(p.id);
   render(); if (cur === p) open(p);
@@ -2265,6 +2267,7 @@ window.addEventListener('pagehide', () => notaDyk());
 // ---------- Zmiana statusu: pytanie przed skasowaniem umowy / leada / spotkania (C1, 21.12.2026) ----------
 // Gdy dom ma status z danymi klienta (lead, spotkanie, umowa), a ktoś jednym dotknięciem chce go zmienić albo skasować –
 // najpierw pytanie „na pewno?”. Dane klienta zostają w bazie także po zmianie statusu (jak dotąd).
+const naListe = p => { if (!byId[p.id]) { P.push(p); byId[p.id] = p; warNowe(); } };
 const teraz = p => byId[p.id] || p;   // wczytanie danych podmienia obiekty domów – bierzemy aktualny
 function pytaj(tytul, opis, tak) {
   return new Promise(res => {
