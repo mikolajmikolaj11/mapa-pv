@@ -1639,10 +1639,11 @@ function szfWpisz(p) {   // otwierany formularz ma szkic: wracają tylko pola, k
   szfZapisz();
   for (const [i, n] of spor) {
     const f = document.querySelector(`#formview [data-f="${i.replace('f_', '')}"]`); if (!f) continue;
-    const d = document.createElement('div'); d.className = 'fspor'; d.innerHTML = `Teraz przy domu: <b></b> <button type="button">Wstaw to</button>`; d.querySelector('b').textContent = szfTekst(i, n) || 'puste';
+    const d = document.createElement('div'); d.className = 'fspor'; d.innerHTML = `Przywrócono Twój wpis. Teraz przy domu jest: <b></b> <button type="button">Wstaw to</button>`; d.querySelector('b').textContent = szfTekst(i, n) || 'puste';
     d.querySelector('button').onclick = () => { szfUstaw(i, n); delete openForm.sporne[i]; d.remove(); szfZapisz(); }; f.append(d);
   }
-  msg(spor.length ? 'Przywrócono niezapisane dane. Jedno z pól zmieniło się w międzyczasie, sprawdź je.' : 'Przywrócono niezapisane dane.', spor.length ? 6000 : 3000);
+  // nowszą treść pokazujemy na środku ekranu i bez dymka na dole, bo dymek by ją zasłonił
+  const f1 = document.querySelector('#formview .fspor'); if (f1) f1.scrollIntoView({ block: 'center' }); else msg('Przywrócono niezapisane dane.', 3000);
 }
 const formBrudny = () => !!cur && $('sheet').classList.contains('form') && formStan() !== openForm.stan;
 async function wyjdzZFormularza() {   // dotknięcie mapy albo innego domu przy wypełnionym formularzu: pytanie jak przy „wstecz”; true = można zamknąć
