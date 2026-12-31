@@ -957,7 +957,11 @@ function render() {
 }
 $('filters').addEventListener('change', e => {
   const k = e.target.dataset.k; if (!k) return; STAT[k].on = e.target.checked;
-  try { localStorage.setItem(filtrKl(), JSON.stringify(Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on])))); } catch (_) {}
+  try {   // „Do odwiedzenia” nie jest już pamiętane; zostaje wpis sprzed tej wersji, żeby po cofnięciu strony mapa nie była pusta
+    const d = JSON.parse(localStorage.getItem(filtrKl()) || localStorage.getItem('pv_filters') || 'null') || {}, f = Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on]));
+    f.nowe = 'nowe_p' in d ? d.nowe !== false && (d.nowe_p !== false || d.nowe_m !== false) : d.nowe !== false;
+    localStorage.setItem(filtrKl(), JSON.stringify(f));
+  } catch (_) {}
   render(); fetchMissing();
 });
 $('panel').addEventListener('click', e => { if (e.target === $('panel') && e.clientX < $('panel').getBoundingClientRect().left) $('panel').classList.remove('open'); });   // dotknięcie przyciemnionej części
