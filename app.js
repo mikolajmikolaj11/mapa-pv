@@ -949,11 +949,11 @@ function rysuj() {
       bubblingMouseEvents: false });
     m._pvP = p;
     m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; }
-      const q = blisko ? p : najblizszy(map.mouseEventToLayerPoint(e.originalEvent), p); if (pickStart) { tWskaz(q); return; } stukDom(q); }); m.addTo(layer);
+      const q = najblizszy(map.mouseEventToLayerPoint(e.originalEvent), p); if (pickStart) { tWskaz(q); return; } stukDom(q); }); m.addTo(layer);
   }
 }
-function najblizszy(pt, p) {   // z daleka punkty leżą gęsto: wybieramy ten pod palcem, nie ten narysowany na wierzchu
-  let o = Infinity; layer.eachLayer(m => { const d = pt.distanceTo(m._point); if (d < o) { o = d; p = m._pvP; } }); return p;
+function najblizszy(pt, p) {   // domy leżą gęsto: wybieramy ten, którego widoczny środek jest najbliżej palca, a nie ten narysowany na wierzchu
+  let o = Infinity; layer.eachLayer(m => { const d = pt.distanceTo(m._head()); if (d <= o) { o = d; p = m._pvP; } }); return p;
 }
 function render() {
   rysuj(); const cnt = {}; for (const k in STAT) cnt[k] = 0;
