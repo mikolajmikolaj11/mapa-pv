@@ -451,10 +451,25 @@ const umDnia = p => (DATAU && p.data_umowy) || ymd(new Date(p.zmieniono));   // 
 const umBezDaty = p => DATAU && p.status === 'umowa' && !p.data_umowy;
 const fmtDzien = d => new Date(d + 'T12:00:00').toLocaleDateString('pl-PL', { day: 'numeric', month: 'long', year: 'numeric' });
 const dniTemu = n => { const d = new Date(); d.setDate(d.getDate() - n); return ymd(d); };
+// Administrator widzi tereny wszystkich (setki powiatów, w pomiarze ok. 5,6 MB): przy starcie bierze same nazwy i prostokąty, a dokładne granice
+// tylko z miejsca na ekranie (terGran). Zespół dostaje swoje granice od razu, bo według nich pyta o domy.
+const TERPOLY = new Map(), terLeci = new Set();   // granice już pobrane i te w drodze, po numerze terenu
+const terRamka = t => t.poly ? L.latLngBounds(rings(t.poly).flat()) : [t.min_lat, t.max_lat, t.min_lon, t.max_lon].every(Number.isFinite) ? L.latLngBounds([t.min_lat, t.min_lon], [t.max_lat, t.max_lon]) : null;
+async function terGran() {
+  if (!GOTOWE || !isAdmin() || !$('terLayer').checked || powTu()) return;   // przy starcie dopiero po ustawieniu mapy
+  const b = map.getBounds().pad(0.3), l = TER.filter(t => !t.poly && !terLeci.has(t.id) && (r => !r || r.intersects(b))(terRamka(t))).map(t => t.id); if (!l.length) return;
+  l.forEach(i => terLeci.add(i)); const cz = []; for (let i = 0; i < l.length; i += 40) cz.push(l.slice(i, i + 40));
+  await Promise.all(Array.from({ length: Math.min(4, cz.length) }, async () => { for (let c; (c = cz.shift());) {
+    try { const { data, error } = await sb.from('tereny').select('id,poly').in('id', c); if (error) throw error; for (const x of data) TERPOLY.set(x.id, x.poly); } catch (e) {}   // bez sieci: ponowi następny ruch mapy
+    c.forEach(i => terLeci.delete(i)); } }));
+  let n = 0; for (const t of TER) if (!t.poly && TERPOLY.has(t.id)) { t.poly = TERPOLY.get(t.id); n++; }
+  if (n) renderTer();
+}
 async function loadTeam() {
-  const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select('id,user_id,nazwa,poly,teryt').order('id')]);
+  const adm = isAdmin();
+  const [u, t] = await Promise.all([sb.from('profiles').select('*'), sb.from('tereny').select(adm ? 'id,user_id,nazwa,teryt,min_lat,max_lat,min_lon,max_lon' : 'id,user_id,nazwa,poly,teryt').order('id')]);
   if (u.error) throw u.error; if (t.error) throw t.error;
-  USERS = Object.fromEntries(u.data.map(x => [x.id, x])); TER = t.data;
+  USERS = Object.fromEntries(u.data.map(x => [x.id, x])); TER = t.data; if (adm) for (const x of TER) if (TERPOLY.has(x.id)) x.poly = TERPOLY.get(x.id);
   renderTer(); if ($('team').classList.contains('open')) fillTeam();
 }
 // Zespół wczytuje cały swój teren. Administrator (wiele powiatów) wczytuje tylko widoczny obszar mapy
@@ -1097,8 +1112,9 @@ try { $('terLayer').checked = localStorage.getItem('pv_ter') !== '0'; } catch (e
 $('terLayer').onchange = e => { try { localStorage.setItem('pv_ter', e.target.checked ? '1' : '0'); } catch (_) {} renderTer(); cmapSum(); };
 cmapSum();
 function renderTer() {
-  powUpd(); terLayer.clearLayers(); if (!$('terLayer').checked) return;
+  powUpd(); terLayer.clearLayers(); if (!$('terLayer').checked) return; terGran();
   for (const t of TER) {
+    if (!t.poly) continue;
     const mgr = USERS[t.user_id] && USERS[t.user_id].rola === 'manager', col = tcolor(t);
     const pg = L.polygon(rings(t.poly), { renderer: TR, pane: 'tereny', interactive: false, color: col, weight: mgr ? 4 : 3, dashArray: mgr ? '10 7' : null,
       fillColor: col, fillOpacity: mgr ? 0.04 : 0.1 }).addTo(terLayer);
@@ -1109,7 +1125,7 @@ function renderTer() {
   }
 }
 function fitTer(list) {
-  const pts = list.flatMap(t => rings(t.poly).flat()); if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [30, 30], paddingTopLeft: gorny(30) });
+  const r = list.map(terRamka).filter(Boolean); if (r.length) map.fitBounds(r.reduce((a, b) => a.extend(b), L.latLngBounds(r[0].getSouthWest(), r[0].getNorthEast())), { padding: [30, 30], paddingTopLeft: gorny(30) });
 }
 $('myterbtn').onclick = () => {
   $('panel').classList.remove('open'); const mine = TER.filter(t => ME && t.user_id === ME.id);
@@ -2937,7 +2953,7 @@ async function powStart() {
   if (!ok || cur || map.getZoom() !== z0 || map.distance(map.getCenter(), c0) > 1) return;
   map.fitBounds([[49.0, 14.1], [54.9, 24.2]], { paddingTopLeft: gorny(8), animate: false });
 }
-map.on('moveend', () => { if (started) powUpd(); });
+map.on('moveend', () => { if (started) { powUpd(); terGran(); } });
 
 // ---------- Sprzedaż: Wyniki zespołu, Leady zebrane, Spotkania umówione, Umowy ----------
 // Od 23.12 (ux): jedna lista „Klienci” (wszyscy, leady, spotkania, umowy, BZK) i jedno okno „Wyniki” (Moja sprzedaż, Dzień, Zespół).
@@ -4589,7 +4605,7 @@ async function wizWyczysc() {
 }
 
 // ---------- Logowanie i start ----------
-$('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); try { await loadTeam(); } catch (e) {} reload(false, { adm: true, pelne: true }); };
+$('reloadbtn').onclick = async () => { $('panel').classList.remove('open'); TERPOLY.clear(); try { await loadTeam(); } catch (e) {} reload(false, { adm: true, pelne: true }); };
 // Wyloguj – tylko to urządzenie (13.12: domyślne signOut() wylogowywało wszystkie urządzenia i narzędzia na tym koncie)
 // P8 (21.12): zmiana zrobiona tuż przed wylogowaniem – najpierw wysyłamy kolejkę (do 8 s). Czego się nie da wysłać, zostaje
 // w telefonie przypisane do tego konta i wyśle się po ponownym zalogowaniu na nie (nigdy bez konta ani z cudzego).
@@ -4635,7 +4651,7 @@ async function start(fresh) {
     if (viewMode() && !samPot() && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
-  GOTOWE = true; warstwyStart();
+  GOTOWE = true; warstwyStart(); terGran();
 }
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !started) return;
