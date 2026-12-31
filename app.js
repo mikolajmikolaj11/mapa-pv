@@ -908,7 +908,7 @@ function renderStats() {
   const spor = OQ.filter(x => x.konflikt && moj(x)).length;
   if (spor) h += `<button class="chip wait pilne" id="kchip">${ic('refresh')}Do wyjaśnienia <b>${spor}</b></button>`;
   if (viewMode() && CNT_STALE) h += '<span class="chip cntstale" title="Nie udało się pobrać liczników z bazy – pokazane są ostatnie zapamiętane">Liczniki mogą być nieaktualne</span>';
-  if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<span><b>${esc(cechyOpis())}</b>${bezOpis()}</span>`}</button>`;
+  if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<span><b>${esc(cechyOpis())}</b>${cechyUwaga() ? `<small class="cf-ut">${esc(cechyUwaga())}</small>` : ''}${bezOpis()}</span>`}</button>`;
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
   if (STAT.nowe.on && map.getZoom() < ZDOMY) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy do odwiedzenia</button>`;
@@ -1022,10 +1022,12 @@ $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_f
 // i „Wielkość miejscowości” (GUS NSP 2021) – te same dane pv_cechy (kolumny w, m).
 // Domy bez danych przy działającym filtrze są ukryte (licznik „bez danych”), chyba że włączono „Pokazuj bez danych”.
 // Błąd pobrania (np. brak internetu) NIGDY nie ukrywa domów – filtr wtedy nie działa i mówi to wskaźnik na górze.
-// o – napisy przełączników, ko – krótko (wskaźnik na górze, trasa), kz – przedrostek, gdy wybrano kilka klas, h – podpowiedź.
+// o – napisy przełączników, ko – krótko (wskaźnik na górze, trasa), kz – przedrostek, gdy wybrano kilka klas, h – podpowiedź,
+// ut – stała uwaga przy włączonej klasie (wskaźnik na górze i trasa): gdzie ta klasa jest w ogóle oznaczana.
 const CECHY = [
   { k: 'rok', i: 0, t: 'Zasady rozliczania (prawdopodobnie)', o: ['stare', 'nowe'], ko: ['prawdop. stare zasady', 'prawdop. nowe zasady'],
-    h: 'Ocena ze zdjęć, nie z umowy. Stare: panele widać już wiosną 2022. Nowe: wtedy ich nie było. Są wyjątki, więc zapytaj klienta o umowę. Dane tylko: świętokrzyskie i 25 powiatów mazowieckiego.' },
+    h: 'Ocena ze zdjęć, nie z umowy. Stare: panele widać już wiosną 2022. Nowe: wtedy ich nie było, to tylko wskazówka. Są wyjątki, więc zapytaj klienta o umowę. Stare oznaczamy w świętokrzyskim oraz w części mazowieckiego, małopolskiego i podkarpackiego. Nowe tylko w świętokrzyskim i części mazowieckiego. Dom bez danych może mieć stare albo nowe zasady.',
+    ut: [null, '„nowe” tylko: świętokrzyskie i część mazowieckiego'] },   // „nowych” w 12 i 18 nie oznaczamy (POMIAR3, 31.12.2026): pusta mapa nie może wyglądać jak „nie ma tu nowych”
   { k: 'panele', i: 1, t: 'Wielkość instalacji (prawdopodobnie)', o: ['mała (do 16 paneli)'], ko: ['prawdop. mała inst.'],   // jedna klasa: „dużej” nie pokazujemy (kontroler 23.12)
     h: 'Ocena ze zdjęć. Gdy panele da się policzyć, trafia ok. 80 na 100. „Bez danych” nie znaczy, że instalacja jest duża. Brak danych dla: śląskiego, dolnośląskiego, pomorskiego, zachodniopomorskiego i małopolskiego.' },
   { k: 'dom', i: 2, t: 'Dom (obrys budynku)', o: ['mały (≤120 m²)', 'duży (>120 m²)'], ko: ['mały dom', 'duży dom'] },
@@ -1095,6 +1097,7 @@ const cechyOpis = () => cechyAkt().map(f => {
   const sel = f.o.map((_, j) => j).filter(j => CF[f.k][j]);
   return sel.length === 1 && !f.kz ? f.ko[sel[0]] : (f.kz ? f.kz + ' ' : '') + sel.map(j => f.ko[j]).join(', ');
 }).join(' · ');
+const cechyUwaga = () => cechyAkt().flatMap(f => (f.ut || []).filter((t, j) => t && CF[f.k][j])).join('; ');
 // Linijka w karcie domu: okolica, jeśli jej klasy są już w telefonie (pobrane przy działającym filtrze cech).
 // Nazwa miejscowości – z adresu pinezki (pins.miejscowosc), nie nazwa statystyczna GUS (uwaga kontrolera 15.12).
 function okolicaKarta(p) {
@@ -2765,7 +2768,7 @@ function fillTrasa() {
       `<input id="tn" type="number" inputmode="numeric" min="2" max="60" value="${s.n}" aria-label="Liczba domów"><button data-ta="plus" aria-label="Więcej">+</button></div>` +
       `<div class="h">Które domy brać do trasy</div><div class="card tcats">` +
       Object.keys(STAT).filter(forMe).map(k => `<label class="tog"><input type="checkbox" class="sw" data-tk="${k}" ${s.cats.includes(k) ? 'checked' : ''}><span class="dot" style="background:${STAT[k].color}"></span>${STAT[k].label}</label>`).join('') + '</div>' +
-      (cechyAkt().length ? `<div class="hint">Działa filtr cech: <b>${esc(cechyOpis())}</b>${CF.bez ? '' : ' (domy bez danych pomijane)'}.</div>` : '') +
+      (cechyAkt().length ? `<div class="hint">Działa filtr cech: <b>${esc(cechyOpis())}</b>${CF.bez ? '' : ' (domy bez danych pomijane)'}.${cechyUwaga() ? ` Uwaga: ${esc(cechyUwaga())}.` : ''}</div>` : '') +
       (TRASA ? '<div class="hint warn">Nowa trasa zastąpi obecną.</div>' : '') +
       `<div class="fbtn">${TRASA ? '<button data-ta="back">Wróć do trasy</button>' : ''}<button class="pri" data-ta="make" ${st ? '' : 'disabled'}>Ułóż trasę</button></div>` +
       '<div class="hint">Kolejność liczona w linii prostej (bez dróg). Prowadzenie po drogach daje „Nawiguj” i „Otwórz w Mapach Google”.</div>';
