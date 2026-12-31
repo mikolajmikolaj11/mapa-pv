@@ -105,6 +105,14 @@ const forMe = k => STAT[k].who === 'polecane' ? widziPot() : !STAT[k].who || (ST
 // kolejność na karcie domu; 'nikogo' to nie status w bazie, tylko skrót: „Odwiedzić ponownie” + dopisek w notatce (jak w kole)
 const TILES = ['nikogo', 'nie', 'ponownie', 'spotkanie', 'lead', 'umowa', 'potencjal', 'bzk'];   // od najczęstszych pod drzwiami (ux 23.12)
 const NIKOGO = { label: 'Nikogo nie ma', color: '#f59e0b', icon: 'home' };
+// Podświetlony kafelek (31.12): po „Nikogo nie ma” właśnie on, choć w bazie to „Odwiedzić ponownie”. Poznajemy po dopisku w notatce: dzisiejszym albo ostatnim.
+let nikPon = null;   // na tej karcie wybrano potem „Odwiedzić ponownie” (id domu)
+function kafOn(p) {
+  if (p.status !== 'ponownie' || nikPon === p.id) return p.status;
+  const d = new Date(), z = n => String(n).padStart(2, '0'), dzis = z(d.getDate()) + '.' + z(d.getMonth() + 1), l = String(p.notatka || '').trim().split(/\r?\n/);
+  return l.some((t, i) => { const m = t.match(/^Nikogo nie było (\d\d\.\d\d) \d\d:\d\d/); return m && (i === l.length - 1 || m[1] === dzis); }) ? 'nikogo' : p.status;
+}
+const kafRys = p => { const k = kafOn(p); document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === k)); };
 // Włączone grupy pamiętane osobno dla konta (23.12) – na jednym telefonie bywa handlowiec i administrator. Konto bez własnych
 // ustawień zaczyna od dawnych, wspólnych. Przed zalogowaniem konto nie jest znane, więc ustawia je loadMe.
 const STAT_ON = Object.fromEntries(Object.entries(STAT).map(([k, v]) => [k, v.on]));
@@ -916,7 +924,7 @@ $('stats').addEventListener('click', e => {
   const lb = e.target.closest('[data-licz]');
   if (lb) { const k = lb.dataset.licz; if (DEALS.includes(k)) { WHO = ''; openDeals(k); } else openList(k); }
   if (e.target.closest('#powchip')) { grafPow = true; openGrafik(); }
-  if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
+  if (e.target.closest('#cfchip')) { setAdd(false); $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 // Rysujemy tylko domy z okolicy ekranu (z zapasem na przesuwanie palcem) – reszta listy P jest w telefonie, ale nie obciąża mapy.
 function rysuj() {
@@ -942,7 +950,7 @@ function render() {
   }
   if (TRASA) tDraw();   // kolory kropli trasy idą za statusem domu
   const C = viewMode() ? (CNT && !cf ? k => CNT[k] || 0 : k => cnt[k] || 0) : k => k !== 'nowe' || CALY || cf ? cnt[k] || 0 : ZCNT;   // zespół: „Domy” z bazy, dopóki telefon nie ma całego terenu; null = jeszcze nie wiadomo
-  lastCnt = C;
+  lastCnt = k => DEALS.includes(k) && (!viewMode() || cf) ? dealLicz(k) : C(k);   // Leady, Spotkania, Umowy: tyle, ile pokaże lista po dotknięciu (31.12); w menu „Pokaż na mapie” zostaje liczba pinezek
   renderStats();
   const mine = Object.keys(STAT).filter(forMe);
   $('filtsum').textContent = mine.filter(k => STAT[k].on).length + ' z ' + mine.length;
@@ -985,7 +993,7 @@ document.addEventListener('click', async e => {
   s.querySelector('.x').click();
   if (b.dataset.wroc === 'zespol') $('teambtn').click(); else $('panel').classList.add('open');
 });
-$('menubtn').onclick = () => $('panel').classList.toggle('open');
+$('menubtn').onclick = () => { setAdd(false); $('panel').classList.toggle('open'); };
 try { $('filtgrp').open = localStorage.getItem('pv_filtopen') === '1'; } catch (e) {}
 $('filtgrp').addEventListener('toggle', () => { try { localStorage.setItem('pv_filtopen', $('filtgrp').open ? '1' : '0'); } catch (e) {} });
 
@@ -1149,7 +1157,7 @@ $('myterbtn').onclick = () => {
 };
 
 // ---------- Dodawanie pominiętego domu ----------
-let addMode = false;
+let addMode = false;   // wyłącza go też menu, każde okno i karta domu (31.12): dotknięcie mapy po ich zamknięciu nie może dodać domu, którego nikt nie chciał
 function setAdd(on) { addMode = on; $('addbtn').classList.toggle('on', on); $('addhint').style.display = on ? 'block' : 'none'; }
 $('addbtn').onclick = () => { if (tool) return; close(); $('panel').classList.remove('open'); setAdd(!addMode); };
 async function reverseAddr(lat, lon) {
@@ -1315,7 +1323,7 @@ $('tool').addEventListener('click', async e => {
 // ---------- Panel „Zespół i tereny” ----------
 function openTeam() {
   if (!ME || (ME.rola !== 'admin' && ME.rola !== 'manager')) return;
-  fillTeam(); $('team').classList.add('open'); close(); $('panel').classList.remove('open'); $('list').classList.remove('open');
+  setAdd(false); fillTeam(); $('team').classList.add('open'); close(); $('panel').classList.remove('open'); $('list').classList.remove('open');
 }
 function closeTeam() { $('team').classList.remove('open'); }
 $('teambtn').onclick = async () => { try { await loadTeam(); } catch (e) { msg('Nie udało się pobrać zespołu: ' + (e.message || e), 5000); } openTeam(); };
@@ -1617,6 +1625,7 @@ function renderTiles() {
     return `<button class="st${list.length % 2 && i === list.length - 1 ? ' wide' : ''}" data-s="${k}" style="--c:${s.color}">${ic(s.icon)}${s.label}</button>`; }).join('');
 }
 function open(p) { if (WAR) WAR.karta();
+  setAdd(false);
   if (cur && cur !== p) { micOdlacz(); notaDyk(); }
   if (cur !== p) closeForm();
   cur = p;
@@ -1631,7 +1640,7 @@ function open(p) { if (WAR) WAR.karta();
   $('nav').href = navUrl(p); $('navt').textContent = pieszo(p) ? 'Nawiguj pieszo' : 'Nawiguj';
   $('gm').href = `https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lon}`;
   $('sv').href = `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${p.lat},${p.lon}`;   // C8: widok z ulicy przed wizytą
-  document.querySelectorAll('.st').forEach(b => b.classList.toggle('on', b.dataset.s === p.status));
+  kafRys(p);
   const sg = $('stgrp'), um = p.status === 'umowa';   // przy umowie kafelki statusów są zwinięte
   if (!um) sg.open = true; else if (cur !== open.lastHist || !sg.classList.contains('um')) sg.open = false;
   sg.classList.toggle('um', um);
@@ -1656,7 +1665,7 @@ function open(p) { if (WAR) WAR.karta();
 const savedLine = p => (p.status || p.notatka || p.pv) && p.zmieniono ? 'Zmiana: ' + new Date(p.zmieniono).toLocaleString('pl-PL', { dateStyle: 'short', timeStyle: 'short' }) +
   (p.zmienil ? ', ' + uname(p.zmienil) : '') : '';
 $('wiecej').addEventListener('toggle', () => { if ($('wiecej').open) $('wiecej').scrollIntoView({ block: 'nearest', behavior: 'smooth' }); });
-function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); document.body.classList.remove('karta'); closeForm(); cur = null; KARTA = null; open.lastHist = null; }
+function close() { micOdlacz(); notaDyk(); $('sheet').classList.remove('open'); document.body.classList.remove('karta'); closeForm(); cur = null; KARTA = null; open.lastHist = null; nikPon = null; }
 
 // ---------- Przybliżenie do domu (życzenie użytkownika 13.12.2026) ----------
 // Stuknięcie pinezki z daleka (przybliżenie mniejsze niż Z_BLISKO) – mapa płynnie leci do domu (Z_DOM) i otwiera
@@ -2201,6 +2210,7 @@ const widPola = (p, wid, pole) => 'notatka' in pole ? stanKarty(p) : wid;
 async function nikogo(p, wid = stanKarty(p)) {   // wid – stan, na który patrzył użytkownik w chwili dotknięcia
   await dykKoniec(p);
   if (!(await potwierdzZmiane(p, 'nikogo'))) return false;
+  nikPon = null;
   const pole = notaPole(p); wid = widPola(p, wid, pole);
   const v = { ...stanPo(teraz(p), wid).v, ...pole }, n = qsNotatka(v);
   if (!(await save(p, { status: 'ponownie', notatka: n }, wid))) return false;
@@ -2273,6 +2283,8 @@ async function setStatus(s0, clear) {
     if (cur._lite && !(await ensureFull(cur))) msg('Brak internetu – wcześniej zapisane dane klienta mogą się nie pokazać.', 4000);
     if (ta()) openForm(s0, wid); return;
   }
+  // świeci „Nikogo nie ma”: dotknięcie „Odwiedzić ponownie” to wybór, nie cofnięcie. Status w bazie już taki jest, więc niczego nie zapisujemy i nie kasujemy
+  if (s0 === 'ponownie' && !clear && wid.v.status === s0 && kafOn(p) === 'nikogo') { nikPon = p.id; kafRys(p); return; }
   await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
@@ -2814,7 +2826,7 @@ document.addEventListener('change', e => {
 })();
 $('listnajsw').onchange = e => { try { localStorage.setItem('pv_najpierw', e.target.checked ? '1' : '0'); } catch (_) {} fillList(); };
 function closeSheets() {
-  close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
+  setAdd(false); close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
 }
 
 // ---------- Mapa dyrektora (28–29.12.2026, makieta v1 zaakceptowana 23.12): z daleka powiaty w kolorach i liczby zamiast pinezek ----------
@@ -3008,7 +3020,7 @@ async function zebrSprawdz() {
     const jest = new Set(P.map(p => p.id)); for (const id in ZEBR.m) if (!jest.has(id)) delete ZEBR.m[id];
     try { localStorage.setItem(zebrKey(), JSON.stringify(ZEBR.m)); } catch (e) {}
   } catch (e) { ok = false; zebrKiedy = Date.now(); } finally { zebrTrwa = false; }
-  if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; if ($('deals').classList.contains('open')) fillDeals(); }
+  if (ok) { $('cnt_klienci').textContent = dealLista('wszyscy').length || ''; renderStats(); if ($('deals').classList.contains('open')) fillDeals(); }
 }
 // Data klienta na liście (23.12, życzenie użytkownika): umowa – wpisana data umowy, reszta – dzień nadania obecnego statusu z historii.
 // „zmieniono” się do tego nie nadaje: przesuwa je każda poprawka notatki albo danych. Zastępuje datę tylko, gdy historii nie ma (brak sieci).
@@ -3047,6 +3059,7 @@ const pelnyAdres = p => [p.adres ? title(p) : [kodP(p), p.miejscowosc].filter(Bo
 // handlowiec: tylko swoi; menedżer i administrator: według pola „Osoba”; BZK/BIK zawsze tylko własne
 const dealLista = k => !ME ? [] : P.filter(p => k === 'bzk' ? p.status === 'bzk' && autor(p) === ME.id
   : (k === 'wszyscy' ? maKlienta(p) : p.status === k) && (szefRola() ? byWho(p) : mojKlient(p)));
+const dealLicz = k => !ME ? 0 : P.filter(p => p.status === k && (szefRola() || mojKlient(p))).length;   // licznik na górze = lista otwierana bez wybranej osoby
 function wynTabs(k) {
   const t = [['moje', 'Moja sprzedaż'], ['dzien', 'Dzień'], ...(szefRola() ? [['zespol', 'Zespół']] : [])];
   document.querySelectorAll('.wyntabs').forEach(b => { b.style.gridTemplateColumns = `repeat(${t.length},1fr)`;
@@ -3122,7 +3135,7 @@ function fillDeals() {
   list.sort(dealTab === 'spotkanie'
     ? (a, b) => (a.termin ? 0 : 1) - (b.termin ? 0 : 1) || String(a.termin || '').localeCompare(String(b.termin || '')) || String(b.zmieniono).localeCompare(String(a.zmieniono))
     : klNajnowsze);
-  // handlowiec: licznik na mapie obejmuje też klientów kolegów – lista mówi, skąd różnica
+  // handlowiec: na mapie są też pinezki klientów kolegów – lista mówi, dlaczego ich tu nie ma
   const obcy = szefRola() || dealTab === 'bzk' ? [] : P.filter(p => (dealTab === 'wszyscy' ? maKlienta(p) : p.status === dealTab) && !mojKlient(p));
   const nspr = obcy.filter(p => zebrStan(p) === undefined).length, inni = obcy.length - nspr;
   const tylko = szefRola() || dealTab === 'bzk' ? '' : 'Tylko Twoi klienci.' + (inni ? ` Klienci innych osób na tym terenie: ${inni}.` : '') +
@@ -3139,7 +3152,7 @@ function fillDeals() {
       `<div class="d4"><small>${zebral(p) ? 'Zebrał(a): ' + esc(uname(zebral(p))) : ''}${p.przypisany && p.przypisany !== zebral(p) ? '<br>Prowadzi: ' + esc(uname(p.przypisany)) : ''}</small>` +
       (p.klient_telefon ? `<a class="go call" href="tel:${esc(digits(p.klient_telefon))}">${ic('phone')}Zadzwoń</a>` : '') +
       `<a class="go" href="${navUrl(p)}" target="_blank" rel="noopener">${ic('nav')}Jedź</a></div></li>`;
-  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : obcy.length ? 'Nie masz tu swoich klientów.' + (inni ? ' Domy pokazane w liczniku należą do innych osób.' : '') : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
+  }).join('') || `<li class="empty">${q ? 'Nic nie pasuje do wyszukiwania.' : obcy.length ? 'Nie masz tu swoich klientów.' + (inni ? ' Domy z tym statusem na mapie należą do innych osób.' : '') : dealTab === 'wszyscy' ? 'Brak spisanych klientów. Pojawią się tu, gdy zapiszesz lead, spotkanie albo umowę.' : 'Nie ma jeszcze domów ze statusem „' + STAT[dealTab].label + '”. Pojawią się tu same, gdy ktoś nada ten status.'}</li>`;
 }
 $('klientbtn').onclick = () => openDeals('wszyscy');
 $('dealsback').onclick = () => openDeals('zespol');
@@ -4644,11 +4657,19 @@ $('logoutallbtn').onclick = () => {
   if (!b.classList.contains('sure')) { b.classList.add('sure'); t.textContent = 'Na pewno? Wyloguje telefon, komputer i inne urządzenia'; setTimeout(() => { b.classList.remove('sure'); t.textContent = 'Wyloguj ze wszystkich urządzeń'; }, 5000); return; }
   wyloguj('global');
 };
+// Tylko odpowiedź serwera „złe dane” mówi o haśle (31.12): bez internetu nikt hasła nie sprawdził
+function bladLogowania(e) {
+  if (!navigator.onLine) return 'Brak internetu. Sprawdź zasięg i spróbuj ponownie.';
+  if (e.status === 400) return 'Nieprawidłowy e-mail lub hasło.';
+  if (e.status === 429) return 'Za dużo prób logowania. Odczekaj kilka minut i spróbuj ponownie.';
+  if (e.status >= 500) return 'Serwer teraz nie odpowiada. Spróbuj za chwilę.';
+  return e.status ? 'Nie udało się zalogować. Skontaktuj się z administratorem.' : 'Brak połączenia z serwerem. Sprawdź internet i spróbuj ponownie.';
+}
 $('loginform').addEventListener('submit', async e => {
   e.preventDefault(); $('loginerr').textContent = ''; $('loginbtn').disabled = true;
-  const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value });
+  let error; try { ({ error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('pass').value })); } catch (x) { error = x; }
   $('loginbtn').disabled = false;
-  if (error) { $('loginerr').textContent = 'Nieprawidłowy e-mail lub hasło.'; return; }
+  if (error) { $('loginerr').textContent = bladLogowania(error); return; }
   $('login').style.display = 'none';
   if (started) { try { await loadMe(); await loadTeam(); } catch (e) {} await reload(true, { adm: true }); syncQueue(); }   // ponowne logowanie po wygaśnięciu sesji
   else start(true);
