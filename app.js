@@ -4,7 +4,7 @@
 // bywa z pamięci podręcznej (do 10 min). Stary index.html + nowy app.js = błąd i wieczne „Ładowanie…”. Dlatego app.js
 // sprawdza znacznik wersji w index.html; gdy się różni – do 2 przeładowań z pominięciem pamięci podręcznej, potem komunikat.
 // PRZY KAŻDEJ PUBLIKACJI: WERSJA_APP = <meta name="pv-wersja"> = ?v= przy app.js (sprawdza narzedzia/sprawdz_wersje.py).
-const WERSJA_APP = '2026123101';
+const WERSJA_APP = '2026123103';
 {
   const m = document.querySelector('meta[name="pv-wersja"]'), k = 'pv_wersja_odswiez';
   if (!m || m.content !== WERSJA_APP) {
@@ -481,52 +481,47 @@ async function loadTeam() {
   USERS = Object.fromEntries(u.data.map(x => [x.id, x])); TER = t.data; if (adm) for (const x of TER) if (TERPOLY.has(x.id)) x.poly = TERPOLY.get(x.id);
   renderTer(); if ($('team').classList.contains('open')) fillTeam();
 }
-// Zespół wczytuje cały swój teren. Administrator (wiele powiatów) wczytuje tylko widoczny obszar mapy
-// oraz wszystkie leady/spotkania/umowy (do list i grafiku); liczniki liczy mu baza (pv_liczniki).
-// Progi przybliżenia (użytkownik 23 i 25.12): z daleka żadnych pinezek, także przy włączonym filtrze; od MINZ (ok. 20 × 40 km) domy, przy których
-// już coś się dzieje; od ZDOMY (ok. 10 × 21 km) wszystkie włączone grupy. Ten sam próg działa przy pobieraniu i przy rysowaniu.
-const MINZ = 5, ZDOMY = 6, ZPRACA = ['lead', 'spotkanie', 'umowa', 'ponownie'];
-const katZ = z => z >= ZDOMY ? () => true : z >= MINZ ? k => ZPRACA.includes(k) : () => false;
+// Widoczność (użytkownik 31.12.2026): wszystkie włączone grupy widać przy każdym przybliżeniu, także przy całej Polsce. Wyjątek: bardzo duży,
+// zielony zbiór „Do odwiedzenia” – dopiero od ZDOMY (ok. 10 × 21 km). Ten sam próg działa przy pobieraniu i przy rysowaniu.
+// Poniżej MINZ (ok. 20 × 40 km) pinezki są małymi punktami, a administrator widzi pod nimi mapę dyrektora.
+const MINZ = 5, ZDOMY = 6;
+const widacKat = () => map.getZoom() >= ZDOMY ? () => true : k => k !== 'nowe';
 // Dom przekazany temu kontu („idź tam”), jeszcze bez statusu: widać go od razu po starcie, także przy wyłączonym „Do odwiedzenia” (użytkownik 28.12),
-// od tego samego przybliżenia co „Odwiedzić ponownie”. Administratora nie dotyczy.
+// przy każdym przybliżeniu, tak jak „Odwiedzić ponownie”. Administratora nie dotyczy.
 const przekMi = p => !viewMode() && !!ME && !p.status && p.przypisany === ME.id;
 const wlaczony = p => { const s = STAT[cat(p)]; return !!s && (s.on || przekMi(p)); };   // grupa włączona w Filtrach albo dom przekazany mnie
-const samPot = () => viewMode() && GLOBAL && onCats().size === 1 && STAT.potencjal.on;   // jedyny wyjątek od „z daleka zero pinezek”: administrator z samym „Potencjałem” (użytkownik 28.12)
-const widacKat = () => samPot() ? () => true : katZ(map.getZoom());
 let CNT_STALE = false;   // ostatnie pobranie liczników z bazy nie udało się (pokazujemy zapamiętane)
-let VIEWB = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;   // LOADED – kategorie pobrane dla obszaru VIEWB (administrator)
+// Administrator: małe grupy pobieramy zawsze z całej bazy (LOADED – które już są), więc przesuwanie mapy nic nie kosztuje i żadna nie znika.
+// „Do odwiedzenia” (ponad 700 tys.) tylko dla obszaru ekranu z bliska: VIEWB – obszar wczytany, VIEWL – w drodze.
+let dociaga = 0;   // ile pobrań włączonych właśnie grup trwa (LOADED ma je już na liście)
+let VIEWB = null, VIEWL = null, CNT = null, LOADED = null, GEN = 0, LOADING = false;
 const viewMode = () => isAdmin();
-// Mały zbiór (np. tylko „Potencjał”): gdy włączone kategorie liczą w całej bazie najwyżej GLOBAL_MAX pinezek (liczniki
-// pv_liczniki), administrator pobiera je raz dla całej Polski – widać je przy każdym przybliżeniu, a przesuwanie mapy
-// nic nie pobiera (tylko zmiana filtra, „Odśwież dane”, powrót do aplikacji). Przy dużych zbiorach – obszar jak dawniej.
-const GLOBAL_MAX = 5000;
-let GLOBAL = false;        // true – P zawiera włączone kategorie z całej bazy (LOADED), VIEWB nieużywane
 const cntRazem = c => { if (c && ('nowe_p' in c || 'nowe_m' in c)) { c.nowe = (c.nowe_p || 0) + (c.nowe_m || 0); delete c.nowe_p; delete c.nowe_m; } return c; };
-try { CNT = cntRazem(JSON.parse(localStorage.getItem('pv_cnt') || 'null')); } catch (e) {}   // ostatnie liczniki – decyzja bez czekania na bazę
-const catSum = cats => CNT ? [...cats].reduce((s, k) => s + (CNT[k] || 0), 0) : Infinity;
-const wantGlobal = () => viewMode() && catSum(onCats()) <= GLOBAL_MAX;
+try { CNT = cntRazem(JSON.parse(localStorage.getItem('pv_cnt') || 'null')); } catch (e) {}   // ostatnie liczniki – od razu na ekranie
 // Szybki start: ostatni zestaw pinezek pobrany dla całej Polski (te same filtry, to samo konto) zapisany w telefonie,
 // rysowany od razu po zalogowaniu i zastępowany świeżymi danymi z bazy. Tylko lekkie kolumny (LITE).
-const PCACHE = 'pv_pincache';
+// Wiersz to lista wartości w kolejności LITE (połowa miejsca), na końcu prywatny status administratora.
+const PCACHE = 'pv_pincache', pcols = () => LITE.split(',');
 const catKey = cats => [...cats].sort().join(',');
 function cacheSave() {
   try {
-    if (!GLOBAL || !ME) { localStorage.removeItem(PCACHE); return; }
-    const keys = LITE.split(','), rows = P.map(p => { const r = {}; for (const k of keys) r[k] = p[k]; return r; });
-    const adm = {}; for (const p of P) if (ADM[p.id]) adm[p.id] = ADM[p.id];
-    const s = JSON.stringify({ uid: ME.id, cats: catKey(LOADED), t: Date.now(), P: rows, ADM: adm });
+    if (!viewMode() || !LOADED || !ME) { localStorage.removeItem(PCACHE); return; }
+    const keys = pcols(), rows = P.filter(p => cat(p) !== 'nowe').map(p => { const a = ADM[p.id] || {}; return [...keys.map(k => p[k] ?? null), a.status ?? null, a.pv ?? null]; });
+    const s = JSON.stringify({ uid: ME.id, cats: catKey(LOADED), t: Date.now(), k: LITE, R: rows });
     if (s.length > 2e6) localStorage.removeItem(PCACHE); else localStorage.setItem(PCACHE, s);
   } catch (e) { try { localStorage.removeItem(PCACHE); } catch (_) {} }
 }
+document.addEventListener('visibilitychange', () => { if (document.hidden && LOADED && !LOADING && !dociaga) cacheSave(); });   // zmiany z tej sesji też mają być widoczne od razu po następnym otwarciu
 function cacheShow() {   // zwraca true, jeśli coś narysowano z pamięci telefonu
   try {
     if (!viewMode() || P.length) return false;
     const c = JSON.parse(localStorage.getItem(PCACHE) || 'null');
     const cc = new Set(c && typeof c.cats === 'string' ? c.cats.split(',') : []);
-    if (!c || c.uid !== ME.id || ![...onCats()].every(k => cc.has(k)) || !Array.isArray(c.P)) return false;
-    P = c.P.map(asLite); byId = Object.fromEntries(P.map(p => [p.id, p]));
-    if (!ADM_OK) ADM = c.ADM || {};
-    GLOBAL = true; LOADED = cc; VIEWB = null;
+    if (!c || c.uid !== ME.id || c.k !== LITE || !Array.isArray(c.R) || ![...rzadkie()].every(k => cc.has(k))) return false;
+    const keys = pcols(), n = keys.length;
+    P = c.R.map(r => asLite(Object.fromEntries(keys.map((k, i) => [k, r[i]])))); byId = Object.fromEntries(P.map(p => [p.id, p]));
+    if (!ADM_OK) ADM = Object.fromEntries(c.R.filter(r => r[n] || r[n + 1]).map(r => [r[0], { pin_id: r[0], status: r[n], pv: r[n + 1] }]));
+    LOADED = cc; VIEWB = null;
     applyQueue(); render(); return true;
   } catch (e) { return false; }
 }
@@ -545,7 +540,9 @@ function mergePins(lite, full) { const m = new Map(); for (const x of lite) m.se
 const ADMIN_CATS = Object.keys(STAT).filter(k => STAT[k].who !== 'team' && STAT[k].who !== 'polecane');
 const SALES = ['ponownie', 'lead', 'spotkanie', 'umowa', 'nie', 'potencjal', 'bzk'];
 const onCats = () => new Set(ADMIN_CATS.filter(k => STAT[k].on));
-const onCatsZ = () => new Set([...onCats()].filter(katZ(map.getZoom())));   // włączone i widoczne przy obecnym przybliżeniu
+const PELNE = ['lead', 'spotkanie', 'umowa', 'bzk'];   // te grupy pobieramy zawsze, w pełnych wierszach
+const rzadkie = () => new Set([...onCats()].filter(k => k !== 'nowe'));   // włączone małe grupy
+const obszar = () => STAT.nowe.on && map.getZoom() >= ZDOMY ? map.getBounds().pad(0.3) : null;   // skąd potrzeba „Do odwiedzenia”; null = teraz niepotrzebne
 function areaFilter(cats) {
   if (ADMIN_CATS.every(k => cats.has(k))) return null;   // wszystko włączone – bez warunku
   const or = [], st = SALES.filter(k => cats.has(k)), free = 'status.is.null,ukryta_admin.is.false';
@@ -556,7 +553,7 @@ function areaFilter(cats) {
   const adm = [cats.has('potencjal') && 'potencjal', cats.has('usun') && 'ukryj'].filter(Boolean);
   return { or: or.join(','), adm };
 }
-async function fetchArea(b, cats) {   // b = null – cała baza (tryb małego zbioru)
+async function fetchArea(b, cats) {   // b = null – cała baza (małe grupy)
   const box = !b ? q => q : q => q.gte('lat', b.getSouth()).lte('lat', b.getNorth()).gte('lon', b.getWest()).lte('lon', b.getEast());
   const f = areaFilter(cats), jobs = [];
   if (!f) jobs.push(fetchWhere(box, LITE));
@@ -617,7 +614,7 @@ function dolacz(rows, t0) {   // nowe domy dopisujemy, znane odświeżamy w tym 
     if (tenCzas(p.zmieniono ?? null, r.zmieniono ?? null) || zywy(r.id, t0)) continue;
     // odpowiedź wysłana przed zmianą, która już przyszła inną drogą, nie cofa jej
     if (p.zmieniono && (!r.zmieniono || new Date(r.zmieniono) < new Date(p.zmieniono))) continue;
-    Object.assign(p, r); if (p === cur && kartaCzysta()) open(p);
+    Object.assign(p, r); if (!r._lite) delete p._lite; if (p === cur && kartaCzysta()) open(p);
   }
   warNowe();
 }
@@ -771,15 +768,12 @@ async function loadAllGen(gen, opts) {
   const potJob = loadPot();   // lista „najlepszych domów” – tylko konto z włączonym podglądem; błąd nie blokuje mapy
   if (!viewMode()) np = await zespWczytaj(gen, opts);   // zespół: praca z całego terenu, domy do odwiedzenia kafelkami
   else {
-    // bez zapamiętanych liczników (pierwsze uruchomienie) najpierw pytamy bazę – to jedno szybkie zapytanie
-    if (!CNT) await refreshCounts(true, true);
-    let areaJob = Promise.resolve([]), glob = false, vb = null, ld = null;
-    if (wantGlobal()) { glob = true; ld = onCats(); areaJob = fetchArea(null, ld); }
-    else if (map.getZoom() >= MINZ) { vb = map.getBounds().pad(0.3); ld = onCatsZ(); areaJob = ld.size ? fetchArea(vb, ld) : areaJob; }
-    GLOBAL = glob; VIEWB = vb; LOADED = ld;
+    const rz = rzadkie(), vb = obszar(), bezP = new Set([...rz].filter(k => !PELNE.includes(k)));
     const powJob = POWROT ? fetchWhere(q => q.not('powrot', 'is', null), LITE + ',powrot,zmienil,autor_statusu,przypisany').then(r => r.map(asLite)).catch(() => []) : Promise.resolve([]);
-    const [deals, area, pow] = await Promise.all([fetchWhere(q => q.in('status', [...DEALS, 'bzk'])), areaJob, powJob]);   // bzk – lista w „Klienci”
-    np = mergePins(mergePins(area, pow), deals);   // C4: domy z terminem powrotu – zawsze (zwykle kilka–kilkadziesiąt)
+    const [deals, male, nowe, pow] = await Promise.all([fetchWhere(q => q.in('status', PELNE)), bezP.size ? fetchArea(null, bezP) : [], vb ? fetchArea(vb, new Set(['nowe'])) : [], powJob,
+      CNT ? null : refreshCounts(true, true)]);   // bzk – lista w „Klienci”; bez zapamiętanych liczników (pierwsze uruchomienie) pytamy o nie od razu
+    np = mergePins(mergePins([...nowe, ...male], pow), deals);   // C4: domy z terminem powrotu – zawsze (zwykle kilka–kilkadziesiąt)
+    if (gen === GEN) { LOADED = new Set([...rz, ...PELNE]); VIEWB = vb; VIEWL = null; }
   }
   if (admJob) await admJob;
   const pot = await potJob;
@@ -791,24 +785,34 @@ async function loadAllGen(gen, opts) {
   applyQueue(); keepLocal(t0); render(); ensureCechy();
   if (viewMode()) { cacheSave(); refreshCounts(true); } else zespPotem();
 }
-// Po włączeniu filtra dociągamy tylko brakujące kategorie z tego samego obszaru.
+// Po włączeniu filtra dociągamy tylko brakujące małe grupy, a po ruchu mapy „Do odwiedzenia” z nowego obszaru.
 async function fetchMissing(ponow) {
   if (!viewMode()) { zespWidok(); return; }
   if (LOADING) return;   // trwa pełne pobieranie – dociągnie samo na końcu
-  // zmiana trybu (mały zbiór ↔ obszar) – pobieramy od nowa
-  if (wantGlobal() !== GLOBAL) { reload(true); return; }
-  if ((!GLOBAL && !VIEWB) || !LOADED) return;
-  const add = new Set([...(GLOBAL ? onCats() : onCatsZ())].filter(k => !LOADED.has(k))); if (!add.size) { if (GLOBAL) cacheSave(); return; }
-  const gen = GEN, loaded = LOADED; add.forEach(k => loaded.add(k));
+  if (!LOADED) { reload(true); return; }   // pierwsze pobranie się nie udało
+  const add = new Set([...rzadkie()].filter(k => !LOADED.has(k))), jest = v => !!v && v.contains(map.getBounds());
+  const vb = jest(VIEWB) || jest(VIEWL) ? null : obszar(); if (!add.size && !vb) return;
+  const gen = GEN, loaded = LOADED, t0 = Date.now(); add.forEach(k => loaded.add(k)); if (vb) VIEWL = vb; dociaga++;
   try {
-    const rows = await fetchArea(GLOBAL ? null : VIEWB, add); if (gen !== GEN) return;
-    for (const r of rows) if (!byId[r.id]) { P.push(r); byId[r.id] = r; }
-    applyQueue(); render(); ensureCechy(); if (GLOBAL) cacheSave();
+    // w nowym obszarze odświeżamy też włączone małe grupy: ktoś mógł zmienić status domu, który był „Do odwiedzenia”
+    const cats = new Set([...onCats()].filter(k => !PELNE.includes(k)));
+    const [male, nowe, pelne] = await Promise.all([add.size ? fetchArea(null, add) : [], vb ? fetchArea(vb, cats) : [],
+      vb ? fetchWhere(q => q.in('status', PELNE).gte('lat', vb.getSouth()).lte('lat', vb.getNorth()).gte('lon', vb.getWest()).lte('lon', vb.getEast())) : []]);
+    if (gen !== GEN) return;
+    dolacz(male, t0);
+    if (vb && VIEWL === vb) {   // nowszy ruch mapy pobiera już inny obszar
+      const ma = new Set([...nowe, ...pelne].map(r => r.id)), pyt = new Set([...cats, ...PELNE]);
+      // zostaje to, co baza właśnie potwierdziła, i wszystko, o co nie pytaliśmy; „Do odwiedzenia” spoza obszaru zwalnia pamięć
+      P = P.filter(p => ma.has(p.id) || p === cur || p.powrot || zywy(p.id, t0) || (vb.contains([p.lat, p.lon]) ? !pyt.has(cat(p)) : cat(p) !== 'nowe') || !(delete byId[p.id]));
+      dolacz(nowe, t0); dolacz(pelne, t0); VIEWB = vb; VIEWL = null;
+    }
+    applyQueue(); render(); ensureCechy(); if (add.size) cacheSave();
   } catch (e) {
-    add.forEach(k => loaded.delete(k));
+    if (gen !== GEN) return;
+    add.forEach(k => loaded.delete(k)); if (VIEWL === vb) VIEWL = null;
     if (authErr(e) && !ponow) { const s = await ensureSession(true); if (s === 'brak') { sessionLost(); return; } if (s === 'ok') { fetchMissing(true); return; } }
     msg('Nie udało się pobrać danych: ' + (authErr(e) ? 'sesja wygasła lub brak połączenia – spróbuj za chwilę.' : (e.message || e)), 5000);
-  }
+  } finally { dociaga--; }
 }
 // Pełny wiersz pinezki (dane klienta, termin, kto zmienił) – przy otwarciu karty. Gdy ktoś zmienił dom od wczytania mapy, bierzemy
 // cały świeży wiersz; gdy wersja jest ta sama albo dom ma świeże / czekające zmiany z telefonu – tylko brakujące pola.
@@ -820,7 +824,7 @@ async function ensureFull(p) {
     return true;
   } catch (e) { return false; }
 }
-// quiet = true: tylko liczniki (bez rysowania i bez zmiany trybu) – przed pierwszym pobraniem
+// quiet = true: tylko liczniki (bez rysowania) – przed pierwszym pobraniem
 async function refreshCounts(now, quiet) {
   if (!viewMode()) return;
   clearTimeout(refreshCounts.t);
@@ -832,15 +836,15 @@ async function refreshCounts(now, quiet) {
       CNT = cntRazem(Object.fromEntries(data.map(r => [r.kat, Number(r.n)])));
       try { localStorage.setItem('pv_cnt', JSON.stringify(CNT)); } catch (_) {}
       if (quiet) return;
-      if (!LOADING && wantGlobal() !== GLOBAL) reload(true); else render();   // zbiór urósł/zmalał ponad próg
+      render();
     } catch (e) {}
   };
   if (now) return go(); refreshCounts.t = setTimeout(go, 800);
 }
 map.on('moveend', () => {
   if (!started) return; clearTimeout(map._pvT);
-  if (!viewMode()) { map._pvT = setTimeout(() => { rysuj(); renderStats(); zespWidok(); }, 250); return; }
-  map._pvT = setTimeout(() => { if (!GLOBAL && map.getZoom() >= MINZ && !(VIEWB && VIEWB.contains(map.getBounds()))) reload(true); else { render(); fetchMissing(); } }, 450);
+  if (!viewMode()) { map._pvT = setTimeout(() => { if (!narysowane()) rysuj(); renderStats(); zespWidok(); }, 250); return; }
+  map._pvT = setTimeout(() => { if (!narysowane()) render(); fetchMissing(); }, 450);
 });
 // Sesja (incydent 13.12): po uśpieniu telefonu token mógł wygasnąć; gdy nie da się go odświeżyć, biblioteka
 // pyta bazę jako niezalogowany i wraca „permission denied for table pins”. Przed pobraniem odświeżamy token,
@@ -874,7 +878,6 @@ async function reload(quiet, opts) {
 
 // Górny nagłówek (wersja B, wybór użytkownika 26.12): liczby statusów w równych kolumnach, bez przesuwania, pod nimi pasek celu (celPokaz).
 // Komunikaty (Do wysłania, filtr, spotkania…) są pod nagłówkiem i tylko wtedy, gdy są potrzebne. „Potencjał” administratora jest w menu.
-const zPotrzebny = () => STAT.nowe.on ? ZDOMY : MINZ;   // od tego przybliżenia widać włączone grupy
 let lastCnt = () => 0, CELH = '<button type="button" id="celmapa" hidden></button>';
 const tysiace = n => n == null ? '…' : String(n).replace(/\B(?=(\d{3})+$)/g, '\u00a0');
 const skrot = n => n == null ? '…' : n >= 1e6 ? String(Math.floor(n / 1e5) / 10).replace('.', ',') + '\u00a0mln' : n >= 1e4 ? Math.floor(n / 1e3) + '\u00a0tys.' : tysiace(n);   // dokładna liczba jest na liście po dotknięciu
@@ -899,7 +902,7 @@ function renderStats() {
   if (cechyAkt().length) h += `<button class="chip filt${CERR ? ' err' : ''}" id="cfchip">${ic('filter')}${CERR ? 'Filtr cech nie działa' : `<span><b>${esc(cechyOpis())}</b>${bezOpis()}</span>`}</button>`;
   const ds = dzisSpotkania(true).length; if (ds) h += `<button class="chip dzis" id="dzischip">${ic('cal')}Dziś <b>${ds} ${ds === 1 ? 'spotkanie' : ds % 10 >= 2 && ds % 10 <= 4 && (ds % 100 < 12 || ds % 100 > 14) ? 'spotkania' : 'spotkań'}</b></button>`;
   const pd = powrotyDzis(); if (pd) h += `<button class="chip work" id="powchip">${ic('route')}Do powrotu dziś <b>${pd}</b></button>`;   // C4
-  if (!samPot() && map.getZoom() < zPotrzebny()) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy</button>`;
+  if (STAT.nowe.on && map.getZoom() < ZDOMY) h += `<button class="chip work" id="zoomchip">${ic('plus')}Przybliż, by zobaczyć domy do odwiedzenia</button>`;
   h = powPasek() + h;
   $('stats').innerHTML = '<div class="glow"><div class="licz">' + chip('nowe', 'Domy', C('nowe')) +
     ['polecane', 'ponownie', 'lead', 'spotkanie', 'umowa'].filter(forMe).map(k => chip(k, STAT[k].short, C(k))).join('') + '</div>' + CELH + '</div>' + (h ? `<div class="kom">${h}</div>` : '');
@@ -911,7 +914,7 @@ $('stats').addEventListener('click', e => {
   if (e.target.closest('#celmapa')) celOtworz();
   if (e.target.closest('#qchip')) { msg(oqCzeka() + ' zmian czeka na internet. Wyślę je automatycznie.', 3500); syncQueue(); }
   if (e.target.closest('#kchip')) konfPokaz(OQ.find(x => x.konflikt && moj(x)), true);
-  if (e.target.closest('#zoomchip')) map.setZoom(zPotrzebny());
+  if (e.target.closest('#zoomchip')) map.setZoom(ZDOMY);
   if (e.target.closest('#dzischip')) { grafPow = grafPast = false; if (szefRola()) WHO = 'u:' + ME.id; openGrafik(); }
   const lb = e.target.closest('[data-licz]');
   if (lb) { const k = lb.dataset.licz; if (DEALS.includes(k)) { WHO = ''; openDeals(k); } else openList(k); }
@@ -919,19 +922,30 @@ $('stats').addEventListener('click', e => {
   if (e.target.closest('#cfchip')) { $('panel').classList.add('open'); $('cechygrp').open = true; $('cechygrp').scrollIntoView({ block: 'nearest' }); }
 });
 // Rysujemy tylko domy z okolicy ekranu (z zapasem na przesuwanie palcem) – reszta listy P jest w telefonie, ale nie obciąża mapy.
+// Z daleka (poniżej MINZ) małe punkty: rysują się szybko i nie zlewają w plamę, a praca z klientami leży na wierzchu.
+const POD = ['usun', 'nie', 'potencjal', 'polecane'];
+let RYS = null;   // co jest narysowane: przybliżenie, obszar z zapasem i dom z otwartej karty
+const narysowane = () => !!RYS && RYS.cur === cur && RYS.z < MINZ && RYS.z === map.getZoom() && RYS.b.contains(map.getBounds());   // samo przesunięcie z daleka: te same punkty, nie rysujemy tysięcy od nowa
 function rysuj() {
-  layer.clearLayers(); const b = map.getBounds().pad(0.5), widac = widacKat(), blisko = map.getZoom() >= MINZ;
+  layer.clearLayers(); const b = map.getBounds().pad(0.5), z = map.getZoom(), widac = widacKat(), blisko = z >= MINZ, ps = WYG.pin, lista = []; RYS = { z, b, cur };
   for (const p of P) {
-    const c = cat(p); if (p !== cur && (!wlaczony(p) || !(widac(c) || (blisko && przekMi(p))) || !cechyOk(p))) continue;   // dom z otwartej karty widać zawsze
-    if (!b.contains([p.lat, p.lon])) continue;
-    const s = STAT[c] || STAT.nowe, ring = c === 'reczne';   // ręcznie dodane: biały środek, fioletowa obwódka
-    const ps = WYG.pin;
-    const m = new Pin([p.lat, p.lon], { renderer: R, radius: s.big ? ps.rb : ps.r, color: ring ? s.color : '#fff', weight: ring ? ps.obw + 1.5 : ps.obw,
-      fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: ps.ksztalt === 'kropla', cien: ps.cien, hitR: s.big ? 21 : 19,
+    const c = cat(p); if (p !== cur && (!wlaczony(p) || !(widac(c) || przekMi(p)) || !cechyOk(p))) continue;   // dom z otwartej karty widać zawsze
+    if (b.contains([p.lat, p.lon])) lista.push([p, c]);
+  }
+  if (!blisko) lista.sort((x, y) => POD.includes(y[1]) - POD.includes(x[1]));
+  const hitMaly = powTu() ? 8 : 0;   // mapa dyrektora: dotknięcie obok punktu otwiera powiat
+  for (const [p, c] of lista) {
+    const s = STAT[c] || STAT.nowe, ring = c === 'reczne', r = blisko ? (s.big ? ps.rb : ps.r) : z < 2 ? 2.5 : 3.5, obw = blisko ? ps.obw : 0.8;   // ręcznie dodane: biały środek, fioletowa obwódka
+    const m = new Pin([p.lat, p.lon], { renderer: R, radius: r, color: ring ? s.color : '#fff', weight: ring ? obw + (blisko ? 1.5 : 1) : obw,
+      fillColor: ring ? '#fff' : s.color, fillOpacity: 1, kropla: blisko && ps.ksztalt === 'kropla', cien: blisko && ps.cien, hitR: hitMaly || (s.big ? 21 : 19),
       bubblingMouseEvents: false });
     m._pvP = p;
-    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; } if (pickStart) { tWskaz(p); return; } open(p); zDaleka(p); }); m.addTo(layer);
+    m.on('click', e => { L.DomEvent.stop(e); if (editing()) { toolClick(e.latlng); return; }
+      const q = blisko ? p : najblizszy(map.mouseEventToLayerPoint(e.originalEvent), p); if (pickStart) { tWskaz(q); return; } open(q); zDaleka(q); }); m.addTo(layer);
   }
+}
+function najblizszy(pt, p) {   // z daleka punkty leżą gęsto: wybieramy ten pod palcem, nie ten narysowany na wierzchu
+  let o = Infinity; layer.eachLayer(m => { const d = pt.distanceTo(m._point); if (d < o) { o = d; p = m._pvP; } }); return p;
 }
 function render() {
   rysuj(); const cnt = {}; for (const k in STAT) cnt[k] = 0;
@@ -2470,7 +2484,7 @@ async function tKandydaci(start, cats, n) {
   let r = 2000, list = [], zap = 0;
   for (;;) {
     const b = tBox(start, r);
-    const have = LOADED && [...cats].every(k => LOADED.has(k)) && (GLOBAL || (VIEWB && VIEWB.contains(b)));
+    const have = LOADED && [...cats].every(k => k === 'nowe' ? VIEWB && VIEWB.contains(b) : LOADED.has(k));
     if (have) list = P.filter(p => b.contains([p.lat, p.lon]) && ok(p));
     else {
       const rows = await fetchArea(b, cats); zap++;
@@ -2817,8 +2831,8 @@ function closeSheets() {
   close(); closeTeam(); ['panel', 'list', 'deals', 'grafik', 'dzien', 'moje', 'track', 'trasa', 'szuk'].forEach(id => $(id).classList.remove('open')); powZamknij();
 }
 
-// ---------- Mapa dyrektora (28–29.12.2026, makieta v1 zaakceptowana 23.12): z daleka powiaty w kolorach i liczby zamiast pinezek ----------
-// Tylko konto administratora (dziś = dyrektor) i tylko tam, gdzie mapa i tak nie pokazuje pinezek (przybliżenia poniżej MINZ).
+// ---------- Mapa dyrektora (28–29.12.2026, makieta v1 zaakceptowana 23.12): z daleka powiaty w kolorach i liczby, od 31.12 z pinezkami małych grup na wierzchu ----------
+// Tylko konto administratora (dziś = dyrektor) i tylko z daleka (przybliżenia poniżej MINZ).
 // Liczby daje jedno zapytanie pv_powiaty(początek okresu) (sql/36; inne konta dostają z niej pustą odpowiedź). Obrysy: powiaty_pola.json
 // (narzedzia/powiaty_sql.py), pobierane raz. Baza bez tej funkcji albo brak sieci = mapa działa jak dotąd, bez kolorów.
 const POLA_V = '2026122901', POWZ_WOJ = 1, POW_STARE = 5 * 60000, POW_MALO = { tydzien: 15, miesiac: 60 };
@@ -4637,6 +4651,7 @@ const wyloguj = async scope => {
   }
   const n = OQ.filter(moj).length;
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
+  GEN++; LOADED = null;   // zamykana strona nie zapisze już domów w pamięci telefonu (cacheSave)
   try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
 $('logoutbtn').onclick = () => wyloguj('local');
 $('logoutallbtn').onclick = () => {
@@ -4669,7 +4684,6 @@ async function start(fresh) {
     else if (fresh || !localStorage.getItem('pv_view')) fitTer(mine);
   } else if (!localStorage.getItem('pv_view') && P.length) {
     map.fitBounds(L.latLngBounds(P.map(p => [p.lat, p.lon])), { padding: [30, 30], paddingTopLeft: gorny(30), animate: false });
-    if (viewMode() && !samPot() && map.getZoom() < MINZ) map.setZoom(MINZ, { animate: false });
   }
   if (tracked()) sledzenie(); else startGps(false);   // handlowiec/menedżer: GPS tylko w godzinach śledzenia (8–20)
   GOTOWE = true; warstwyStart(); terGran();
