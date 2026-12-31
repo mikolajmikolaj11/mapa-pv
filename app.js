@@ -4677,7 +4677,7 @@ $('wizbtn').onclick = async () => {
     micOdlacz(); notaDyk();
     window.WizualizacjaMontazu.otworz({ klient: p.id, adres: wizAdres(p), lat: p.lat, lon: p.lon, historia: !WST.on, funkcja: cfg.url + '/functions/v1/quick-service', apikey: cfg.key,
       token: async () => { const { data } = await sb.auth.getSession(); return data && data.session && data.session.access_token; } });
-    wizAdresPilnuj(wizAdres(p)); wstWpisy(false);
+    wizAdresPilnuj(wizAdres(p)); wstWpisy();
   } catch (e) { msg('Nie udało się otworzyć wizualizacji. Sprawdź internet i spróbuj ponownie.', 4000); }
   finally { b.disabled = false; }
 };
@@ -4691,10 +4691,11 @@ async function wizWyczysc() {
 
 // ---------- „Wstecz” w telefonie (31.12.2026) ----------
 // Zamyka to, co jest na wierzchu: pytanie, skaner, formularz, okno, menu, kartę domu. Dopiero z samej mapy wychodzi z aplikacji, po drugim naciśnięciu.
-// Każda otwarta warstwa ma swój wpis w historii przeglądarki, a pod nimi jest jeden zapasowy. Wpisy dokładamy przy otwieraniu (zaraz po dotknięciu), bo Chrome pomija
-// wpisy dodane bez dotknięcia. Zamknięcie krzyżykiem zostawia wpis na zapas: następne „wstecz” i tak zamyka to, co widać. Zapisywanie bez zmian: okna zamykają ich własne przyciski.
+// Każda otwarta warstwa ma swój wpis w historii przeglądarki, a do tego jest WST.zapas wpisów. Dokładamy je tylko po dotknięciu ekranu: wpis dodany po „wstecz” bez dotknięcia
+// sprawia, że Chrome pomija wszystkie wpisy strony i następne „wstecz” wychodzi z aplikacji (weto kontroli 31.12). Kto naciska samo „wstecz”, zużywa zapas; gdy się skończy,
+// przeglądarka wyjdzie i tego strona nie zatrzyma – wpisane dane są wtedy w szkicu. Zamknięcie krzyżykiem zostawia wpis na zapas: następne „wstecz” i tak zamyka to, co widać. Zapisywanie bez zmian: okna zamykają ich własne przyciski.
 // iPhone nie ma tego przycisku, a przesunięcie palcem od krawędzi mapy uruchamiałoby cofanie, więc tam nic się nie zmienia.
-const WST = { on: !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), n: (history.state && history.state.pvw) || 0, menu: false, leci: false };
+const WST = { on: !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1), n: (history.state && history.state.pvw) || 0, menu: false, leci: false, dotyk: false, zapas: 8 };
 const wstOkna = () => [...document.querySelectorAll('.sheet.open')].filter(s => s.id !== 'sheet');
 function wstWarstwy() {   // od spodu do wierzchu: co zrobi „wstecz”
   const l = [], kl = id => () => $(id).click(), rk = document.getElementById('radkarta'), W = window.WizualizacjaMontazu;
@@ -4727,23 +4728,23 @@ function wstWarstwy() {   // od spodu do wierzchu: co zrobi „wstecz”
   if (W && W.otwarta()) l.push(() => W.zamknij());
   return l;
 }
-function wstWpisy(gest) {   // gest – zaraz po dotknięciu; bez niego i bez otwartych okien nic nie dokładamy, żeby drugie „wstecz” naprawdę wyszło
+function wstWpisy() {
   const men = $('panel').classList.contains('open'); WST.menu = men || (WST.menu && wstOkna().length > 0);
-  if (!WST.on || $('login').style.display !== 'none') return;
-  const ile = wstWarstwy().length; if (!ile && !gest) return;
-  while (WST.n < ile + 1) history.pushState({ pvw: ++WST.n }, '');
+  if (!WST.on || !WST.dotyk || $('login').style.display !== 'none') return;   // dotyk – ekran dotknięty od ostatniego „wstecz”
+  const ile = wstWarstwy().length + 1 + WST.zapas;
+  while (WST.n < ile) history.pushState({ pvw: ++WST.n }, '');
 }
 if (WST.on) {
-  const mo = new MutationObserver(() => wstWpisy(false));
+  const mo = new MutationObserver(wstWpisy);
   document.querySelectorAll('.sheet, #panel, #qs, #konf, #pyt, #skan, #mz').forEach(e => mo.observe(e, { attributes: true, attributeFilter: ['class', 'hidden'] }));
-  document.addEventListener('click', () => setTimeout(wstWpisy, 0, true), true);
+  document.addEventListener('click', e => { if (e.isTrusted) WST.dotyk = true; setTimeout(wstWpisy, 0); }, true);   // isTrusted: nie kliknięcia z kodu
   window.addEventListener('popstate', e => {
-    const s = (e.state && e.state.pvw) || 0, cofniecie = s < WST.n; WST.n = s;
+    const s = (e.state && e.state.pvw) || 0, cofniecie = s < WST.n; WST.n = s; WST.dotyk = false;
     if (WST.leci) { WST.leci = false; return; } if (!cofniecie) return;
     const l = wstWarstwy();
     if (!l.length) { if (s) { WST.leci = true; history.go(-s); } msg('„Wstecz” jeszcze raz, żeby wyjść', 2500); return; }
     const a = document.activeElement; if (a && a !== document.body && a.blur) a.blur();   // jak przy dotknięciu ✕: wyjście z pola zapisuje notatkę
-    l[l.length - 1](); setTimeout(wstWpisy, 0, false);   // okno zostało otwarte (pytanie, „Anuluj”) – wpis wraca
+    l[l.length - 1](); setTimeout(wstWpisy, 0);
   });
 }
 
