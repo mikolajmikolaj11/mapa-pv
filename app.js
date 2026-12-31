@@ -382,10 +382,19 @@ async function loadAdm() {
 }
 // Pobieranie paczkami po 1000 (limit bazy): pierwsza paczka podaje liczbę wierszy, resztę pobieramy po kilka naraz.
 const PG = 1000, PAR = 6;
-// seq = true: bez liczenia i po kolei (zespół – tam koszt to sprawdzanie terenu w bazie dla każdego zapytania).
+// seq = true: bez liczenia i po kolei (zespół – tam koszt to sprawdzanie terenu w bazie dla każdego zapytania). Następna paczka zaczyna się
+// za ostatnim numerem poprzedniej, nie od miejsca w kolejce: gdy ktoś w trakcie zmieni status, kolejka się przesuwa i inny dom by wypadł (31.12).
 async function fetchPaged(table, cols, fn, key, seq) {
+  if (seq) {
+    for (let out = [], ost = null; ;) {
+      let q = fn(sb.from(table).select(cols)); if (ost !== null) q = q.gt(key, ost);
+      const r = await q.order(key).limit(PG); if (r.error) throw r.error;
+      out = out.concat(r.data); if (r.data.length < PG) return out;
+      ost = r.data[PG - 1][key];
+    }
+  }
   const page = (from, count) => fn(sb.from(table).select(cols, count ? { count: 'exact' } : undefined)).order(key).range(from, from + PG - 1);
-  const r0 = await page(0, !seq); if (r0.error) throw r0.error;
+  const r0 = await page(0, true); if (r0.error) throw r0.error;
   const parts = [r0.data];
   if (r0.data.length === PG) {
     const starts = []; for (let f = PG; f < (r0.count || 0); f += PG) starts.push(f);
@@ -676,17 +685,16 @@ let zespTer = null, zespPelne = 0;
 async function zespWczytaj(gen, opts) {
   const t0 = Date.now(), z = terZnak(), odNowa = !P.length || zespTer !== z || t0 - zespPelne > 6 * 36e5 || !!(opts && opts.pelne);
   const widok = STAT.nowe.on && map.getZoom() >= ZDOMY ? kafBraki(map.getBounds(), new Set()) : [];
-  const [praca, reczne, dlaMnie, area] = await Promise.all([
+  const [praca, dlaMnie, area] = await Promise.all([
     fetchWhere(q => q.not('status', 'is', null), '*', true),
-    fetchWhere(q => q.is('status', null).eq('zrodlo', 'reczne').gte('id', 'r').lt('id', 's'), '*', true),   // dodane w aplikacji mają numer od „r” – klucz główny zamiast przeglądania terenu
-    fetchWhere(q => q.is('status', null).eq('przypisany', ME.id), '*', true),
+    fetchWhere(q => q.is('status', null).or('zrodlo.eq.reczne,przypisany.eq.' + ME.id), '*', true),   // dodane ręcznie (każdy numer: „r…” z aplikacji, „d…” z listy właściciela) i przekazane mnie – jedno zapytanie
     kafPobierz(widok)]);
   if (gen !== GEN) return [];
   const kaf = new Set(odNowa ? [] : KAF), swieze = new Set(kafKlucze(widok)), m = new Map(); let caly = !odNowa && CALY;
   if (!odNowa) for (const p of P) if (!stale(p) && !swieze.has(kafDomu(p))) m.set(p.id, p);
   for (const x of area) m.set(x.id, x);
   swieze.forEach(k => kaf.add(k));
-  for (const x of reczne) m.set(x.id, x); for (const x of dlaMnie) m.set(x.id, x); for (const x of praca) m.set(x.id, x);
+  for (const x of dlaMnie) m.set(x.id, x); for (const x of praca) m.set(x.id, x);
   // Domy, które miały status (albo zmianę z telefonu), a w nowych danych ich nie ma: status zdjęto, dom usunięto albo zmiana jeszcze czeka.
   // Pytamy o nie po numerze, żeby żaden nie zniknął ani nie został ze starym statusem.
   const pytaj = new Set([...OQ.filter(x => moj(x) && x.op !== 'insert').map(x => x.id), ...RECENT.keys(), ...(cur ? [cur.id] : []), ...P.filter(stale).map(p => p.id)].filter(i => !m.has(i)));
@@ -714,12 +722,16 @@ async function zespLicz() {
     if (inna) { zespPelne = 0; reload(true); }   // zero zostaje po nieudanym pobraniu, więc następne odświeżenie i tak będzie pełne
   } catch (e) { zcntT = Date.now() - 540000; }   // następna próba za minutę
 }
-// Okolica punktu: wczytuje coraz większe koło, aż jest w nim ile domów spełniających warunek (albo 32 km). Zwraca promień.
-async function okolica(c, ile, ok) {
-  for (let r = 2000; ; r *= 2) {
-    const b = tBox(c, r); await kafWczytaj(b, true);
+// Okolica punktu: coraz większe koło, aż jest w nim ile domów spełniających warunek albo cały teren konta. Daleko od terenu pierwsze koło sięga
+// od razu 2 km za jego najbliższy brzeg i rośnie od tego miejsca. dalej() = false przerywa. Zwraca wczytany prostokąt; null = objęty cały teren.
+async function okolica(c, ile, ok, dalej) {
+  const T = terRamki(), d0 = T.length ? Math.min(...T.map(t => dist(c, { lat: Math.min(Math.max(c.lat, t.getSouth()), t.getNorth()), lon: Math.min(Math.max(c.lon, t.getWest()), t.getEast()) }))) : 0;
+  for (let g = 2000; ; g *= 2) {
+    const r = d0 + g, dl = r / 110570, dn = r / (111320 * Math.cos(Math.min(c.lat + dl, 80) * Math.PI / 180));   // szerokość liczona na północnym brzegu: w prostokącie mieści się całe koło, także duże
+    const b = L.latLngBounds([c.lat - dl, c.lon - dn], [c.lat + dl, c.lon + dn]); await kafWczytaj(b, true);
     if (cechyAkt().length) await fetchCechy(P.filter(p => b.contains([p.lat, p.lon])).map(p => p.id));
-    if (CALY || r >= 32000 || P.filter(p => dist(c, p) <= r && ok(p)).length >= ile) return r;
+    if (CALY || (T.length ? T.every(t => b.contains(t)) : r >= 32000)) return null;
+    if (P.filter(p => dist(c, p) <= r && ok(p)).length >= ile || (dalej && !dalej())) return b;
   }
 }
 // Tło (tylko handlowiec): blok po bloku, jedno pobieranie naraz, z przerwami; staje, gdy aplikacja jest schowana albo nie ma sieci.
@@ -2379,7 +2391,8 @@ let listaSzuka = null;
 async function listaOkolica() {
   if (viewMode() || CALY || !(LISTK ? LISTK === 'nowe' : STAT.nowe.on)) { listaSzuka = null; return; }
   const k = LISTK, znak = listaSzuka = {}, c = me || { lat: map.getCenter().lat, lon: map.getCenter().lng }; let blad = null;
-  try { await okolica(c, 40, p => (k ? cat(p) === k : wlaczony(p)) && cechyOk(p)); } catch (e) { blad = e; }
+  try { await okolica(c, 40, p => (k ? cat(p) === k : wlaczony(p)) && cechyOk(p),
+    () => { if (listaSzuka !== znak || !$('list').classList.contains('open')) return false; fillList(); return true; }); } catch (e) { blad = e; }
   if (listaSzuka !== znak) return; listaSzuka = blad ? 'blad' : null; render();
 }
 function fillList() {
@@ -2443,8 +2456,12 @@ async function tKandydaci(start, cats, n) {
   const ok = p => p.id !== start.id && cats.has(cat(p));
   if (!viewMode()) {
     if (CALY || !cats.has('nowe')) return { list: P.filter(p => ok(p) && cechyOk(p)), r: null, kB: 0 };   // wszystko już w telefonie
-    const r = await okolica(start, 2.5 * n, p => ok(p) && cechyOk(p)), b = tBox(start, r);
-    return { list: P.filter(p => b.contains([p.lat, p.lon]) && ok(p) && cechyOk(p)), r, kB: 0 };
+    const w = p => ok(p) && cechyOk(p); let c = start, b = await okolica(start, 1, w);
+    if (b) {   // start z dala od domów (np. przekazany poza terenem): skupisko powstanie wokół najbliższego, więc tam szukamy zapasu
+      const q = P.filter(w).reduce((a, p) => { const d = dist(start, p); return a && a[0] <= d ? a : [d, p]; }, null); if (q && q[0] > 2000) c = q[1];
+      b = await okolica(c, 2.5 * n, w);
+    }
+    return { list: P.filter(p => (!b || b.contains([p.lat, p.lon])) && w(p)), r: null, kB: 0 };
   }
   let r = 2000, list = [], zap = 0;
   for (;;) {
@@ -2544,7 +2561,7 @@ async function tStworz(btn) {
     trasa.ms = Math.round(performance.now() - t0);
     const km = stops.reduce((a, x) => a + x.d, 0) / 1000;
     msg(`Trasa: ${stops.length} domów, ok. ${km.toFixed(1).replace('.', ',')} km w linii prostej` +
-      (stops.length < s.n ? ` (w promieniu ${(k.r || 0) / 1000} km jest tylko tyle pasujących domów)` : '') +
+      (stops.length < s.n ? (k.r ? ` (w promieniu ${k.r / 1000} km jest tylko tyle pasujących domów)` : ' (na Twoim terenie jest tylko tyle pasujących domów)') : '') +
       '. Listę otworzysz, stukając licznik na górze.', 6000);
     $('trasa').classList.remove('open');   // pokazujemy mapę z trasą
   } catch (e) { msg('Nie udało się ułożyć trasy: ' + (e.message || e), 5000); }
