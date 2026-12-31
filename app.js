@@ -2240,7 +2240,7 @@ function renderOdm(p) {
   const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
   b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>' + (STAT.nie.on ? '' : '<small>Pinezka jest ukryta na mapie – włączysz w Menu → Pokaż na mapie</small>'); odmowaChipy(b.querySelector('.odmb'), p);
 }
-$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
+$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur && !powtorka(e, 'od' + b.dataset.od)) odmowaKlik(cur, b.dataset.od); });
 // C4: „Wróć o…” – szybkie terminy (dziś wieczorem / jutro rano / sobota) albo dowolna data; drugie dotknięcie = bez terminu
 function powrotOpcje() {
   const n = new Date(), d = (dd, h) => { const x = new Date(n); x.setDate(x.getDate() + dd); x.setHours(h, 0, 0, 0); return x; };
@@ -2269,7 +2269,7 @@ function renderPowr(p) {
   b.innerHTML = `<small>Wróć o… ${p.powrot ? '<b>' + esc(fmtPowrot(p.powrot)) + '</b>' : '(nieobowiązkowe)'}</small><div class="odmb"></div>`;
   powrotChipy(b.querySelector('.odmb'), p);
 }
-$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur) powrotKlik(cur, b.dataset.pw); });
+$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur && !powtorka(e, 'pw' + b.textContent)) powrotKlik(cur, b.dataset.pw); });
 $('powr').addEventListener('change', e => { const i = e.target.closest('[data-pwd]'); if (i && cur && i.value) { const d = new Date(i.value); if (!isNaN(d)) powrotKlik(cur, d.toISOString()); } });
 const mojPowrot = p => !ME || p.zmienil === ME.id || owner(p) === ME.id;
 function powrotyDzis() {
@@ -2294,6 +2294,13 @@ async function setStatus(s0, clear) {
 // Ekran potrafi się zaciąć: kto dotyka drugi raz, zanim zobaczył wynik (l.w.ek – chwila pokazania), powtarza to samo, a nie zmienia zdanie.
 const naEkranie = () => { const w = {}; requestAnimationFrame(() => setTimeout(() => { w.ek = performance.now(); }, 0)); return w; };
 const zaWczesnie = (l, t, ts) => Math.min(t - l.t, ts - l.ts) < 700 || (t - l.t < 5000 && ts < (l.w.ek ?? Infinity) + 300);
+// Powód odmowy, „Wróć o…” i PV: drugie dotknięcie tego samego przycisku kasuje wybór, więc szybką powtórkę pomijamy tak jak na kafelkach
+let ostTap = null;
+function powtorka(e, k) {
+  if (!e.isTrusted) return false;
+  const l = ostTap, t = Date.now(), ts = e.timeStamp, kl = (cur && cur.id) + '|' + k, tak = !!l && l.kl === kl && zaWczesnie(l, t, ts);
+  ostTap = { kl, t, ts, w: tak ? l.w : naEkranie() }; return tak;
+}
 let kafTap = null;
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.st'); if (!b) return;
@@ -2330,7 +2337,8 @@ $('delask').addEventListener('click', e => {
   if (b.dataset.pv === 'anuluj') { $('delask').hidden = true; return; }
   hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv, hidePin.wid);
 });
-document.querySelectorAll('.pvb').forEach(b => b.onclick = async () => {
+document.querySelectorAll('.pvb').forEach(b => b.onclick = async e => {
+  if (powtorka(e, 'pv' + b.dataset.v)) return;
   if (!cur) return; const p = cur; const v = (KARTA && KARTA.id === p.id ? KARTA.v.pv : p.pv) === b.dataset.v ? null : b.dataset.v;
   if (await save(p, { pv: v, ...(cur === p && notaZmieniona() ? { notatka: notaKarty(p) } : {}) })) msg(v === 'jest' ? 'Zapisano: jest PV' : v === 'nie' ? 'Zapisano: nie ma PV' : 'Wyczyszczono informację o PV');
 });
