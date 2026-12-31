@@ -157,14 +157,14 @@ for (const [id, key, lyr, def] of CMAP) {
 }
 // ---------- Radar wyłączeń prądu i natężenie paneli na ulicach (28.12.2026) ----------
 // Cały kod w warstwy.js, pobieranym dopiero po włączeniu którejś warstwy; domyślnie obie wyłączone. Tu tylko przełączniki i odczyt wczytanych domów.
-const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null;
+const WARST = [['radLayer', 'pv_cm_rad', 'rad'], ['natLayer', 'pv_cm_nat', 'ul']]; let WAR = null, warP = null; const warWl = () => !!WAR && WARST.some(([id]) => $(id).checked);
 const warstwyPlik = () => warP || (warP = new Promise((ok, nie) => { const s = document.createElement('script'); s.src = 'warstwy.js?v=' + WERSJA_APP; s.onload = ok; s.onerror = () => { s.remove(); warP = null; nie(new Error('plik')); }; document.head.append(s); })
   .then(() => { WAR = WAR || window.PVW({ map, L, esc, msg, wersja: WERSJA_APP, domy: () => warDomy(), maDomy: ll => maDomy(ll), wMoim: ll => wMoim(ll), niepewny: () => bezMen(), mojDom: p => p.przypisany === ME.id, widzi: async ll => { const { data, error } = await sb.rpc('pv_widzi', { p_lat: ll.lat, p_lon: ll.lng }); if (error) throw error; return data === true; }, liczy: p => warLiczy(p), swoj: id => byId[id], kto: () => ME && ME.id, laduje: () => LOADING && !viewMode(),
     pobierz: (s, n, w, e) => fetchWhere(q => q.is('ukryta_admin', false).gte('lat', s).lte('lat', n).gte('lon', w).lte('lon', e), LITE + ',przypisany'), gora: () => dolNagl(), zamknijKarty: () => closeSheets() }); }));
 async function warstwa(id, k) {
   const on = $(id).checked; if (!on && !WAR) return;
   try { await warstwyPlik(); } catch (e) { msg('Nie udało się włączyć warstwy – sprawdź internet i spróbuj ponownie.', 4000); $(id).checked = false; cmapSum(); return; }
-  WAR.ustaw(k, $(id).checked);
+  WAR.ustaw(k, $(id).checked); zespWidok();
 }
 function warstwyStart() { for (const [id, , k] of WARST) if ($(id).checked) warstwa(id, k); }
 for (const [id, key, k] of WARST) {
@@ -173,8 +173,14 @@ for (const [id, key, k] of WARST) {
 }
 // Domy z panelami, które telefon ma wczytane, niezależnie od włączonych grup i filtrów (bez „Nie ma PV” i usuniętych). Pamiętane do następnego rysowania pinezek.
 const warLiczy = p => { const a = isAdmin() && ADM[p.id]; return p.pv !== 'nie' && !p.ukryta_admin && p.status !== 'usun' && !(a && (a.pv === 'nie' || a.status === 'ukryj')); };
+// Domy dochodzą też bez pełnego render() (tło handlowca, okolica): bez warNowe warstwa miałaby okolicę za wczytaną, a jej domów by nie widziała
+const warNowe = () => { warD = null; if (WAR) WAR.dane(); };
 let warD = null; function warDomy() { return warD || (warD = P.filter(warLiczy)); }
-const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
+// Najpierw prostokąt wokół granicy (liczony raz na pobraną granicę): prawdziwy powiat ma ok. 1200 punktów, a menedżer może mieć ich kilkadziesiąt
+const PROST = new WeakMap();
+const prost = r => { let b = PROST.get(r); if (!b) { b = [Infinity, -Infinity, Infinity, -Infinity]; for (const [a, o] of r) { if (a < b[0]) b[0] = a; if (a > b[1]) b[1] = a; if (o < b[2]) b[2] = o; if (o > b[3]) b[3] = o; } PROST.set(r, b); } return b; };
+const wProst = (ll, r) => { const b = prost(r); return ll.lat >= b[0] && ll.lat <= b[1] && ll.lng >= b[2] && ll.lng <= b[3]; };
+const wTerenie = (ll, t) => { let w = false; for (const r of rings(t.poly)) if (wProst(ll, r)) for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][0] > ll.lat) !== (r[j][0] > ll.lat) && ll.lng < (r[j][1] - r[i][1]) * (ll.lat - r[i][0]) / (r[j][0] - r[i][0]) + r[i][1]) w = !w; return w; };
 // Czy konto widzi domy w tym miejscu: administrator wszędzie, zespół na własnym terenie (handlowiec: część wspólna z terenem menedżera).
 // Baza nie daje handlowcowi terenu menedżera (reguła tereny_select): wtedy wystarcza własny, a wystające kawałki warstwa sprawdza pytaniem do bazy (niepewny, widzi)
 const bezMen = () => !!ME && ME.rola === 'handlowiec' && !TER.some(t => t.user_id === ME.manager_id);
@@ -589,6 +595,7 @@ function dolacz(rows, t0) {   // nowe domy dopisujemy, znane odświeżamy w tym 
     if (p.zmieniono && (!r.zmieniono || new Date(r.zmieniono) < new Date(p.zmieniono))) continue;
     Object.assign(p, r); if (p === cur && kartaCzysta()) open(p);
   }
+  warNowe();
 }
 const kafLoty = new Map();   // kafelek → pobieranie w toku (to samo miejsce nie idzie do bazy dwa razy)
 async function kafWczytaj(b, cicho) {   // po powrocie kafelki z obszaru b są w telefonie; błąd = wyjątek
@@ -623,7 +630,7 @@ async function kafOdswiez(b) {
 async function domyPoId(ids, t0, gen) {
   const r = await poId(ids, '*'); if (gen !== GEN) return;
   dolacz(r, t0); const ma = new Set(r.map(x => x.id)), nie = new Set(ids.filter(i => !ma.has(i) && !zywy(i, t0) && !(cur && cur.id === i)));
-  if (nie.size) { P = P.filter(p => !nie.has(p.id)); nie.forEach(i => delete byId[i]); }
+  if (nie.size) { P = P.filter(p => !nie.has(p.id)); nie.forEach(i => delete byId[i]); warNowe(); }
 }
 async function domOdswiez(p) {   // karta otwarta na domu sprzed ostatniego odświeżenia: jeden odczyt po numerze, karta na niego nie czeka
   if (viewMode() || !ME || LOADING || !navigator.onLine || stale(p) || byId[p.id] !== p || SWDOM.has(p.id) || SWIEZE.has(kafDomu(p))) return;
@@ -631,7 +638,8 @@ async function domOdswiez(p) {   // karta otwarta na domu sprzed ostatniego odś
 }
 // Widok mapy: gdy „Do odwiedzenia” (albo „Najlepsze domy”) jest włączone i mapa dość blisko, dociągamy kafelki ekranu.
 async function zespWidok(ponow) {
-  if (viewMode() || !ME || !started || LOADING || !STAT.nowe.on || map.getZoom() < ZDOMY) return;
+  if (viewMode() || !ME || !started || LOADING || map.getZoom() < ZDOMY) return;
+  if (!STAT.nowe.on) { if (warWl()) kafOdswiez(map.getBounds()); return; }   // grupa wyłączona, ale warstwa ulic albo radar liczy domy z tej okolicy: mają być świeże
   try { await kafWczytaj(map.getBounds()); kafSprzataj(); kafOdswiez(map.getBounds()); }
   catch (e) {
     if (authErr(e) && !ponow) { const s = await ensureSession(true); if (s === 'brak') { sessionLost(); return; } if (s === 'ok') return zespWidok(true); }
@@ -642,7 +650,7 @@ function kafSprzataj() {   // menedżer z wielkim terenem: po obejrzeniu wielu o
   if (P.length <= KAF_MAX) return; const [s, n, w, e] = kafZakres(map.getBounds().pad(1)), zost = new Set();
   for (const k of KAF) { const [i, j] = k.split(':').map(Number); if (i >= s && i <= n && j >= w && j <= e) zost.add(k); }
   KAF = zost; const t = Date.now();
-  P = P.filter(p => stale(p) || p === cur || POT.has(p.id) || zost.has(kafDomu(p)) || zywy(p.id, t) || !(delete byId[p.id]));
+  P = P.filter(p => stale(p) || p === cur || POT.has(p.id) || zost.has(kafDomu(p)) || zywy(p.id, t) || !(delete byId[p.id])); warNowe();
 }
 async function poId(ids, cols) {   // domy po numerach, po 100 (adres zapytania ma ograniczoną długość)
   const cz = []; for (let i = 0; i < ids.length; i += 100) cz.push(ids.slice(i, i + 100)); const out = []; let k = 0;
