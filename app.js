@@ -991,7 +991,7 @@ $('panel').addEventListener('click', e => { if (e.target === $('panel') && e.cli
 // Wyjście z okna (✕, „‹ Menu”) pyta o wpisany, a niezapisane cele i niedokończone nowe konto (23.12)
 function niezapisane(s) {
   if (s.id === 'moje') return mojeForm && Object.keys(celZmiany()).length ? 'Wpisane cele nie są zapisane.' : '';
-  const f = s.id === 'team' && $('accform');
+  const f = s.id === 'team' && document.getElementById('accform');   // formularz ma tylko administrator; $() dałoby pusty element i menedżer nie zamknąłby okna
   return f && !f.querySelector('[type=submit]').disabled && ($('a_imie').value.trim() || $('a_email').value.trim()) ? 'Nowe konto nie jest jeszcze utworzone, wpisane dane znikną.' : '';
 }
 async function porzuc(s) {   // true = użytkownik świadomie wychodzi bez zapisania
