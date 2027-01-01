@@ -2031,7 +2031,7 @@ async function wyslij(it) {   // { ok } | { konflikt, w } | { error }
 // Zmiana i powrót do wartości, która już jest w bazie: nic nie wysłaliśmy, więc dom w telefonie wraca do wersji z bazy. Inaczej następna zmiana
 // powoływałaby się na wersję, której baza nie zna, i pokazałoby się pytanie, chociaż nikt inny domu nie ruszał.
 function wersjaZBazy(it, z) {
-  const k = poKl(it.id, z), ost = it.row.zmieniono, dalej = PO.get(poKl(it.id, ost)), n = OQ.find(x => x !== it && x.id === it.id && tenCzas(x.baza, ost));
+  const k = poKl(it.id, z), ost = it.row.zmieniono, dalej = PO.get(poKl(it.id, ost)), n = OQ.find(x => x !== it && x.id === it.id && moj(x) && tenCzas(x.baza, ost));
   for (const m of [it.baza, ...it.moje]) if (m !== undefined && poKl(it.id, m) !== k) PO.set(poKl(it.id, m), z);
   if (n) { n.baza = z; PO.set(k, dalej ?? n.moje[0]); } else PO.delete(k);
   const p = byId[it.id], r = RECENT.get(it.id);
@@ -2088,7 +2088,7 @@ async function syncQ() {
     if (r.konflikt) { odlozKonflikt(it, r.w); continue; }
     if (r.error) {
       failed++;
-      const n = OQ.find(x => x !== it && x.id === it.id && !x.konflikt);   // następna zmiana stała na odrzuconej – wraca na stan sprzed niej
+      const n = OQ.find(x => x !== it && x.id === it.id && moj(x) && !x.konflikt);   // następna zmiana stała na odrzuconej – wraca na stan sprzed niej; wpisu innego konta nie ruszamy, bo nadpisałby potem cudzą zmianę bez pytania
       if (n && it.op === 'update') { n.baza = it.baza; if (it.prev) n.prev = { ...n.prev, ...it.prev }; }
       if (it.baza !== undefined) { PO.delete(poKl(it.id, it.baza)); if (!n) it.moje.forEach(m => PO.set(poKl(it.id, m), it.baza)); }
       const powod = it.op === 'insert' && /row-level/i.test(r.error.message || '') ? 'Możesz dodawać domy tylko na swoim terenie.' : errText(r.error);
@@ -2404,7 +2404,7 @@ async function setStatus(s0, clear) {
   await ustawStatus(p, wid.v.status === s0 ? null : s0, wid);
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
-// trafiłoby w inny status (np. formularz BZK), a na tym samym kafelku skasowałoby status. Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
+// trafiłoby w inny status (np. formularz BZK), a na tym samym kafelku skasowałoby status. Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa (w ciągu 0,4 s od poprzedniego zapisu pomija je save()).
 // Ekran potrafi się zaciąć: kto dotyka drugi raz, zanim zobaczył wynik (l.w.ek – chwila pokazania), powtarza to samo, a nie zmienia zdanie.
 const naEkranie = () => { const w = {}; requestAnimationFrame(() => setTimeout(() => { w.ek = performance.now(); }, 0)); return w; };
 const zaWczesnie = (l, t, ts) => Math.min(t - l.t, ts - l.ts) < 700 || (t - l.t < 5000 && ts < (l.w.ek ?? Infinity) + 300);
