@@ -3319,10 +3319,10 @@ function zglFill() {
   const nowe = ZGL.l.filter(x => x.id > ZGL.od).length;
   $('zglsub').textContent = zglIle(ZGL.n) + (nowe ? ', nowe: ' + nowe : '') + (ZGL.n > ZGL.l.length ? `. Widać ${ZGL.l.length} najnowszych` : '');
   $('zglstare').hidden = !ZGL.stare; $('zglstare').innerHTML = ZGL.stare ? `<button data-zs>Usuń starsze niż 24 miesiące (${ZGL.stare})</button>` : '';
-  $('zglbody').innerHTML = ZGL.l.map(x => `<div class="deal" data-zid="${Number(x.id)}"><div class="d1">${x.id > ZGL.od ? '<span class="znowe">Nowe</span>' : ''}<b>${esc(x.firma || x.imie || x.email)}</b><small>${esc(new Date(x.utworzono).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div>` +
-    `<div class="d2">${x.typ === 'instalator' ? 'Firma instalacyjna' : 'Struktura sprzedaży'}${x.firma && x.imie ? ' · ' + esc(x.imie) : ''}${x.liczba_handlowcow ? ' · handlowców: ' + esc(x.liczba_handlowcow) : ''}</div>` +
-    `<div class="d3">${esc(x.email)}${x.telefon ? ' · ' + esc(x.telefon) : ''}${x.regiony && x.regiony.length ? '<br>' + esc(x.regiony.join(', ')) : ''}</div>` +
-    `<div class="d4">${x.telefon ? `<a class="go call" href="tel:${x.telefon[0] === '+' ? '+' : ''}${digits(x.telefon)}">${ic('phone')}Zadzwoń</a>` : ''}<a class="go" href="mailto:${encodeURIComponent(x.email).replace('%40', '@')}">Napisz e-mail</a><button class="zusun" data-zu>Usuń</button></div></div>`).join('') ||
+  $('zglbody').innerHTML = ZGL.l.map(x => `<div class="zk" data-zid="${Number(x.id)}"><div class="z1">${x.id > ZGL.od ? '<span class="znowe">Nowe</span>' : ''}<b>${esc(x.firma || x.imie || x.email)}</b><small>${esc(new Date(x.utworzono).toLocaleString('pl-PL', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</small></div>` +
+    `<div class="z2">${x.typ === 'instalator' ? 'Firma instalacyjna' : 'Struktura sprzedaży'}${x.firma && x.imie ? ' · ' + esc(x.imie) : ''}${x.liczba_handlowcow ? ' · handlowców: ' + esc(x.liczba_handlowcow) : ''}</div>` +
+    `<div class="z3">${esc(x.email)}${x.telefon ? ' · ' + esc(x.telefon) : ''}${x.regiony && x.regiony.length ? '<br>' + esc(x.regiony.join(', ')) : ''}</div>` +
+    `<div class="z4">${x.telefon ? `<a class="go call" href="tel:${x.telefon[0] === '+' ? '+' : ''}${digits(x.telefon)}">${ic('phone')}Zadzwoń</a>` : ''}<a class="go" href="mailto:${encodeURIComponent(x.email).replace('%40', '@')}">Napisz e-mail</a><button class="zusun" data-zu>Usuń</button></div></div>`).join('') ||
     '<div class="empty">Nie ma jeszcze żadnych zgłoszeń.</div>';
 }
 async function zglUsun(filtr) {   // filtr dokłada warunek; bez niego nic nie usuwamy
