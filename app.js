@@ -3290,9 +3290,9 @@ $('dealscsv').onclick = () => {
 // ---------- Zgłoszenia ze strony bazantd2d.pl (1.01.2027), tylko administrator ----------
 // Tabela lista_oczekujacych (sql/19): odczyt i usuwanie pilnuje baza (RLS: administrator). Dane osób z formularza nie zapisują się w telefonie:
 // pobierane po otwarciu okna, po zamknięciu znikają. „Nowe” = nowsze niż ostatnio obejrzane na tym telefonie (w pamięci tylko numer zgłoszenia).
-const ZGL = { l: [], n: 0, stare: 0, od: 0, nr: 0 }, ZGL_ILE = 300, zglKl = () => 'pv_zgl_' + ME.id;
+const ZGL = { l: [], n: 0, stare: 0, stareId: [], od: 0, nr: 0 }, ZGL_ILE = 300, zglKl = () => 'pv_zgl_' + ME.id;
 const zglWidz = () => { try { return Number(localStorage.getItem(zglKl())) || 0; } catch (e) { return 0; } };
-const zglGranica = () => { const d = new Date(); d.setMonth(d.getMonth() - 24); return d.toISOString(); };
+const zglGranica = () => { const d = new Date(), dz = d.getDate(); d.setMonth(d.getMonth() - 24); if (d.getDate() !== dz) d.setDate(0); return d.toISOString(); };   // 29.02 → 28.02, nie 1.03 (byłoby o dzień za wcześnie)
 const zglIle = n => n + ' ' + (n === 1 ? 'zgłoszenie' : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? 'zgłoszenia' : 'zgłoszeń');
 async function zglLicz() {   // liczba nowych w menu: jedno małe zapytanie przy otwarciu menu, bez danych osób
   if (!isAdmin()) return; const u = ME.id;
@@ -3308,10 +3308,10 @@ async function zglWczytaj() {
   const nr = ++ZGL.nr, t = () => sb.from('lista_oczekujacych');
   try {
     const [a, b] = await Promise.all([t().select('id,utworzono,typ,email,imie,firma,telefon,liczba_handlowcow,regiony', { count: 'exact' }).order('id', { ascending: false }).limit(ZGL_ILE),
-      t().select('id', { count: 'exact', head: true }).lt('utworzono', zglGranica())]);
+      t().select('id', { count: 'exact' }).lt('utworzono', zglGranica()).order('id').limit(ZGL_ILE)]);
     if (a.error || b.error) throw a.error || b.error;
     if (nr !== ZGL.nr || !$('zgl').classList.contains('open')) return;
-    ZGL.l = a.data; ZGL.n = a.count ?? a.data.length; ZGL.stare = b.count || 0; zglFill();
+    ZGL.l = a.data; ZGL.n = a.count ?? a.data.length; ZGL.stareId = b.data.map(x => x.id); ZGL.stare = b.count ?? b.data.length; zglFill();
     if (a.data.length) { try { localStorage.setItem(zglKl(), Math.max(zglWidz(), a.data[0].id)); } catch (e) {} } $('cnt_zgl').textContent = '';
   } catch (e) { if (nr === ZGL.nr && !ZGL.l.length) $('zglbody').innerHTML = '<div class="empty">Nie udało się wczytać zgłoszeń. Sprawdź internet i otwórz okno jeszcze raz.</div>'; }
 }
@@ -3340,8 +3340,8 @@ $('zglbody').addEventListener('click', async e => {
   if (await pytaj('Usunąć to zgłoszenie?', (x.firma || x.imie || x.email) + '. Tego nie da się cofnąć.' + (inne ? ` Z tego adresu e-mail jest jeszcze ${zglIle(inne)}.` : ''), 'Tak, usuń')) zglUsun(q => q.eq('id', id));
 });
 $('zglstare').addEventListener('click', async e => {
-  if (!e.target.closest('[data-zs]')) return; const g = zglGranica();
-  if (await pytaj('Usunąć stare zgłoszenia?', zglIle(ZGL.stare) + ' sprzed ponad 24 miesięcy. Tego nie da się cofnąć.', 'Tak, usuń')) zglUsun(q => q.lt('utworzono', g));
+  const ids = ZGL.stareId.slice(); if (!e.target.closest('[data-zs]') || !ids.length) return;   // usuwamy dokładnie te, o które pytamy; więcej niż 300 – na raty
+  if (await pytaj('Usunąć stare zgłoszenia?', zglIle(ids.length) + ' sprzed ponad 24 miesięcy. Tego nie da się cofnąć.', 'Tak, usuń')) zglUsun(q => q.in('id', ids));
 });
 
 // ---------- Moja sprzedaż: prywatna statystyka umów (zlecenie 17.12.2026; baza: sql/21_moja_sprzedaz.sql) ----------
