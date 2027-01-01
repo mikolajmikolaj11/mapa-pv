@@ -4424,8 +4424,10 @@ function qsZaznacz(x, y) { const el = document.elementFromPoint(x, y), b = el &&
 async function qsWybierz(k) {
   const p = QS.p; let wid = QS.wid; qsZamknij(); if (!p) return; wid = wid || widok(p);   // wid – stan pokazany w kole
   if (FORM[k]) { if (!(await wyjdzZFormularza())) return; if (!cur || cur.id !== p.id || !$('sheet').classList.contains('open')) open(p); setStatus(k); return; }   // spotkanie, BZK/BIK – karta z formularzem
-  if (k === 'nikogo') { nikogo(p, wid); return; }
   if (p.status === k) { msg('Już jest: ' + STAT[k].label, 2000); return; }
+  // na karcie tego domu stoi formularz: zapisany po szybkim statusie zastąpiłby go i skasował dopisek „Nikogo nie było” (kontrola 1.01.2027, uwaga 2)
+  if (cur && cur.id === p.id && $('sheet').classList.contains('form')) { if (!(await wyjdzZFormularza())) return; closeForm(); }
+  if (k === 'nikogo') { nikogo(p, wid); return; }
   ustawStatus(p, k, wid);   // pytanie przy umowie/leadzie/spotkaniu, zapis – jak na karcie
 }
 (() => {
@@ -4842,11 +4844,12 @@ const wyloguj = async scope => {
   if (n && !(await pytaj('Niewysłane zmiany: ' + n + '. Wylogować?', msg.brak ? 'Telefon nie ma miejsca na ich zapis – po wylogowaniu te zmiany PRZEPADNĄ.' : 'Zmiany zostaną w tym telefonie i wyślą się po ponownym zalogowaniu na to samo konto. Nie czyść danych przeglądarki.', 'Wyloguj'))) return;
   GEN++; LOADED = null;   // zamykana strona nie zapisze już domów w pamięci telefonu (cacheSave)
   try { localStorage.removeItem(PCACHE); localStorage.removeItem(TRK); if (ME) { localStorage.removeItem('pv_moje_' + ME.id); localStorage.removeItem(vKey()); localStorage.removeItem(szfKl()); localStorage.removeItem(celSzkicKl()); } } catch (e) {} await wizWyczysc(); try { await sb.auth.signOut({ scope }); } catch (e) {} location.reload(); };
-$('logoutbtn').onclick = () => wyloguj('local');
+const wylogujPytajac = async scope => { if (await wyjdzZFormularza()) wyloguj(scope); };   // wylogowanie kasuje wpisane dane klienta: najpierw pytanie (uwaga 4)
+$('logoutbtn').onclick = () => wylogujPytajac('local');
 $('logoutallbtn').onclick = () => {
   const b = $('logoutallbtn'), t = b.querySelector('span');
   if (!b.classList.contains('sure')) { b.classList.add('sure'); t.textContent = 'Na pewno? Wyloguje telefon, komputer i inne urządzenia'; setTimeout(() => { b.classList.remove('sure'); t.textContent = 'Wyloguj ze wszystkich urządzeń'; }, 5000); return; }
-  wyloguj('global');
+  wylogujPytajac('global');
 };
 // Tylko odpowiedź serwera „złe dane” mówi o haśle (31.12): bez internetu nikt hasła nie sprawdził
 function bladLogowania(e) {
