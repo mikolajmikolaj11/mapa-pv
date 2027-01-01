@@ -193,6 +193,7 @@
   #powbody label{font-weight:650}#powbody select{width:100%;min-height:48px;margin:5px 0 12px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
   #powbody button{width:100%;min-height:50px;margin-top:4px;border:0;border-radius:10px;background:var(--mist);color:var(--ink);font:inherit;font-weight:700;cursor:pointer}#powbody .pri{background:var(--p);color:#fff}#powbody [hidden]{display:none}
   #list.open,#team.open{display:flex}
+  #zgl{top:10%;display:none;flex-direction:column;background:var(--paper)}#zgl.open{display:flex}#zglbody{overflow:auto;flex:1;padding:0 0 calc(16px + var(--bot))}.zk{padding:14px 18px;border-bottom:1px solid var(--line)}.zk .z1{display:flex;align-items:center;gap:8px}.zk .z1 b{flex:1;min-width:0;font-size:17px;overflow-wrap:anywhere}.zk .z1 small{color:var(--mut);font-size:13px;white-space:nowrap}.zk .z2{font-size:14px;margin-top:4px}.zk .z3{color:var(--mut);font-size:13px;margin-top:4px;line-height:1.4;overflow-wrap:anywhere}.zk .z4{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}#zglbody .znowe{background:var(--p);color:#fff;border-radius:6px;padding:2px 8px;font-size:13px;font-weight:700}#zglbody .zusun,#zglstare button{min-height:44px;border:0;background:none;color:#b91c1c;font:inherit;font-size:14.5px;font-weight:700;padding:0 10px;cursor:pointer}#zglbody .zusun{margin-left:auto}#zglstare{padding:0 10px}
   .sheet header{padding:6px 64px 12px 18px;position:relative}
   .sheet header b{font-size:19px;font-weight:750;display:block;margin-top:6px}
   .sheet header small{display:block;color:var(--mut);margin-top:3px;font-size:13px}
@@ -841,6 +842,7 @@
     <button class="act" id="trasabtn"><svg class="ic"><use href="#i-route"/></svg>Trasa</button>
     <button class="act only-admin" id="potbtn"><svg class="ic"><use href="#i-star"/></svg>Potencjał<span class="cnt" id="cnt_pot"></span></button>
     <button class="act only-team" id="teambtn"><svg class="ic"><use href="#i-users"/></svg><span>Zespół</span></button>
+    <button class="act only-admin" id="zglbtn"><svg class="ic"><use href="#i-import"/></svg>Zgłoszenia ze strony<span class="cnt" id="cnt_zgl"></span></button>
     <button class="act only-field" id="myterbtn"><svg class="ic"><use href="#i-map"/></svg>Pokaż mój teren</button>
   </div>
   <div class="mwiecej">Mapa</div>
@@ -987,6 +989,12 @@
     <div class="tabs wyntabs"></div>
   </header>
   <div id="mojebody"></div>
+</div>
+
+<div id="zgl" class="sheet">
+  <header><div class="grab"></div><button class="wrc" data-wroc="menu"><svg class="ic"><use href="#i-back"/></svg>Menu</button><b>Zgłoszenia ze strony</b><small id="zglsub"></small><button class="x" id="zglclose" aria-label="Zamknij"><svg class="ic"><use href="#i-close"/></svg></button></header>
+  <div id="zglstare" hidden></div>
+  <div id="zglbody"></div>
 </div>
 
 <div id="track" class="sheet">
