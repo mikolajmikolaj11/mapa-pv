@@ -1993,7 +1993,8 @@ function ocen(it, w) {
   const zb = w.zmieniono ?? null;
   if (tenCzas(zb, it.row.zmieniono)) return { ok: 1 };   // nasz zapis doszedł, zginęła tylko odpowiedź
   if (!it.v) return ocenStary(it, w);
-  if (!Object.keys(roznice(it.row, w)).length) return { ok: 1 };   // w bazie jest dokładnie to, co chciał zapisać użytkownik
+  // w bazie jest dokładnie to, co chciał zapisać użytkownik; z – została tam nasza wcześniejsza wersja, a wersja tego wpisu nigdy nie powstała
+  if (!Object.keys(roznice(it.row, w)).length) return [it.baza, ...it.moje].some(m => tenCzas(m, zb)) ? { ok: 1, z: zb } : { ok: 1 };
   if (it.moje.some(m => tenCzas(m, zb)) || tenCzas(it.baza, zb)) { it.baza = zb; return null; }
   // wersja nieznana (stare dane w telefonie) albo nowa wersja bez udziału człowieka (dom wgrany od nowa z pliku powiatu):
   // porównujemy wartości – jeśli dom wygląda tak samo jak wtedy, gdy użytkownik go zmieniał, to nie ma o co pytać
@@ -2026,6 +2027,16 @@ async function wyslij(it) {   // { ok } | { konflikt, w } | { error }
     byla = it.baza;
   }
   const g = await pobierz(); return g.error ? { error: bladO(g) } : { konflikt: 1, w: g.data };   // dom zmienia się co chwilę – decyduje użytkownik
+}
+// Zmiana i powrót do wartości, która już jest w bazie: nic nie wysłaliśmy, więc dom w telefonie wraca do wersji z bazy. Inaczej następna zmiana
+// powoływałaby się na wersję, której baza nie zna, i pokazałoby się pytanie, chociaż nikt inny domu nie ruszał.
+function wersjaZBazy(it, z) {
+  const k = poKl(it.id, z), ost = it.row.zmieniono, dalej = PO.get(poKl(it.id, ost)), n = OQ.find(x => x !== it && x.id === it.id && tenCzas(x.baza, ost));
+  for (const m of [it.baza, ...it.moje]) if (m !== undefined && poKl(it.id, m) !== k) PO.set(poKl(it.id, m), z);
+  if (n) { n.baza = z; PO.set(k, dalej ?? n.moje[0]); } else PO.delete(k);
+  const p = byId[it.id], r = RECENT.get(it.id);
+  if (p && tenCzas(p.zmieniono, ost)) p.zmieniono = z;
+  if (r && tenCzas(r.f.zmieniono, ost)) r.f.zmieniono = z;
 }
 const oqUsun = it => { const i = OQ.indexOf(it); if (i >= 0) OQ.splice(i, 1); };
 const wDlaKonf = w => w && Object.fromEntries(['zmieniono', 'zmienil', 'autor_statusu', ...POLA].filter(f => f in w).map(f => [f, w[f] ?? null]));
@@ -2083,7 +2094,7 @@ async function syncQ() {
       const powod = it.op === 'insert' && /row-level/i.test(r.error.message || '') ? 'Możesz dodawać domy tylko na swoim terenie.' : errText(r.error);
       msg('Nie zapisano zmiany przy „' + it.label + '”. ' + powod, 7000);
       await odrzucony(it, powod);
-    } else { oqUsun(it); oqSave(); sent++; if (!odReki || it.inf) zalegle++; else if (cur && cur.id === it.id) loadHist(cur); }
+    } else { if ('z' in r) wersjaZBazy(it, r.z); oqUsun(it); oqSave(); sent++; if (!odReki || it.inf) zalegle++; else if (cur && cur.id === it.id) loadHist(cur); }
   }
   if (zalegle && !OQ.some(moj) && !failed) msg('Wysłano zmiany zapisane bez internetu (' + zalegle + ').');
   if (zalegle) reload(true);
@@ -2341,7 +2352,7 @@ function renderOdm(p) {
   const b = $('odm'); b.hidden = p.status !== 'nie'; if (b.hidden) { b.innerHTML = ''; return; }
   b.innerHTML = '<small>Powód odmowy – jedno dotknięcie (nieobowiązkowe)</small><div class="odmb"></div>' + (STAT.nie.on ? '' : '<small>Pinezka jest ukryta na mapie – włączysz w Menu → Pokaż na mapie</small>'); odmowaChipy(b.querySelector('.odmb'), p);
 }
-$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur) odmowaKlik(cur, b.dataset.od); });
+$('odm').addEventListener('click', e => { const b = e.target.closest('[data-od]'); if (b && cur && !powtorka(e, 'od' + b.dataset.od)) odmowaKlik(cur, b.dataset.od); });
 // C4: „Wróć o…” – szybkie terminy (dziś wieczorem / jutro rano / sobota) albo dowolna data; drugie dotknięcie = bez terminu
 function powrotOpcje() {
   const n = new Date(), d = (dd, h) => { const x = new Date(n); x.setDate(x.getDate() + dd); x.setHours(h, 0, 0, 0); return x; };
@@ -2370,7 +2381,7 @@ function renderPowr(p) {
   b.innerHTML = `<small>Wróć o… ${p.powrot ? '<b>' + esc(fmtPowrot(p.powrot)) + '</b>' : '(nieobowiązkowe)'}</small><div class="odmb"></div>`;
   powrotChipy(b.querySelector('.odmb'), p);
 }
-$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur) powrotKlik(cur, b.dataset.pw); });
+$('powr').addEventListener('click', e => { const b = e.target.closest('[data-pw]'); if (b && cur && !powtorka(e, 'pw' + b.textContent)) powrotKlik(cur, b.dataset.pw); });
 $('powr').addEventListener('change', e => { const i = e.target.closest('[data-pwd]'); if (i && cur && i.value) { const d = new Date(i.value); if (!isNaN(d)) powrotKlik(cur, d.toISOString()); } });
 const mojPowrot = p => !ME || p.zmienil === ME.id || owner(p) === ME.id;
 function powrotyDzis() {
@@ -2394,13 +2405,23 @@ async function setStatus(s0, clear) {
 }
 // Po zapisie karta rośnie (powody odmowy, „Wróć o…”) i kafelki się przesuwają: drugie szybkie dotknięcie w tym samym miejscu
 // trafiłoby w inny status (np. formularz BZK), a na tym samym kafelku skasowałoby status. Takie dotknięcie pomijamy; świadome dotknięcie innego kafelka działa od razu.
+// Ekran potrafi się zaciąć: kto dotyka drugi raz, zanim zobaczył wynik (l.w.ek – chwila pokazania), powtarza to samo, a nie zmienia zdanie.
+const naEkranie = () => { const w = {}; requestAnimationFrame(() => setTimeout(() => { w.ek = performance.now(); }, 0)); return w; };
+const zaWczesnie = (l, t, ts) => Math.min(t - l.t, ts - l.ts) < 700 || (t - l.t < 5000 && ts < (l.w.ek ?? Infinity) + 300);
+// Powód odmowy, „Wróć o…” i PV: drugie dotknięcie tego samego przycisku kasuje wybór, więc szybką powtórkę pomijamy tak jak na kafelkach
+let ostTap = null;
+function powtorka(e, k) {
+  if (!e.isTrusted) return false;
+  const l = ostTap, t = Date.now(), ts = e.timeStamp, kl = (cur && cur.id) + '|' + k, tak = !!l && l.kl === kl && zaWczesnie(l, t, ts);
+  ostTap = { kl, t, ts, w: tak ? l.w : naEkranie() }; return tak;
+}
 let kafTap = null;
 $('tiles').addEventListener('click', e => {
   const b = e.target.closest('.st'); if (!b) return;
   if (e.isTrusted) {
     // ts – chwila dotknięcia: na wolnym telefonie drugie dotknięcie bywa obsłużone dużo później, niż nastąpiło
-    const l = kafTap, t = Date.now(), ts = e.timeStamp, id = cur && cur.id; kafTap = { t, ts, x: e.clientX, y: e.clientY, k: b.dataset.s, id };
-    if (l && Math.min(t - l.t, ts - l.ts) < 700 && (l.k === b.dataset.s ? l.id === id : Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24)) { kafTap = { ...l, t, ts }; return; }
+    const l = kafTap, t = Date.now(), ts = e.timeStamp, id = cur && cur.id; kafTap = { t, ts, x: e.clientX, y: e.clientY, k: b.dataset.s, id, w: naEkranie() };
+    if (l && zaWczesnie(l, t, ts) && (l.k === b.dataset.s ? l.id === id : Math.hypot(e.clientX - l.x, e.clientY - l.y) < 24)) { kafTap = { ...l, t, ts }; return; }
   }
   setStatus(b.dataset.s);
 });
@@ -2430,7 +2451,8 @@ $('delask').addEventListener('click', e => {
   if (b.dataset.pv === 'anuluj') { $('delask').hidden = true; return; }
   hidePin(b.dataset.pv === 'nie_wiem' ? null : b.dataset.pv, hidePin.wid);
 });
-document.querySelectorAll('.pvb').forEach(b => b.onclick = async () => {
+document.querySelectorAll('.pvb').forEach(b => b.onclick = async e => {
+  if (powtorka(e, 'pv' + b.dataset.v)) return;
   if (!cur) return; const p = cur; const v = (KARTA && KARTA.id === p.id ? KARTA.v.pv : p.pv) === b.dataset.v ? null : b.dataset.v;
   if (await save(p, { pv: v, ...(cur === p && notaZmieniona() ? { notatka: notaKarty(p) } : {}) })) msg(v === 'jest' ? 'Zapisano: jest PV' : v === 'nie' ? 'Zapisano: nie ma PV' : 'Wyczyszczono informację o PV');
 });
