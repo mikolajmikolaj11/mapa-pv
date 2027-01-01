@@ -4401,11 +4401,10 @@ const QS_LISTA = () => [['nikogo', 'Nikogo nie ma', '#f59e0b', 'home'], ['nie', 
 const QS = { h: null, x: 0, y: 0, id: null, p: null, otw: false, palce: 0, blok: 0, sel: null, wid: null };
 const qsNotatka = p => { const d = new Date(), z = n => String(n).padStart(2, '0');
   return [p.notatka, `Nikogo nie było ${z(d.getDate())}.${z(d.getMonth() + 1)} ${z(d.getHours())}:${z(d.getMinutes())}`].filter(Boolean).join('\n').slice(-2000); };
-function qsPinezka(x, y) {   // najbliższa pinezka pod palcem (punkt w pikselach kontenera mapy)
-  let best = null, bd = Infinity;
-  layer.eachLayer(m => { if (!m._pvP) return; const c = map.latLngToContainerPoint(m.getLatLng()), d = Math.hypot(c.x - x, c.y - y);
-    if (d < (m.options.hitR || 19) + 6 && d < bd) { bd = d; best = m._pvP; } });
-  return best;
+function qsPinezka(x, y) {   // pinezka pod palcem (punkt w pikselach kontenera mapy): ten sam dom, który otworzyłoby zwykłe dotknięcie (1.01.2027; dawniej liczył się czubek, nie widoczny środek)
+  const pt = map.containerPointToLayerPoint([x, y]); let jest = false;
+  layer.eachLayer(m => { const r = m.options.hitR + 6; if (m._pvP && (pt.distanceTo(m._point) < r || pt.distanceTo(m._head()) < r)) jest = true; });
+  return jest ? najblizszy(pt, null) : null;
 }
 function qsAnuluj() { clearTimeout(QS.h); QS.h = null; }
 function qsZamknij() { QS.otw = false; QS.p = null; QS.sel = null; QS.wid = null; $('qs').hidden = true; $('qs').innerHTML = ''; map.dragging.enable(); }
